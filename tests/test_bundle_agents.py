@@ -1,5 +1,7 @@
 import re
 import unittest
+import yaml
+from getalmanac import mcp
 from pathlib import Path
 
 from getalmanac.cli import COMMANDS
@@ -11,17 +13,14 @@ TICKED = re.compile(r"`([^`\n]+)`")
 SKILL_REF = re.compile(r"^(\w[\w-]*):([\w-]+)$")
 CMD_REF = re.compile(r"^almanac (\w[\w-]*)")
 JS_FILE = re.compile(r"\w\.tsx?\b")
-READ_ONLY = ("inspector", "planner", "agent-evaluator", "silent-failure-hunter", "surveyor")
+READ_ONLY = ("inspector", "planner", "agent-evaluator", "surveyor")
 
 
 def _front(path):
     parts = path.read_text(encoding="utf-8").split("---", 2)
-    fields = {}
-    for line in parts[1].splitlines() if len(parts) == 3 else []:
-        key, sep, value = line.partition(":")
-        if sep and not line.startswith((" ", "\t")):
-            fields[key.strip()] = value.strip()
-    return fields
+    return yaml.safe_load(parts[1]) if len(parts) == 3 else {}
+
+
 
 
 class BundleAgents(unittest.TestCase):
@@ -80,7 +79,7 @@ class BundleAgents(unittest.TestCase):
         for name in READ_ONLY:
             with self.subTest(agent=name):
                 tools = _front(BUNDLE / "agents" / f"{name}.md").get("tools", "")
-                self.assertFalse({"Edit", "Write"} & {t.strip() for t in tools.split(",")})
+                self.assertFalse({"Edit", "Write", "Bash", "PowerShell"} & {t.strip() for t in tools.split(",")})
 
     def test_no_foreign_text(self):
         for f in AGENTS:
@@ -98,11 +97,23 @@ class BundleAgents(unittest.TestCase):
             with self.subTest(file=f.name):
                 self.assertTrue(_front(f).get("tools"))
 
+    def test_agent_tools_match_server_and_role(self):
+        available = {t["name"] for t in mcp.TOOLS}
+        writes = {"memory_review", "memory_runbook_add", "memory_pin_add", "memory_pin_done"}
+        for f in AGENTS:
+            names = set(_front(f)["tools"].split(", "))
+            grants = {n.removeprefix("mcp__almanac__") for n in names if n.startswith("mcp__almanac__")}
+            with self.subTest(f=f.name):
+                self.assertIn("Skill", names)
+                self.assertTrue(available - writes <= grants <= available)
+                if f.stem in READ_ONLY:
+                    self.assertFalse(grants & writes)
+
     def test_builder_starts_lean(self):
         front = _front(BUNDLE / "agents" / "builder.md")
-        self.assertEqual(front.get("omitClaudeMd"), "true")
+        self.assertIs(front.get("omitClaudeMd"), True)
         self.assertEqual(front.get("effort"), "low")
-        self.assertNotIn("Skill", front.get("tools"))
+        self.assertIn("Skill", front.get("tools"))
 
 
 if __name__ == "__main__":

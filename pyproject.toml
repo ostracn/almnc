@@ -27,6 +27,7 @@ classifiers = [
 dependencies = ["getplaybook @ git+https://github.com/vssehdave/Playbook@96d5816d693bbeafbf73aecedff4effa78ac3588"]
 
 [project.optional-dependencies]
+test = ["PyYAML>=6,<7"]
 semantic = ["onnxruntime", "tokenizers", "numpy", "huggingface_hub"]
 
 [project.urls]

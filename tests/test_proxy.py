@@ -253,6 +253,8 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual([os.path.basename(p) for p in on[1:8:2]], ["almanac", "guard", "one", "two"])
         self.assertTrue(os.path.isfile(os.path.join(on[1], ".claude-plugin", "plugin.json")))
         self.assertEqual(on[8:], ["-p", "hi"])
+        filtered = launcher.with_bundle([], {"bundle": {"enabled": True, "exclude_plugins": ["one"]}})
+        self.assertEqual([os.path.basename(p) for p in filtered[1::2]], ["almanac", "guard", "two"])
         off = launcher.with_bundle(["-p", "hi"], {"bundle": {"enabled": True}, "guard": {"enabled": False}})
         self.assertEqual([os.path.basename(p) for p in off[1:6:2]], ["almanac", "one", "two"])
         self.assertEqual(launcher.with_bundle(["-p", "hi"], {"bundle": {"enabled": False}}), ["-p", "hi"])

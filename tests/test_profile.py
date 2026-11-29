@@ -37,6 +37,14 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(out["model"], "opus")
         self.assertEqual(out["skillOverrides"], {"logbook": "off"})
 
+    def test_almanac_grants_follow_current_registry_and_preserve_owner_rules(self):
+        from getalmanac import mcp
+        user = {"permissions": {"allow": ["Read"], "ask": ["mcp__almanac__memory_review"]}}
+        merged = profile.curated_settings(user, CFG)["permissions"]
+        self.assertEqual(set(merged["allow"]), {"Read"} | {"mcp__almanac__" + t["name"] for t in mcp.TOOLS})
+        self.assertEqual(merged["ask"], user["permissions"]["ask"])
+        self.assertFalse(profile.review_gate_on(config.DEFAULTS))
+
     def test_matching_hooks_go_and_the_others_stay(self):
         hooks = profile.curated_settings(USER, CFG)["hooks"]
         self.assertEqual(sorted(hooks), ["PreToolUse", "SessionStart"])  # Stop only had a Logbook hook

@@ -52,8 +52,8 @@ prompt and mark it uncertain.
 | TRIVIAL | one file, under 50 lines | direct edit |
 | LOW | one component or module | one builder brief |
 | MEDIUM | several components, one domain | `almanac:planner`, then builders |
-| HIGH | cross-domain, 5+ files | `orch-add-feature` (or the matching orch skill) |
-| EPIC | multi-session, multi-PR | `orch-build-mvp` or a written multi-session plan |
+| HIGH | cross-domain, 5+ files | `orch-pipeline` (or the matching orch skill) |
+| EPIC | multi-session, multi-PR | `orch-pipeline` or a written multi-session plan |
 
 ### Phase 3: Component matching
 
@@ -61,9 +61,9 @@ Map intent and scope to what is installed:
 
 | Intent | Agents | Skills |
 |--------|--------|--------|
-| New feature | `almanac:planner`, `almanac:builder` | `orch-add-feature`, `verification-loop` |
-| Bug fix | `almanac:planner`, `almanac:builder`, `almanac:architect` | `orch-fix-defect` |
-| Refactor | `almanac:handyman`, `almanac:builder` | `orch-refine-code` |
+| New feature | `almanac:planner`, `almanac:builder` | `orch-pipeline`, `verification-loop` |
+| Bug fix | `almanac:planner`, `almanac:builder`, `almanac:architect` | `orch-pipeline` |
+| Refactor | `almanac:handyman`, `almanac:builder` | `orch-pipeline` |
 | Research | `almanac:surveyor` | `search-first`, `iterative-retrieval` |
 | Testing | `almanac:planner`, `almanac:builder` | `python-testing` |
 | Review | `almanac:lean-review`, `/inspect` | its safety checks |
@@ -112,7 +112,7 @@ if you want execution instead of prompt optimization."
 Draft: "add login to the app". Diagnosis: no stack, no acceptance criteria, no
 scope boundary, and login touches a security trigger. The rewrite names the
 detected stack, lists acceptance criteria (valid login, invalid login, lockout),
-routes through `orch-add-feature`, calls for the safety checks of `almanac:lean-review`, and says
+routes through `orch-pipeline`, calls for the safety checks of `almanac:lean-review`, and says
 what is out of scope (password reset, social login).
 
 ## Related

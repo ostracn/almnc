@@ -35,7 +35,7 @@ def request(line):
 
 
 def receipt(line):
-    return config.home() / "inspections" / (hashlib.sha256(line.encode()).hexdigest() + ".json")
+    return config.home() / "inspections" / "v2" / (hashlib.sha256(line.encode()).hexdigest() + ".json")
 
 
 def saved(line):
@@ -45,11 +45,15 @@ def saved(line):
     return data
 
 
-def original(event):
+def transcript_path(event):
     path = Path(event.get("agent_transcript_path") or event["transcript_path"])
     if event.get("agent_id") and path.stem != "agent-" + event["agent_id"] and "agent_transcript_path" not in event:
         path = path.with_suffix("") / "subagents" / ("agent-" + event["agent_id"] + ".jsonl")
-    with path.open(encoding="utf-8") as stream:
+    return path
+
+
+def original(event):
+    with transcript_path(event).open(encoding="utf-8") as stream:
         for raw in stream:
             msg = json.loads(raw).get("message", {})
             if msg.get("role") == "user":
@@ -64,6 +68,27 @@ def original(event):
     raise ValueError("Missing original inspector dispatch.")
 
 
+def confirmed_reads(event):
+    pending = {}
+    paths = set()
+    with transcript_path(event).open(encoding="utf-8") as stream:
+        for raw in stream:
+            msg = json.loads(raw).get("message", {})
+            blocks = msg.get("content")
+            if not isinstance(blocks, list):
+                continue
+            for block in blocks:
+                if not isinstance(block, dict):
+                    continue
+                if msg.get("role") == "assistant" and block.get("type") == "tool_use" and block.get("name") == "Read":
+                    pending[block["id"]] = block.get("input", {}).get("file_path")
+                if msg.get("role") == "user" and block.get("type") == "tool_result":
+                    path = pending.pop(block.get("tool_use_id"), None)
+                    if path and not block.get("is_error") and block.get("content"):
+                        paths.add(path)
+    return paths
+
+
 def record(event, line, text):
     mode, stage = request(line)
     report = json.loads(text)
@@ -73,6 +98,10 @@ def record(event, line, text):
     keys = FIELDS[mode] | ({"challenge"} if stage == "challenge" else set())
     if not isinstance(evidence, dict) or any(not isinstance(evidence.get(k), str) or not evidence[k].strip() for k in keys):
         raise ValueError("Evidence must describe each field: " + ", ".join(sorted(keys)))
+    if mode in ("review", "ship", "two-pass") and report["verdict"] == "PASS":
+        sources = report.get("sources")
+        if not isinstance(sources, list) or not sources or any(not isinstance(p, str) for p in sources) or not set(sources) <= confirmed_reads(event):
+            raise ValueError("Cite exact file paths successfully opened with Read in this inspection.")
     data = {"agent": event["agent_id"], "report": report}
     if stage == "challenge":
         primary = saved(line.rsplit(" ", 1)[0] + " primary")
@@ -138,6 +167,26 @@ def mode_file(event):
     return config.home() / "inspections" / "sessions" / key
 
 
+def selected_target(selection, event):
+    selector = selection.get("target", "")
+    if re.fullmatch(r"[\w.-]+/[\w.-]+#[1-9]\d*", selector):
+        return selector.lower()
+    kind = "issue" if selection["mode"] == "issue" else "pr"
+    if selector.startswith("-"):
+        raise ValueError("Invalid inspection target.")
+    command = ["gh", kind, "view"]
+    if selector:
+        command.append(selector.lstrip("#"))
+    fetched = subprocess.run([*command, "--json", "url"], cwd=event.get("cwd"),
+                             capture_output=True, text=True, timeout=8)
+    if fetched.returncode == 0:
+        url = json.loads(fetched.stdout)["url"]
+        match = re.fullmatch(r"https://[^/]+/([\w.-]+/[\w.-]+)/(?:pull|issues)/([1-9]\d*)/?", url)
+        if match:
+            return f"{match[1]}#{match[2]}".lower()
+    raise ValueError("Cannot resolve the selected PR or issue. Use OWNER/REPO#NUMBER.")
+
+
 def enforce_delivery(event, command):
     path = mode_file(event)
     if not path.is_file():
@@ -146,9 +195,12 @@ def enforce_delivery(event, command):
     mode = selection["mode"]
     if re.search(r"(?:^|[;&|]\s*)(?:rtk\s+)?gh(?:\.exe)?\s+pr\s+merge\b", command, re.I):
         raise ValueError("Use the checked inspect-merge command for an inspected delivery.")
-    launch = re.search(r"\balmanac(?:\.exe)?\s+inspect-merge\s+(\S+)", command)
-    if launch and (mode not in ("ship", "two-pass") or launch[1] != mode):
-        raise ValueError("Shipment is outside the selected mode.")
+    launch = re.search(r"\balmanac(?:\.exe)?\s+inspect-merge\s+(\S+)\s+([^\s;&|]+)", command, re.I)
+    if launch:
+        target = launch[2].strip("'\"").lower()
+        if mode not in ("ship", "two-pass") or launch[1] != mode or selected_target(selection, event) != target:
+            raise ValueError("Shipment must match the selected inspection mode and PR.")
+
 
 
 def hook(event):
@@ -179,10 +231,7 @@ def hook(event):
             if selection.get("explicit"):
                 if selection["mode"] != mode:
                     raise ValueError("Use the inspection mode selected by the owner.")
-                named = selection["target"].lstrip("#")
-                if named.isdecimal() and target.split("#")[1] != named:
-                    raise ValueError("Use the PR or issue selected by the owner.")
-                if re.fullmatch(r"[\w.-]+/[\w.-]+#\d+", named) and target.lower() != named.lower():
+                if selected_target(selection, event) != target.lower():
                     raise ValueError("Use the repository and number selected by the owner.")
             if inp.get("model"):
                 raise ValueError("Use the inspector's configured model.")
@@ -195,8 +244,7 @@ def hook(event):
                 if prior and (stage == "primary" or prior.get("primary") == primary):
                     raise ValueError("A matching PASS already exists. Reuse its evidence.")
             path.parent.mkdir(parents=True, exist_ok=True)
-            if not selection.get("explicit"):
-                path.write_text(json.dumps({"mode":mode, "target":target}), encoding="utf-8")
+            path.write_text(json.dumps({**selection, "mode": mode, "target": target}), encoding="utf-8")
         return
     if event.get("agent_type") not in NAME:
         return
@@ -214,6 +262,6 @@ def hook(event):
 if __name__ == "__main__":
     try:
         hook(json.load(sys.stdin))
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         print(f"Inspection incomplete: {error}", file=sys.stderr)
         sys.exit(2)

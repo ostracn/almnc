@@ -55,7 +55,7 @@ Then make each remaining item fit Almanac:
 - **Agents.** Give each a `model:` line (`haiku` for lookup and mechanical
   work, `sonnet` for building, `opus` for planning and review), a "Skills to
   use" section naming adopted skills as `plugin:skill`, and one line that its
-  output falls under the Opus review gate (`memory_review` before use).
+  output goes to the lead with evidence for adoption.
 - **Descriptions.** Almanac lists a skill by the first 60 characters of its
   description: say what it is, then when to use it.
 - **The original's own world.** Remove its slash commands, install or update

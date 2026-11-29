@@ -88,7 +88,7 @@ def strip_hooks(hooks, cfg):
 def review_gate_on(cfg) -> bool:
     """The Stop hook that makes Opus review sub-agent work: it needs the memory and the tool that files the verdict."""
     mem = cfg.get("memory") or {}
-    return bool(mem.get("enabled") and mem.get("review_gate", True) and mem.get("tools", True))
+    return bool(mem.get("enabled") and mem.get("review_gate", False) and mem.get("tools", True))
 
 
 def banner_on(cfg) -> bool:
@@ -100,6 +100,11 @@ def banner_on(cfg) -> bool:
 def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
     """The user's settings with the off plugins, hooks and skills removed. Pure."""
     out = json.loads(json.dumps(user))
+    if cfg["memory"]["enabled"] and cfg["memory"]["tools"]:
+        from .mcp import listed
+        permissions = out.setdefault("permissions", {})
+        grants = [f"mcp__almanac__{tool['name']}" for tool in listed(cfg)]
+        permissions["allow"] = list(dict.fromkeys([*permissions.get("allow", []), *grants]))
     p = cfg["profile"]
     out["enabledPlugins"] = {**out.get("enabledPlugins", {}), **{name: False for name in p["off_plugins"]}}  # false beats a project's true
     out["skillOverrides"] = {**out.get("skillOverrides", {}), **{name: "off" for name in p["off_skills"]}}

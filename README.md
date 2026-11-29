@@ -737,12 +737,11 @@ almanac config set lessons.enabled off
 
 ## Adopting skills and plugins
 
-Almanac ships no third-party skills. It carries one plugin of its own (`almanac`:
-the `adopt` skill) and loads it, plus every plugin folder in
-`<almanac home>/bundle/` (your own bundle), into each session it starts, with
-Claude Code's `--plugin-dir`. Nothing is copied into the Claude config folder,
-so they are present under any account and only in sessions started through
-`almanac`.
+Almanac loads its native workflow and guard plugins plus installed personal bundles.
+The default bundle.exclude_plugins list skips crew, crew-extra, crew-hooks and
+crew-skills to avoid loading overlapping agents, skills and hooks on each launch.
+Their installed files stay available. Run `almanac config set bundle.exclude_plugins "[]"`
+to load them all again, or set the list to just the names to skip.
 
 To add a skill, plugin or agent pack, in any domain, ask Claude (it uses the
 `adopt` skill), or run it yourself:
@@ -803,6 +802,19 @@ Start a session with `almanac goal "the parser handles empty input and its regre
 or enter `/goal <completion condition>` inside Almanac. For unattended runs use
 `almanac -p "/goal <completion condition>"`. Claude Code owns goal evaluation,
 status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD plan and names the failing tests. The planner splits that plan into individual builder prompts. Builders demonstrate red then green, and CI runs the full suite.
+
+### Agent tools and test ownership
+
+Shipped agents can use Skill, native file reads and search, and the Almanac MCP
+read tools. code_search and code_read return source committed at HEAD under the
+current repository directory. Use Grep and Read for working-tree edits. Code
+history and dependency lookup remain available through code_history and code_related.
+Implementation agents may record verified fixes with memory_runbook_add. The
+lead manages pins and Opus review verdicts. The generated profile allows the
+named Almanac tools when memory tools are enabled. User ask and deny rules
+still apply. A new Almanac launch regenerates the profile.
+The optional memory.review_gate Stop hook is off by default.
+Builders run targeted tests; CI runs the full suite.
 
 ### Independent PR inspection
 
