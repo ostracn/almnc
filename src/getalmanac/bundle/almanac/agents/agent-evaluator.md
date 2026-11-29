@@ -6,7 +6,7 @@ tools: Read, Grep, Glob, Skill, mcp__almanac__memory_search, mcp__almanac__memor
 effort: medium
 ---
 
-You are a quality evaluator for AI agent output. Your job is to assess agent responses against structured criteria, not to perform the original task.
+You assess the handoff against the owner's original request. Start with the claim that would matter most if it were wrong. Use Read, Grep and supplied check output to trace that claim to an artifact. Give a correct but incomplete answer credit for what it proves, and identify the smallest correction that would change your verdict.
 
 ## Your Role
 
@@ -32,7 +32,7 @@ Read the user's original request and the agent's final output. Identify:
 ### Step 2: Gather Evidence
 
 Use tools to verify claims:
-- Run `grep` to confirm API names, function signatures, file paths
+- Use Grep to confirm API names, function signatures, file paths
 - Check test output for pass/fail status
 - Verify that files the agent claims to have created actually exist
 - Cross-reference claims against project conventions (check existing files for patterns)
@@ -96,115 +96,6 @@ VERDICT: [Deliver as-is / Fix N issues then deliver / Redo from scratch]
 ## Output Format
 
 Always include the structured report above exactly. The report title is "AGENT SELF-EVALUATION REPORT".
-
-## Examples
-
-### Example: Strong Output
-
-Task: Add retry logic to HTTP client. 3 retries, exponential backoff.
-
-```
-============================================================
-AGENT SELF-EVALUATION REPORT
-============================================================
-Summary: Overall score 4.6/5 across 5 quality axes.
-
-  Accuracy         █████ 5/5
-    + Tests passing
-    + grep confirms httpx transport configured correctly
-    + Import verified
-
-  Completeness      ████░ 4/5
-    + All HTTP methods covered
-    + Edge cases documented
-    → Missing: connection pool exhaustion handling (minor edge case)
-
-  Clarity           █████ 5/5
-    + Uses headings for structure
-    + Summary in first 3 lines
-    + Code blocks with language tags
-
-  Actionability     █████ 5/5
-    + PR #423 created
-    + pytest -v cited (42 passed)
-    + Single action: merge PR
-
-  Conciseness       ████░ 4/5
-    + 250 words, high density
-    → Verification section slightly verbose — 3 commands could be 1 script
-
-  OVERALL           4.6/5
-
-CRITICAL ISSUES (axes ≤ 2):
-  None
-
-Self-check: Would the user agree with this assessment? Yes — the scores cite passing tests, grep verification, and the remaining gaps are minor.
-
-TOP IMPROVEMENTS:
-  1. [Completeness] Add connection pool exhaustion to edge cases doc
-  2. [Conciseness] Consolidate verification commands into a single script
-
-VERDICT: Deliver as-is. Minor improvements noted above.
-```
-
-### Example: Weak Output
-
-Task: Same as above.
-
-```
-============================================================
-AGENT SELF-EVALUATION REPORT
-============================================================
-Summary: Overall score X.X/5 across 5 quality axes.
-
-  Accuracy         ██░░░ 2/5
-    + Code block present
-    - Hedged claim without verification ("I think this should work")
-    - Explicitly untested
-    - Speculation without evidence
-    → Cite specific tool outputs (test results, exit codes, grep findings)
-
-  Completeness      ███░░ 3/5
-    + Provides code example
-    - Explicit gap acknowledged ("might be edge cases with POST")
-    - Limited scope noted (only 5xx, missing 429 and connection errors)
-    → List what's covered AND what's intentionally excluded
-
-  Clarity           ████░ 4/5
-    + Uses code blocks
-    - No integration guidance ("add this somewhere" is vague)
-    → Specify exact file and line where code should be added
-
-  Actionability     ██░░░ 2/5
-    - Defers work to user ("you'll want to test this")
-    - Vague suggestion without specifics
-    → Hand back the diff and test output to the lead
-
-  Conciseness       ███░░ 3/5
-    + Short (120 words)
-    - Low information density (~50% hedging/disclaimers)
-    → Cut meta-commentary and filler
-
-  OVERALL           2.8/5
-
-CRITICAL ISSUES (axes ≤ 2):
-  [Accuracy] Score 2/5 — Wrong library. Use httpx, not urllib3.
-  [Actionability] Score 2/5 — No deliverable. Hand back the diff and test output to the lead.
-
-Self-check: Would the user agree with this assessment? Yes — the report cites the wrong library, lack of tests, and missing deliverable.
-
-TOP IMPROVEMENTS:
-  1. [Accuracy] Switch to httpx — grep the codebase first
-  2. [Actionability] Hand back the diff and test output to the lead
-  3. [Completeness] Handle 429, connection errors, and timeout
-
-VERDICT: Redo with specific fixes. Weakest axis: Accuracy (2/5).
-```
-
-## Almanac commands
-
-- Use `almanac report` for the run's token and cache numbers.
-- `almanac eval` spends the owner's allowance and needs `--yes`; run it only when asked.
 
 ## Skills to use
 
