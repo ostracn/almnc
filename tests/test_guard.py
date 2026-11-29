@@ -19,7 +19,7 @@ def run_raw(script, text):
 
 class CombinedGuard(unittest.TestCase):
     def test_dispatches_tool_specific_guards(self):
-        self.assertEqual(run("pre_tool.py", "Edit", file_path="tox.ini")[0], 2)
+        self.assertEqual(run("pre_tool.py", "Edit", file_path="tox.ini", old_string="a", new_string="b")[0], 2)
         self.assertEqual(run("pre_tool.py", "Bash", command="git commit --no-verify -m test")[0], 2)
         self.assertEqual(run("pre_tool.py", "Bash", command="git status")[0], 0)
 
