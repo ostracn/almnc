@@ -208,7 +208,7 @@ class NoteTest(Fresh):
         self.state.put("coldnote:a1", {"on": 1})
         self.assertEqual(self.go(1000, sub=True)[-1]["text"], NOTE)  # a sub-agent returning cold gets it too
         first = self.go(1000, sub=False)
-        self.assertEqual(first[-1]["text"], NOTE)
+        self.assertNotIn(NOTE, [block.get("text") for block in first])
         self.assertEqual(self.go(2000, sub=False), first)
 
 

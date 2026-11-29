@@ -797,15 +797,30 @@ ahead.
 false` turns it off too). The check is a pattern match on the command text, so
 it stops the usual forms, not a determined workaround.
 
-### EGM plan review
+### Goal-driven development
 
-The shipped `egm` plugin is loaded with the package plugins (a copy of `egm` in
-your own bundle is skipped). It carries one PreToolUse hook on `ExitPlanMode`:
-the first time a plan is about to be presented it blocks with exit code 2 and
-tells Claude to run the `egm-review` skill on the plan, fold in the findings and
-call `ExitPlanMode` again. A hash of the plan text is kept under
-`$CLAUDE_PLUGIN_DATA` (the temp folder when unset), so the second call passes.
-If the hook fails, the call goes ahead.
+Start a session with `almanac goal "the parser handles empty input and its regression test passes"`,
+or enter `/goal <completion condition>` inside Almanac. For unattended runs use
+`almanac -p "/goal <completion condition>"`. Claude Code owns goal evaluation,
+status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD plan and names the failing tests. The planner splits that plan into individual builder prompts. Builders demonstrate red then green, and CI runs the full suite.
+
+### Independent PR inspection
+
+The lead dispatches an Opus inspector for an explicit review request or a final
+PR involving permissions, migrations, possible data loss or cross-component behavior.
+Routine PRs use CI. Intermediate commits and builder reports do not launch reviewers.
+
+| Mode | Required work |
+| --- | --- |
+| `review` | Assess behavior, assertions, risks and findings. Return the report. |
+| `ship` | Add commit and CI evidence. The lead ships the reviewed head after green CI and authorization. |
+| `two-pass` | Require a second inspector to challenge the first passing report before shipment. |
+| `ci` | Diagnose the failing check from its logs and identify the next check. |
+| `issue` | Check reproduction, scope, acceptance criteria and gaps. |
+
+The inspector reads the packet and source. Almanac checks its report against
+the original dispatch and stores it locally. Code reviews can be reused for
+the same repository, PR, mode, base and head. CI and issue diagnoses run fresh.
 
 ## Playbooks
 

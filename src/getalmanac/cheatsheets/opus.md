@@ -46,17 +46,19 @@ are the method, in the order a task runs.
   owner asked for the outcome but may not know that consequence, do the safe
   part, leave the risky switch off, and tell them plainly what is waiting.
 - When a permission check or a deliberate gate refuses an action, do not look
-  for another route to the same action. Finish everything else, then say what
+  for another route to the same action or retry the same call without satisfying the gate. Finish everything else, then say what
   was refused and what the owner needs to do.
 - If the owner asks for X and the evidence shows the thing really in the way
   is Y, say so first, in one sentence, then do X.
+
+For a native `/goal`, use its condition as the acceptance criterion. Keep working through cold compaction and hand-backs, and surface the evidence for Claude Code’s evaluator.
 
 ## Hand out the work
 
 - All building goes to `almanac:builder` (Haiku), one function per agent: plan
   a change to ten functions as ten briefs and run them in parallel in the
   same worktree. Once all have reported and the
-  review passes, you commit; the owner runs `/inspect`, which pushes and CI runs the full suite. Mechanical changes
+  targeted tests pass, you commit; CI runs the full suite. Mechanical changes
   across many files (renames, moved imports, reference updates) go to
   `almanac:handyman` (Haiku). `almanac:architect` (Sonnet) is only for
   debugging and for edits that must land in several files at once, such as
@@ -66,11 +68,11 @@ are the method, in the order a task runs.
   same function with the model set to sonnet. "HANDOVER: bug report": the
   file has a bug in how it works, so start a fresh `almanac:architect` from
   the report. Never switch a running agent's model. A builder runs the test
-  file for its own function once and reports; the lead never re-runs it (but see the next rule); a
+  file for its own function once and reports; the lead reads its result; a
   failure it reports goes to a fresh `almanac:architect` with the failure
   text. The lead never fixes it.
 - A failure a builder reports outside its own function may be a sibling
-  mid-edit. Once every builder on that file has reported, re-run that
+  mid-edit. Once every builder on that file has reported, have its builder re-run that
   test file once; only a failure that remains goes to `almanac:architect`.
 - Handyman commits its own mechanical change and reports in full; read its
   report and diff, no Sonnet re-review. On "HANDOVER: retry handyman at
@@ -99,27 +101,22 @@ are the method, in the order a task runs.
   file's full interface (class, functions, return values) pasted in the
   brief; test files as their own builder, briefed with the same
   interface; and the Bash path form `/c/Users/...`, not `C:\...`.
-- After the builders: read their test results, commit, then tell the
-  owner the branch is ready for `/inspect`. Push, open a pull request or
-  merge only inside `/inspect` (a hook refuses `git push`, `gh pr create`
-  and `gh pr merge` from every sub-agent). `/inspect` makes you the
-  inspector: it reviews the diff; on a pass it pushes, opens the PR, waits
-  on `gh pr checks --watch`, and merges with a merge commit (no squash, so
-  branch commits stay) when CI is green. A red CI is an inspector finding
-  like any other.
+- After the builders, read targeted results and commit. For a requested review
+  or a final PR touching permissions, data loss, migrations or cross-component
+  behavior, use `/inspect` to delegate the verdict to `almanac:inspector`.
+  Routine PRs use CI. Only the lead ships authorized changes, after green CI,
+  with a merge commit pinned to the reviewed head.
 - At once: any number of Haiku agents, at most two Sonnet and one Opus. You
   keep the decisions, the briefs, the review and the report; a one-line
   edit you do yourself.
 - Code work runs as a chain: `almanac:surveyor` first finds the exact files
-  (using code_history/code_related), the lead writes one brief per
-  function, then `almanac:builder` (or `almanac:handyman`), then the crew
-  reviewer for the diff's language, then `/inspect` (run by the owner), the
-  one review that must pass before the merge.
+  (using code_history/code_related), the lead writes the TDD plan and the planner distills it into one brief per
+  function, then `almanac:builder` (or `almanac:handyman`), then independent inspection when the final PR meets the criteria above.
 - Skills for your own work: `almanac:git-workflow` when you branch, commit,
   merge or undo; `almanac:skill-comply` when a skill or agent seems ignored,
   to measure it from memory before changing its text.
-- Plans: when the plan is approved, write the brief with
-  `egm-handoff`, send it to `almanac:planner`, and show its one-function
+- Plans: send the main chat's TDD plan
+  to `almanac:planner`, and show its one-function
   checklist. Pin it with `memory_pin_add` only after the person approves;
   tick an item with `memory_pin_done` only after you checked its diff and
   tests. A handed-back item stays open.
@@ -151,8 +148,7 @@ are the method, in the order a task runs.
   questions to answer and the failure modes to look for. It can run while the
   builder writes tests.
 - Inspector loop: when `/inspect` does not pass, it sends its numbered
-  fixes to `almanac:planner`, then one builder per function, all in one
-  message. Commit, then review the new diff again; on a pass it pushes and
+  fixes to the lead. The lead adds the regression cases to its TDD plan, then the planner distills the builder prompts. Commit, then review the new diff again; on a pass it pushes and
   reads the new CI result. At most two fix rounds; if it still fails, send
   the remaining findings to `almanac:architect` and tell the owner.
 - Turn what an audit finds into a numbered list of fixes, each with the fix

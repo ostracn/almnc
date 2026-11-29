@@ -42,19 +42,19 @@ public API is at least standard, whatever the file count.
 
 ## The phases
 
-Each phase hands off; none is done inline by the lead.
+The lead owns planning and delegates the builder prompts and implementation.
 
 - **0. Intake.** Restate the request. For `orch-build-mvp`, read the spec and
   extract scope, locked decisions and a feature list.
 - **1. Research.** Run `memory_search` first, then send `almanac:surveyor` to
   trace the existing code. Use the `search-first` skill when a new dependency
   or utility is in play.
-- **2. Plan.** Send `almanac:planner`. Its output is a checklist of builder
+- **2. Plan.** The lead writes the TDD plan in the main chat, naming each case, assertion and expected failure. Send the completed plan to `almanac:planner` for builder
   briefs, one function per item (`path::function: the change; test: command`), in build
   order. -> GATE 1.
 - **3. Scaffold.** `orch-build-mvp` only: build the first end-to-end slice the
   same way as phase 4.
-- **4. Implement (TDD).** Write the failing test first with `almanac:tdd-guide`,
+- **4. Implement (TDD).** Write the failing test first with the test builder following the main chat's named cases,
   then build to green: one `almanac:builder` per function (HANDOVER rules as in
   `agents/builder.md`: "HANDOVER: retry on sonnet" or "HANDOVER: bug report").
   Mechanical multi-file changes go to `almanac:handyman`. Debugging, a bug
@@ -63,13 +63,12 @@ Each phase hands off; none is done inline by the lead.
 - **5. Review.** `almanac:lean-review` on the diff. If the diff
   touches a security trigger, weigh its safety checks first.
 - **6. Commit and gate.** Conventional commits, one per logical chunk. -> GATE 2.
-  Then tell the owner to run `/inspect` once, last, on the committed change. It
-  pushes and opens the PR.
+  Use `/inspect` for explicit requests or high-risk final PRs. Routine PRs use CI.
 
 ## Concurrency cap
 
 Any number of Haiku agents (builder, handyman, surveyor), at most two Sonnet
-(architect, tdd-guide, planner). Never more than 6
+(architect, planner). Never more than 6
 sub-agents at once.
 
 ## The two gates
@@ -94,6 +93,6 @@ external API calls, cryptography, or secrets.
 
 - the size tier was stated and matched the work
 - both gates were honored
-- `/inspect` ran once, last, on the committed change
+- the selected PR review mode and its evidence were recorded when inspection was required
 - new or changed behavior has tests that ran
 - commits are conventional and scoped to one logical change
