@@ -229,6 +229,23 @@ class LauncherTest(unittest.TestCase):
         self.assertNotIn("DISABLE_AUTO_COMPACT", env(enabled=False))
         self.assertNotIn("DISABLE_AUTO_COMPACT", launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x"}))
 
+    def test_code_mode_requests_native_tools_over_https(self):
+        with mock.patch.object(launcher, "run", return_value=0) as launch:
+            self.assertEqual(cli.main(["code-mode", "--resume"]), 0)
+            args, cfg = launch.call_args.args
+        self.assertEqual(args, ["--resume"])
+        self.assertTrue(cfg["code_mode"])
+        session = mock.Mock(host="api.anthropic.com", bundle="almanac.pem")
+        session.proxy_url.return_value = "http://127.0.0.1:1234"
+        env = launcher.https_env(session, 1234, parent={}, cfg=cfg)
+        self.assertEqual(env["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"], "1")
+        self.assertNotIn("ANTHROPIC_BASE_URL", env)
+        self.assertEqual(env["HTTPS_PROXY"], session.proxy_url.return_value)
+        disabled = {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0"}
+        self.assertEqual(launcher.https_env(session, 1234, parent=disabled, cfg=cfg)["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"], "0")
+        with mock.patch.dict(os.environ, {"ALMANAC_HTTPS":""}), mock.patch("getalmanac.upstream.find", return_value=None), mock.patch("getalmanac.tls.Session", return_value=session):
+            self.assertIs(launcher.https_session(cfg), session)
+
     def test_goal_reaches_claude_as_one_native_command(self):
         with mock.patch.object(launcher, "run", return_value=0) as launch:
             for args, expected in ((["goal", "tests", "pass"], ["/goal tests pass"]),

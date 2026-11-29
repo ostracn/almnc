@@ -104,6 +104,8 @@ class BundleAgents(unittest.TestCase):
             names = set(_front(f)["tools"].split(", "))
             grants = {n.removeprefix("mcp__almanac__") for n in names if n.startswith("mcp__almanac__")}
             with self.subTest(f=f.name):
+                if f.stem == "builder":
+                    continue  # Its exact allowlist is checked below.
                 self.assertIn("Skill", names)
                 self.assertTrue(available - writes <= grants <= available)
                 if f.stem in READ_ONLY:
@@ -113,7 +115,7 @@ class BundleAgents(unittest.TestCase):
         front = _front(BUNDLE / "agents" / "builder.md")
         self.assertIs(front.get("omitClaudeMd"), True)
         self.assertEqual(front.get("effort"), "low")
-        self.assertIn("Skill", front.get("tools"))
+        self.assertEqual(set(front["tools"].split(", ")), {"Read", "Edit", "Write", "mcp__almanac__memory_search", "mcp__almanac__memory_read"})
 
 
 if __name__ == "__main__":

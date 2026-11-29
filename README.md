@@ -778,34 +778,22 @@ whole bundle off, the package plugin too.
 
 ### Guard
 
-A second package plugin, `guard`, is loaded the same way and adds two
-PreToolUse hooks (for `Bash` and `PowerShell` as well as the edit tools). Each
-hook blocks with exit code 2 and says why; if a hook itself fails, the call goes
-ahead.
+Guard runs one dispatcher for shell and edit events. Protected quality-config edits and recognized destructive commands request confirmation. Git hook and signing bypasses are blocked. The main chat can make one-line code edits; larger code edits go to the assigned implementation role. Builder briefs use ordinary language and targeted test paths are unrestricted. Use `almanac config set guard.enabled false` to disable this plugin.
 
-- `config_guard` blocks edits to lint, format, type-check and test config files
-  (`.eslintrc*`, `eslint.config.*`, `.prettierrc*`, `ruff.toml`, `mypy.ini`,
-  `.flake8`, `tox.ini`, `pytest.ini`, `setup.cfg`, `tsconfig*.json`,
-  `.coveragerc`, and the `[tool.ruff|mypy|pytest|coverage]` sections of
-  `pyproject.toml`), including shell commands that write to them. The list is
-  `NAMES` in `bundle/guard/scripts/config_guard.py`.
-- `no_verify_guard` blocks git commands with `--no-verify`, `-n` on `commit`,
-  `--no-gpg-sign`, `-c commit.gpgsign=false`, or a `core.hooksPath` override.
+### Native Code Mode
 
-`almanac config set guard.enabled false` stops loading it (`bundle.enabled
-false` turns it off too). The check is a pattern match on the command text, so
-it stops the usual forms, not a determined workaround.
+Run `almanac code-mode` in an interactive terminal, or `almanac code-mode --resume` to resume one of those sessions. To request it on ordinary launches too, set `almanac config set code_mode true`; set it to false to restore the default. The launcher requests Claude's experimental Code Mode over Almanac's existing HTTPS proxy, retaining memory and request processing. It needs OpenSSL, a direct Anthropic endpoint and an eligible Claude installation, model and account. Confirm the first-use prompt and check Claude's startup banner. Existing custom upstreams are preserved. Code Mode batches calls and filters intermediate output; prompt caching is separate. The builder continues to use its narrow native tool list.
 
 ### Goal-driven development
 
 Start a session with `almanac goal "the parser handles empty input and its regression test passes"`,
 or enter `/goal <completion condition>` inside Almanac. For unattended runs use
 `almanac -p "/goal <completion condition>"`. Claude Code owns goal evaluation,
-status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD plan and names the failing tests. The planner splits that plan into individual builder prompts. Builders demonstrate red then green, and CI runs the full suite.
+status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD plan and names the failing tests. The planner splits that plan into individual builder prompts. The lead verifies red then green, and CI runs the full suite.
 
 ### Agent tools and test ownership
 
-Shipped agents can use Skill, native file reads and search, and the Almanac MCP
+Except for the edit-only builder, shipped agents can use Skill, native file reads and search, and the Almanac MCP
 read tools. code_search and code_read return source committed at HEAD under the
 current repository directory. Use Grep and Read for working-tree edits. Code
 history and dependency lookup remain available through code_history and code_related.
@@ -814,7 +802,7 @@ lead manages pins and Opus review verdicts. The generated profile allows the
 named Almanac tools when memory tools are enabled. User ask and deny rules
 still apply. A new Almanac launch regenerates the profile.
 The optional memory.review_gate Stop hook is off by default.
-Builders run targeted tests; CI runs the full suite.
+Builders use Read, Edit and Write, plus memory_search and memory_read. The lead runs targeted tests; CI runs the full suite.
 
 ### Independent PR inspection
 

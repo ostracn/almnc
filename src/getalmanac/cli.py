@@ -15,6 +15,7 @@ from . import __version__, accounts, autoimport, config, launcher, profile, repo
 USAGE = """almanac: a local proxy for Claude Code
 
   almanac [claude arguments]   run Claude Code through the proxy (the usual way)
+  almanac code-mode [args]    launch native Claude Code Mode over Almanac HTTPS
   almanac goal [condition]     launch Claude Code with its native /goal command
   almanac inspect-result MODE TARGET BASE HEAD   read verified inspector evidence
   almanac inspect-merge MODE TARGET              merge after checking the reviewed revisions and CI
@@ -861,7 +862,13 @@ def _goal(rest):
     return launcher.run([prompt], config.load())
 
 
-COMMANDS = {"inspect-merge": _inspect_merge, "inspect-result": _inspect_result, "goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
+def _code_mode(rest):
+    cfg = config.load()
+    cfg["code_mode"] = True
+    return launcher.run(rest, cfg)
+
+
+COMMANDS = {"code-mode": _code_mode, "inspect-merge": _inspect_merge, "inspect-result": _inspect_result, "goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "eval": _eval, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
             "playbook": _playbook, "library": _library, "code": _code, "lessons": _lessons, "review-gate": _review_gate}

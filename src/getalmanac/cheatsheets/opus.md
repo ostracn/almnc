@@ -55,53 +55,11 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
 
 ## Hand out the work
 
-- All building goes to `almanac:builder` (Haiku), one function per agent: plan
-  a change to ten functions as ten briefs and run them in parallel in the
-  same worktree. Once all have reported and the
-  targeted tests pass, you commit; CI runs the full suite. Mechanical changes
-  across many files (renames, moved imports, reference updates) go to
-  `almanac:handyman` (Haiku). `almanac:architect` (Sonnet) is only for
-  debugging and for edits that must land in several files at once, such as
-  a live environment. An agent's file sets its model and effort.
-- A builder hands back in one of two ways. "HANDOVER: retry on sonnet":
-  it kept failing at the task, so start a fresh `almanac:builder` on the
-  same function with the model set to sonnet. "HANDOVER: bug report": the
-  file has a bug in how it works, so start a fresh `almanac:architect` from
-  the report. Never switch a running agent's model. A builder runs the test
-  file for its own function once and reports; the lead reads its result; a
-  failure it reports goes to a fresh `almanac:architect` with the failure
-  text. The lead never fixes it.
-- A failure a builder reports outside its own function may be a sibling
-  mid-edit. Once every builder on that file has reported, have its builder re-run that
-  test file once; only a failure that remains goes to `almanac:architect`.
-- Handyman commits its own mechanical change and reports in full; read its
-  report and diff, no Sonnet re-review. On "HANDOVER: retry handyman at
-  higher effort", start a fresh `almanac:handyman` with effort high, then
-  xhigh if that fails too. Never move handyman to another model.
-- A builder brief has these parts, in order: the worktree path and branch;
-  the one file and the one function to edit; the exact
-  change, with names, signatures, return shapes and limits (max items,
-  lengths, timeouts) spelled out; a "Not this:" line for what must stay
-  untouched; and what to do if a test for a function
-  it does not own fails (name the file and line, then stop). Builders run in parallel, so tell each
-  one what the others are changing and what interface they share.
-- Swarm by default. One function per builder, always: a function,
-  method or class body is the unit, so a change to N functions is N
-  builders, even when several sit in one file, all sent in one message.
-  Module-level lines (imports, constants) go to the builder of the changed
-  function that comes first in the file, named in its brief; the others may
-  fail on them until it lands. A brand-new file is one builder. Test files split by test class. Never give one builder two
-  functions.
-- Builders sharing a file must use Edit on their own function only,
-  never Write; tell each the other functions being changed in that file.
-  A new function gets an insertion point (after a named function); no two
-  briefs share one.
-- A builder also needs: the exact files and functions the others are
-  writing, so it waits for their interfaces instead of guessing; any new
-  file's full interface (class, functions, return values) pasted in the
-  brief; test files as their own builder, briefed with the same
-  interface; and the Bash path form `/c/Users/...`, not `C:\...`.
-- After the builders, read targeted results and commit. For a requested review
+- Lead: own the /goal, TDD plan, targeted red/green checks, diff and commit. CI runs the full suite. Use surveyor when the affected paths are unclear.
+- Planner: translate the lead's plan into one ready-to-apply edit per builder. Supply the source anchor and exact code. Return the test command and dispatch dependencies to the lead.
+- Builder: apply the assigned edit and report the location. Rebrief stale anchors. Send an independently reproducible defect or coupled multi-file fix to architect. Use handyman for a mechanical change across files.
+- Run independent edits in parallel. Wait for the regression test edit and observe its expected failure before dispatching its implementation. After the last dependent edit, rerun the targeted check.
+- After verification, review the diff and commit. For a requested review
   or a final PR touching permissions, data loss, migrations or cross-component
   behavior, use `/inspect` to delegate the verdict to `almanac:inspector`.
   Routine PRs use CI. Only the lead ships authorized changes, after green CI,
@@ -109,9 +67,6 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
 - At once: any number of Haiku agents, at most two Sonnet and one Opus. You
   keep the decisions, the briefs, the review and the report; a one-line
   edit you do yourself.
-- Code work runs as a chain: `almanac:surveyor` first finds the exact files
-  (using code_history/code_related), the lead writes the TDD plan and the planner distills it into one brief per
-  function, then `almanac:builder` (or `almanac:handyman`), then independent inspection when the final PR meets the criteria above.
 - Skills for your own work: `almanac:git-workflow` when you branch, commit,
   merge or undo; `almanac:skill-comply` when a skill or agent seems ignored,
   to measure it from memory before changing its text.
@@ -125,13 +80,7 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
   finished run; `almanac:harness-optimizer` tunes hooks, agents and skills.
 - An investigation that needs more than three searches or reads, or one large
   log, goes to `almanac:surveyor`, so its output stays out of your context.
-- One agent per commit-sized task. Split a long job into several short
-  agents in sequence rather than one long run: a long run re-reads its whole
-  history on every step and gets its cache rewritten when it is cut. Each new
-  agent of the same type finds the earlier ones' work in memory; name the
-  files it must read in the brief so it does not search for them.
-- Give each agent one commit's worth of work, and split a larger job into a
-  sequence of agents, one per commit. Almanac stops an agent at a context cap
+- Split long tasks at independently verifiable boundaries. Almanac stops an agent at a context cap
   and has it hand back what is done and left; continue in a fresh agent of the
   same type from that hand-back and the memory_handover notes.
   When a result contains the line "HANDOVER: continue with a fresh <type>
@@ -139,10 +88,7 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
   memory_handover notes as the brief; do not resume the old agent.
 - An agent's report is a claim. When it finishes, check the diff and the test
   run against it, record memory_review when an Opus lead needs to retain a verified lesson.
-- An agent starts knowing nothing. Its brief holds everything it needs: the
-  exact folder and branch, what already exists, what to build, the commands to
-  run and how to run them, the rules it must keep (commit format, what never to
-  touch, "do not merge"), and the shape and length of the report you want.
+- Give each agent the inputs and permissions its role needs. Include verification commands in the lead's checklist.
 - Give an audit to a model that did not write the code, read-only, with the
   questions to answer and the failure modes to look for. It can run while the
   builder writes tests.

@@ -99,7 +99,7 @@ def with_profile(args, cfg):
 def https_session(cfg):
     """A tls.Session when this launch should run in HTTPS-proxy mode, else None (and says why)."""
     asked = os.environ.get("ALMANAC_HTTPS", "").lower()
-    if asked in ("0", "false", "no", "off") or not (cfg["remote_control"] or asked in ("1", "true", "yes", "on")):
+    if asked in ("0", "false", "no", "off") or not (cfg["remote_control"] or cfg.get("code_mode") or asked in ("1", "true", "yes", "on")):
         return None
     from urllib.parse import urlsplit
 
@@ -115,7 +115,7 @@ def https_session(cfg):
             return tls.Session(urlsplit(cfg["upstream"]).hostname, extra_ca=os.environ.get("NODE_EXTRA_CA_CERTS"))
         except (RuntimeError, OSError) as exc:
             reason = str(exc)
-    print(f"almanac: HTTPS-proxy mode is off for this session ({reason}); Remote Control will not be offered.",
+    print(f"almanac: HTTPS-proxy mode is off for this session ({reason}); features requiring HTTPS-proxy mode are unavailable.",
           file=sys.stderr)
     return None
 
@@ -125,6 +125,8 @@ def https_env(session, port: int, parent=None, cfg=None) -> dict:
     env = own_context(dict(os.environ if parent is None else parent), cfg)
     for name in ("ANTHROPIC_BASE_URL", "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL", "https_proxy", "no_proxy"):
         env.pop(name, None)
+    if cfg and cfg.get("code_mode"):
+        env.setdefault("CLAUDE_CODE_EXPERIMENTAL_CODE_MODE", "1")
     env["HTTPS_PROXY"] = session.proxy_url(port)
     env["NODE_EXTRA_CA_CERTS"] = str(session.bundle)
     # Local servers (MCP, memory workers) are reached directly; nothing may bypass the proxy for the upstream.
@@ -219,13 +221,20 @@ def run(args, cfg) -> int:
         build.keep_checking()
     except Exception as exc:  # the playbook miner is an extra: it must never stop Claude Code from starting
         report.log_error("launcher:playbook", exc)
+    code_mode = cfg.get("code_mode", False)
     # A base URL the user already set (a company gateway) becomes the upstream.
     outer = os.environ.get("ANTHROPIC_BASE_URL")
     if outer and not os.environ.get("ALMANAC_UPSTREAM"):
         cfg["upstream"] = outer
+    if code_mode and (outer or cfg["upstream"].rstrip("/") != "https://api.anthropic.com"):
+        print("almanac: native Code Mode needs a direct Anthropic endpoint. Your configured upstream is preserved.", file=sys.stderr)
+        return 2
     # A proxy already running (`almanac serve`) is shared: it outlives this command, so
     # background sessions started from Claude Code keep a working address.
     session = https_session(cfg) if not outer else None
+    if code_mode and session is None:
+        print("almanac: Code Mode needs HTTPS-proxy mode. Check OpenSSL and ALMANAC_HTTPS, or launch with code_mode off.", file=sys.stderr)
+        return 2
     url = shared(cfg["port"]) if not (outer or session) else None
     proxy = server = None
     if not url:

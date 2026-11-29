@@ -18,27 +18,39 @@ def run_raw(script, text):
 
 
 class CombinedGuard(unittest.TestCase):
+    def test_builder_dispatch_does_not_invoke_guard(self):
+        from pathlib import Path
+        manifest = json.loads((Path(SCRIPTS).parent / "hooks/hooks.json").read_text())
+        matched = set(manifest["hooks"]["PreToolUse"][0]["matcher"].split("|"))
+        self.assertTrue(matched.isdisjoint({"Agent", "Task"}))
+
     def test_dispatches_tool_specific_guards(self):
-        self.assertEqual(run("pre_tool.py", "Edit", file_path="tox.ini", old_string="a", new_string="b")[0], 2)
+        self.assertEqual(run("pre_tool.py", "Bash", command='pytest "tests/test sample.py"')[0], 0)
+        self.assertEqual(run("pre_tool.py", "Bash", command="pytest tests/unit")[0], 0)
+        self.assertEqual(run("pre_tool.py", "Bash", command="git config core.hooksPath")[0], 0)
         self.assertEqual(run("pre_tool.py", "Bash", command="git commit --no-verify -m test")[0], 2)
         self.assertEqual(run("pre_tool.py", "Bash", command="git status")[0], 0)
 
 
 class ConfigGuard(unittest.TestCase):
-    def blocked(self, tool, **args):
-        code, err = run("config_guard.py", tool, **args)
-        self.assertEqual(code, 2, args)
-        self.assertIn("ask the user", err)
+    def asks(self, tool, **args):
+        data = json.dumps({"tool_name": tool, "tool_input": args})
+        for name in ("config_guard.py", "pre_tool.py"):
+            done = subprocess.run([sys.executable, os.path.join(SCRIPTS, name)], input=data, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0)
+            self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
 
     def allowed(self, tool, **args):
-        self.assertEqual(run("config_guard.py", tool, **args)[0], 0, args)
+        data = json.dumps({"tool_name": tool, "tool_input": args})
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "config_guard.py")], input=data, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout), (0, ""), args)
 
-    def test_edit_tools_on_config_files_are_blocked(self):
+    def test_edit_tools_on_config_files_ask(self):
         for name in (".eslintrc.json", "a/eslint.config.mjs", ".prettierrc", "C:/p/tsconfig.build.json", "ruff.toml",
                      "mypy.ini", ".flake8", "tox.ini", "pytest.ini", "setup.cfg", ".coveragerc"):
-            self.blocked("Edit", file_path=name, old_string="a", new_string="b")
-        self.blocked("Write", file_path="tsconfig.json", content="{}")
-        self.blocked("MultiEdit", file_path="x/.flake8", edits=[{"old_string": "a", "new_string": "b"}])
+            self.asks("Edit", file_path=name, old_string="a", new_string="b")
+        self.asks("Write", file_path="tsconfig.json", content="{}")
+        self.asks("MultiEdit", file_path="x/.flake8", edits=[{"old_string": "a", "new_string": "b"}])
 
     def test_other_files_are_allowed(self):
         self.allowed("Edit", file_path="src/app.py", old_string="a", new_string="b")
@@ -49,21 +61,21 @@ class ConfigGuard(unittest.TestCase):
         path = os.path.join(tempfile.mkdtemp(), "pyproject.toml")
         with open(path, "w") as handle:
             handle.write('[project]\nname = "x"\n\n[tool.ruff]\nline-length = 88\n\n[tool.other]\na = 1\n')
-        self.blocked("Edit", file_path=path, old_string="line-length = 88", new_string="line-length = 200")
+        self.asks("Edit", file_path=path, old_string="line-length = 88", new_string="line-length = 200")
         self.allowed("Edit", file_path=path, old_string='name = "x"', new_string='name = "y"')
         self.allowed("Edit", file_path=path, old_string="a = 1", new_string="a = 2")
-        self.blocked("Write", file_path=path, content='[project]\nname = "x"\n\n[tool.other]\na = 1\n')
+        self.asks("Write", file_path=path, content='[project]\nname = "x"\n\n[tool.other]\na = 1\n')
         self.allowed("Write", file_path=path, content='[project]\nname = "z"\n\n[tool.ruff]\nline-length = 88\n\n[tool.other]\na = 1\n')
 
     def test_commands_that_write_to_configs_are_blocked_on_both_shells(self):
         for tool in ("Bash", "PowerShell"):
-            self.blocked(tool, command="echo 'ignore' >> .eslintrc.json")
-            self.blocked(tool, command="sed -i 's/on/off/' tox.ini")
-            self.blocked(tool, command=r"Set-Content -Path .\mypy.ini -Value x")
+            self.asks(tool, command="echo 'ignore' >> .eslintrc.json")
+            self.asks(tool, command="sed -i 's/on/off/' tox.ini")
+            self.asks(tool, command=r"Set-Content -Path .\mypy.ini -Value x")
             self.allowed(tool, command="cat .eslintrc.json")
             self.allowed(tool, command="python -m flake8 src")
             self.allowed(tool, command="sed -i 's/a/b/' pyproject.toml")
-            self.blocked(tool, command="sed -i 's/a/b/' pyproject.toml  # [tool.ruff]")
+            self.asks(tool, command="sed -i 's/a/b/' pyproject.toml  # [tool.ruff]")
 
     def test_bad_input_or_a_crash_allows(self):
         self.assertEqual(run_raw("config_guard.py", "not json")[0], 0)
@@ -74,7 +86,7 @@ class ConfigGuard(unittest.TestCase):
         for command in ("grep -n write tox.ini", "cp tsconfig.json /tmp/b.json", "cat setup.cfg && rm -rf build"):
             self.allowed("Bash", command=command)
         for command in ("echo x >> 'C:/p q/mypy.ini'", "cp /tmp/a tsconfig.json", "echo x > .ESLINTRC.json"):
-            self.blocked("Bash", command=command)
+            self.asks("Bash", command=command)
 
     def test_utf8_payload_and_toml_array_sections(self):
         path = os.path.join(tempfile.mkdtemp(), "pyproject.toml")
@@ -84,7 +96,7 @@ class ConfigGuard(unittest.TestCase):
             "file_path": path, "old_string": "x = 1", "new_string": "x = 2"}}, ensure_ascii=False)
         done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "config_guard.py")],
                               input=payload.encode("utf-8"), capture_output=True)
-        self.assertEqual(done.returncode, 2)
+        self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
 
 
 class NoVerifyGuard(unittest.TestCase):
