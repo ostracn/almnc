@@ -24,13 +24,18 @@ class InspectTest(unittest.TestCase):
     def line(self, stage="primary"):
         return " ".join(["INSPECT", *self.args, stage])
 
-    def report(self, agent="first", stage="primary", missing=None, verdict="PASS", handback=False):
+    def report(self, agent="first", stage="primary", missing=None, verdict="PASS", handback=False, sources=None):
         line = self.line(stage)
         keys = ins.FIELDS[self.args[0]] | ({"challenge"} if stage == "challenge" else set())
         evidence = {k: "test_api.py::test_response verifies this behavior" for k in keys if k != missing}
-        report = json.dumps(dict(request=line, verdict=verdict, evidence=evidence))
+        report = json.dumps(dict(request=line, verdict=verdict, evidence=evidence, sources=["test_api.py"] if sources is None else sources))
         transcript = self.root / (agent + ".jsonl")
-        transcript.write_text(json.dumps({"message": {"role": "user", "content": line+"\nPacket"}}))
+        messages = [
+            {"role": "user", "content": line+"\nPacket"},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "read1", "name": "Read", "input": {"file_path": "test_api.py"}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "read1", "content": "file contents"}]},
+        ]
+        transcript.write_text("\n".join(json.dumps({"message": m}) for m in messages))
         event = dict(self.session, agent_type="almanac:inspector", agent_id=agent,
                      agent_transcript_path=str(transcript), hook_event_name="SubagentStop",
                      last_assistant_message=report)
@@ -48,6 +53,11 @@ class InspectTest(unittest.TestCase):
                 self.report(missing=next(iter(ins.FIELDS[mode])))
             self.report(handback=True)
             self.assertEqual(ins.saved(self.line())["report"]["verdict"], "PASS")
+
+    def test_code_pass_requires_a_confirmed_source(self):
+        for sources in ([], ["unread.py"]):
+            with self.assertRaisesRegex(ValueError, "successfully opened"):
+                self.report(sources=sources)
 
     def test_two_pass_needs_independent_agent_and_current_primary(self):
         self.args[0] = "two-pass"
@@ -82,6 +92,13 @@ class InspectTest(unittest.TestCase):
         self.report()
         with self.assertRaisesRegex(ValueError, "already exists"):
             ins.hook(spawn)
+
+    def test_delivery_cannot_switch_the_selected_pr(self):
+        ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspect ship example/app#7"))
+        for wrong in ("example/app#8", "other/app#7"):
+            with self.assertRaises(ValueError):
+                ins.enforce_delivery(self.session, "almanac inspect-merge ship " + wrong)
+        ins.enforce_delivery(self.session, "almanac inspect-merge ship example/app#7")
 
     def test_ship_checks_live_identity_ci_and_head(self):
         self.report()

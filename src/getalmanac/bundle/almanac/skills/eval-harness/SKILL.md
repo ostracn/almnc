@@ -1,6 +1,6 @@
 ---
 name: eval-harness
-description: Eval-driven development for AI coding work: define capability and regression evals before coding, grade them, and track pass@k and pass^k; use to set pass/fail criteria for agent tasks, measure reliability, or guard prompt and agent changes.
+description: "Eval-driven development for AI coding work: define capability and regression evals before coding, grade them, and track pass@k and pass^k; use to set pass/fail criteria for agent tasks, measure reliability, or guard prompt and agent changes."
 ---
 
 # Eval Harness Skill

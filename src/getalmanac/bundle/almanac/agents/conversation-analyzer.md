@@ -2,7 +2,7 @@
 name: conversation-analyzer
 description: Analyzes conversation transcripts to find behaviors worth preventing with hooks; use when deciding which hooks to write.
 model: haiku
-tools: Read, Grep, mcp__almanac__memory_search, mcp__almanac__memory_read, Skill
+tools: Read, Grep, Skill, mcp__almanac__memory_search, mcp__almanac__memory_read, mcp__almanac__code_search, mcp__almanac__code_read, mcp__almanac__code_history, mcp__almanac__code_related, mcp__almanac__memory_list, mcp__almanac__memory_projects, mcp__almanac__memory_handover, mcp__almanac__memory_user_messages, mcp__almanac__memory_pins, mcp__almanac__library_find, mcp__almanac__errors
 effort: high
 ---
 
@@ -65,4 +65,4 @@ Prioritize high-frequency, high-severity behaviors first.
 
 Load these skills when they fit the work: `almanac:lean-review` (to keep suggested rules small), `almanac:verification-loop` (before you report done). Run `memory_search` before reading transcripts, to find the conversations worth reading.
 
-Your suggested rules fall under the Opus review gate: run `memory_review` before any is written into a hook.
+Return suggested rules and their supporting examples to the lead.

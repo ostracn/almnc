@@ -2,7 +2,7 @@
 name: harness-optimizer
 description: Improves an agent harness's configuration for reliability and cost, grading each change with evals; use when agent runs are slow or unreliable.
 model: sonnet
-tools: Read, Grep, Glob, Bash, Edit, Skill
+tools: Read, Grep, Glob, Bash, Edit, Skill, mcp__almanac__memory_search, mcp__almanac__memory_read, mcp__almanac__code_search, mcp__almanac__code_read, mcp__almanac__code_history, mcp__almanac__code_related, mcp__almanac__memory_list, mcp__almanac__memory_projects, mcp__almanac__memory_handover, mcp__almanac__memory_user_messages, mcp__almanac__memory_pins, mcp__almanac__library_find, mcp__almanac__errors, mcp__almanac__memory_runbook_add
 effort: low
 ---
 

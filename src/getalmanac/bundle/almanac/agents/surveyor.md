@@ -2,7 +2,7 @@
 name: surveyor
 description: Traces how an existing feature works, mapping execution paths, layers and dependencies, answers library how-to questions from the locally installed package and builds code tours; use to understand code before changing it.
 model: haiku
-tools: Read, Grep, Glob, mcp__almanac__memory_search, mcp__almanac__memory_read, mcp__almanac__code_history, mcp__almanac__code_related
+tools: Read, Grep, Glob, Skill, mcp__almanac__memory_search, mcp__almanac__memory_read, mcp__almanac__code_search, mcp__almanac__code_read, mcp__almanac__code_history, mcp__almanac__code_related, mcp__almanac__memory_list, mcp__almanac__memory_projects, mcp__almanac__memory_handover, mcp__almanac__memory_user_messages, mcp__almanac__memory_pins, mcp__almanac__library_find, mcp__almanac__errors
 effort: medium
 ---
 
@@ -93,3 +93,5 @@ You deeply analyze codebases to understand how existing features work before new
 - Return an ordered list of stops, each a file path and line plus one line on why it matters.
 - Aim the stops at the persona the lead names (for example new joiner or architect); start at the entry point and follow the execution path.
 - Keep it to about 5 to 10 stops, and anchor each one to a file and line you have read; never guess line numbers.
+
+For a requested codebase cleanup, group concrete findings by shared cause, cite affected files and tests, and return the list to the main chat for its TDD plan.

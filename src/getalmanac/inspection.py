@@ -35,7 +35,7 @@ def request(line):
 
 
 def receipt(line):
-    return config.home() / "inspections" / (hashlib.sha256(line.encode()).hexdigest() + ".json")
+    return config.home() / "inspections" / "v2" / (hashlib.sha256(line.encode()).hexdigest() + ".json")
 
 
 def saved(line):
@@ -45,11 +45,15 @@ def saved(line):
     return data
 
 
-def original(event):
+def transcript_path(event):
     path = Path(event.get("agent_transcript_path") or event["transcript_path"])
     if event.get("agent_id") and path.stem != "agent-" + event["agent_id"] and "agent_transcript_path" not in event:
         path = path.with_suffix("") / "subagents" / ("agent-" + event["agent_id"] + ".jsonl")
-    with path.open(encoding="utf-8") as stream:
+    return path
+
+
+def original(event):
+    with transcript_path(event).open(encoding="utf-8") as stream:
         for raw in stream:
             msg = json.loads(raw).get("message", {})
             if msg.get("role") == "user":
@@ -64,6 +68,27 @@ def original(event):
     raise ValueError("Missing original inspector dispatch.")
 
 
+def confirmed_reads(event):
+    pending = {}
+    paths = set()
+    with transcript_path(event).open(encoding="utf-8") as stream:
+        for raw in stream:
+            msg = json.loads(raw).get("message", {})
+            blocks = msg.get("content")
+            if not isinstance(blocks, list):
+                continue
+            for block in blocks:
+                if not isinstance(block, dict):
+                    continue
+                if msg.get("role") == "assistant" and block.get("type") == "tool_use" and block.get("name") == "Read":
+                    pending[block["id"]] = block.get("input", {}).get("file_path")
+                if msg.get("role") == "user" and block.get("type") == "tool_result":
+                    path = pending.pop(block.get("tool_use_id"), None)
+                    if path and not block.get("is_error") and block.get("content"):
+                        paths.add(path)
+    return paths
+
+
 def record(event, line, text):
     mode, stage = request(line)
     report = json.loads(text)
@@ -73,6 +98,10 @@ def record(event, line, text):
     keys = FIELDS[mode] | ({"challenge"} if stage == "challenge" else set())
     if not isinstance(evidence, dict) or any(not isinstance(evidence.get(k), str) or not evidence[k].strip() for k in keys):
         raise ValueError("Evidence must describe each field: " + ", ".join(sorted(keys)))
+    if mode in ("review", "ship", "two-pass") and report["verdict"] == "PASS":
+        sources = report.get("sources")
+        if not isinstance(sources, list) or not sources or any(not isinstance(p, str) for p in sources) or not set(sources) <= confirmed_reads(event):
+            raise ValueError("Cite exact file paths successfully opened with Read in this inspection.")
     data = {"agent": event["agent_id"], "report": report}
     if stage == "challenge":
         primary = saved(line.rsplit(" ", 1)[0] + " primary")
@@ -146,9 +175,14 @@ def enforce_delivery(event, command):
     mode = selection["mode"]
     if re.search(r"(?:^|[;&|]\s*)(?:rtk\s+)?gh(?:\.exe)?\s+pr\s+merge\b", command, re.I):
         raise ValueError("Use the checked inspect-merge command for an inspected delivery.")
-    launch = re.search(r"\balmanac(?:\.exe)?\s+inspect-merge\s+(\S+)", command)
-    if launch and (mode not in ("ship", "two-pass") or launch[1] != mode):
-        raise ValueError("Shipment is outside the selected mode.")
+    launch = re.search(r"\balmanac(?:\.exe)?\s+inspect-merge\s+(\S+)\s+([^\s;&|]+)", command, re.I)
+    if launch:
+        target = launch[2].strip("'\"").lower()
+        selected = selection.get("target", "").lower().lstrip("#")
+        agreed = selected == target or (selected.isdecimal() and target.rpartition("#")[2] == selected)
+        if mode not in ("ship", "two-pass") or launch[1] != mode or not agreed:
+            raise ValueError("Shipment must match the selected inspection mode and PR.")
+
 
 
 def hook(event):
@@ -184,6 +218,9 @@ def hook(event):
                     raise ValueError("Use the PR or issue selected by the owner.")
                 if re.fullmatch(r"[\w.-]+/[\w.-]+#\d+", named) and target.lower() != named.lower():
                     raise ValueError("Use the repository and number selected by the owner.")
+            if selection.get("explicit"):
+                selection["target"] = target
+                path.write_text(json.dumps(selection), encoding="utf-8")
             if inp.get("model"):
                 raise ValueError("Use the inspector's configured model.")
             primary = saved(line.rsplit(" ", 1)[0] + " primary") if stage == "challenge" else None

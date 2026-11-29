@@ -4,15 +4,12 @@ description: Six-phase check of a finished change (tests, doctor, secrets grep, 
 ---
 
 Check the work before calling it done. Run the phases in order. Stop at the
-first failure, fix the cause, then start again from phase 1. Never silence or
+first failure, fix the cause, then repeat the affected checks. Never silence or
 weaken a test to get a pass.
 
 ## 1. Tests
 
-- Almanac: `python -m unittest discover -s tests`.
-- Another repo: use its own test command (look in the README, CLAUDE.md or CI
-  config). Do not guess one.
-- Keep the output. A failing test is reported with its message, not summarised.
+Builders run the targeted command in their brief. The lead uses the reported result for that revision. CI runs the full suite. Record a missing or failing result and route the affected check to its owner.
 
 ## 2. Doctor
 

@@ -4,6 +4,8 @@ Claude Code starts this next to a session. It only reads the local SQLite file.
 """
 import json
 import os
+import subprocess
+from pathlib import PurePosixPath
 import sys
 import time
 
@@ -66,6 +68,12 @@ TOOLS = [
                     "done already, and read the exchange named in an entry with memory_read.",
      "inputSchema": {"type": "object", "required": ["query"], "properties": {
          "query": {"type": "string", "description": "The request, or the words that describe it"}}}},
+    {"name": "code_search",
+     "description": "Search committed source under the current repository directory at HEAD for literal text. Use Grep for uncommitted edits.",
+     "inputSchema": {"type": "object", "required": ["query"], "properties": {"query": {"type": "string"}}}},
+    {"name": "code_read",
+     "description": "Read a committed text file at HEAD by a path relative to the current repository directory. Use Read for working-tree edits.",
+     "inputSchema": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}},
     {"name": "code_history",
      "description": "The recorded changes (edits and writes) to one file, newest first: time, kind, a short summary and the "
                     "exchange that made it (read it with memory_read for the reason). Use it instead of grep or git log "
@@ -261,6 +269,30 @@ def render_result(memory, call_id, start=1, end=None) -> str:
             "[result]" + _quote("\n" + "\n".join(shown)))
 
 
+def committed_source(name, args, cwd):
+    if name == "code_read":
+        path = str(args.get("path") or "").replace(chr(92), "/")
+        if not path or path.startswith("/") or ":" in path or ".." in PurePosixPath(path).parts or chr(0) in path:
+            return "Provide a relative path within the current repository directory."
+        command = ["cat-file", "blob", "HEAD:./" + path]
+    else:
+        query = str(args.get("query") or "")
+        if not query.strip() or chr(0) in query:
+            return "Provide nonempty literal text to search for."
+        command = ["grep", "-n", "-I", "-F", "-e", query, "HEAD", "--", "."]
+    with subprocess.Popen(["git", "--no-pager", *command], cwd=cwd, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as proc:
+        data = proc.stdout.read(32769)
+        if len(data) > 32768:
+            proc.kill()
+        elif proc.wait() != 0:
+            return "No matching committed source." if name == "code_search" and proc.returncode == 1 else "Cannot read the requested committed source."
+    if b"\0" in data:
+        return "Binary file."
+    text = data[:32768].decode("utf-8", errors="replace")
+    return text + ("\n[output truncated at 32 KiB]" if len(data) > 32768 else "")
+
+
 def call(memory, name, args, cwd) -> str:
     if name == "memory_search":
         convo_id, query = args.get("conversation"), str(args.get("query") or "")
@@ -318,6 +350,8 @@ def call(memory, name, args, cwd) -> str:
             query=str(args.get("query") or ""), limit=max(1, min(100, int(args.get("limit") or 30)))))
     if name == "library_find":
         return library.render_found(library.search(memory.store, str(args.get("query") or ""), memory.projects.see(cwd, touch=False) or "", limit=3, min_tools=library.min_tools()))
+    if name in ("code_read", "code_search"):
+        return committed_source(name, args, cwd)
     if name == "code_history":
         path = str(args.get("path") or "")
         if not path:

@@ -15,7 +15,7 @@ Make your final message exactly these seven sections, in this order, short:
 6. **Not verified**: what you did not check.
 7. **Blocked / needs the owner**: anything you cannot do alone, or "none".
 
-If the memory_handover tool is available, also save these notes with it.
+The lead can retrieve prior context with memory_handover. Put the new handover in your final message.
 
 When work is left, end with this line, exactly and last:
 

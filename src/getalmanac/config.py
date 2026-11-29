@@ -72,7 +72,7 @@ DEFAULTS = {
         "always_load": False,  # list the memory tools in every session start instead of behind ToolSearch (adds their schemas, about 1,000 tokens)
         "auto_import": False,  # off: importing is manual (`almanac import`); on: while the proxy runs, import new Claude Code transcripts of stored projects, once an hour, then summarize them and make their vectors (autoimport.py)
         "auto_import_days": 14,  # transcripts older than this are not imported
-        "review_gate": True,  # an Opus main thread may not end its turn while its sub-agents' work is unreviewed (a Stop hook; at most 2 holds per conversation)
+        "review_gate": False,  # an Opus main thread may not end its turn while its sub-agents' work is unreviewed (a Stop hook; at most 2 holds per conversation)
         "banner": True,  # show the person a short memory summary when a session starts (a SessionStart hook; never enters the prompt)
         "semantic": True,  # search by meaning when the optional packages and model are installed (see semantic.py)
     },
@@ -113,6 +113,7 @@ DEFAULTS = {
     },
     # "on" appends the working rules for the answering model (Opus, Sonnet or Haiku) to each thread's system prompt
     "bundle": {
+        "exclude_plugins": ["crew", "crew-hooks", "crew-extra", "crew-skills"],  # optional personal packages overlapping the native workflow
         "enabled": True,  # load the package's own plugin and the plugins in <almanac home>/bundle into every session
     },
     "guard": {

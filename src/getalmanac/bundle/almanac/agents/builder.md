@@ -2,7 +2,7 @@
 name: builder
 description: Haiku builder that edits exactly one function per run (plus module-level lines if the brief assigns them) — the brief names the file, the function, the change and the test command. Edits and runs the tests; never commits. Hands back instead of guessing.
 model: haiku
-tools: Read, Edit, Write, Bash, Grep, Glob
+tools: Read, Edit, Write, Bash, Grep, Glob, Skill, mcp__almanac__memory_search, mcp__almanac__memory_read, mcp__almanac__code_search, mcp__almanac__code_read, mcp__almanac__code_history, mcp__almanac__code_related, mcp__almanac__memory_list, mcp__almanac__memory_projects, mcp__almanac__memory_handover, mcp__almanac__memory_user_messages, mcp__almanac__memory_pins, mcp__almanac__library_find, mcp__almanac__errors, mcp__almanac__memory_runbook_add
 omitClaudeMd: true
 effort: low
 ---

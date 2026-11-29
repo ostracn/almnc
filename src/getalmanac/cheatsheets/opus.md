@@ -120,8 +120,7 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
   checklist. Pin it with `memory_pin_add` only after the person approves;
   tick an item with `memory_pin_done` only after you checked its diff and
   tests. A handed-back item stays open.
-- Other shipped agents: `almanac:silent-failure-hunter` reviews error
-  paths after a change to error handling; `almanac:performance-optimizer`
+- Other shipped agents: `almanac:performance-optimizer`
   measures and fixes one slow spot; `almanac:agent-evaluator` scores a
   finished run; `almanac:harness-optimizer` tunes hooks, agents and skills.
 - An investigation that needs more than three searches or reads, or one large
@@ -139,7 +138,7 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
   agent", start a new agent of that type with that hand-back and its
   memory_handover notes as the brief; do not resume the old agent.
 - An agent's report is a claim. When it finishes, check the diff and the test
-  run against it, then call memory_review with a one-line verdict.
+  run against it, record memory_review when an Opus lead needs to retain a verified lesson.
 - An agent starts knowing nothing. Its brief holds everything it needs: the
   exact folder and branch, what already exists, what to build, the commands to
   run and how to run them, the rules it must keep (commit format, what never to

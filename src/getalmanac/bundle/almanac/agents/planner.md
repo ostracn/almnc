@@ -2,7 +2,7 @@
 name: planner
 description: Distills the main chat's TDD plan into ready-to-send builder prompts, one per function or test class.
 model: sonnet
-tools: Read, Grep, Glob, mcp__almanac__memory_search, mcp__almanac__memory_read, mcp__almanac__code_history, mcp__almanac__code_related, mcp__playbook__playbook_find, Skill
+tools: Read, Grep, Glob, mcp__playbook__playbook_find, Skill, mcp__almanac__memory_search, mcp__almanac__memory_read, mcp__almanac__code_search, mcp__almanac__code_read, mcp__almanac__code_history, mcp__almanac__code_related, mcp__almanac__memory_list, mcp__almanac__memory_projects, mcp__almanac__memory_handover, mcp__almanac__memory_user_messages, mcp__almanac__memory_pins, mcp__almanac__library_find, mcp__almanac__errors
 effort: medium
 ---
 

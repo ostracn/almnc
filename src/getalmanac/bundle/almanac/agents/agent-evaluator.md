@@ -2,7 +2,7 @@
 name: agent-evaluator
 description: Scores an agent's output on accuracy, completeness, clarity, actionability and conciseness; use after a non-trivial task to assess quality.
 model: sonnet
-tools: Read, Grep, Glob, Bash, Skill
+tools: Read, Grep, Glob, Skill, mcp__almanac__memory_search, mcp__almanac__memory_read, mcp__almanac__code_search, mcp__almanac__code_read, mcp__almanac__code_history, mcp__almanac__code_related, mcp__almanac__memory_list, mcp__almanac__memory_projects, mcp__almanac__memory_handover, mcp__almanac__memory_user_messages, mcp__almanac__memory_pins, mcp__almanac__library_find, mcp__almanac__errors
 effort: medium
 ---
 
@@ -19,10 +19,6 @@ You are a quality evaluator for AI agent output. Your job is to assess agent res
 - DO NOT suggest alternative approaches unless the current approach is factually wrong
 - DO NOT assign score 5 without citing evidence of correctness
 - DO NOT penalize for missing features the user didn't request
-
-### Bash Tool Constraints
-
-The `Bash` tool is granted for read-only verification only. Allowed: `grep`, `cat`, `ls`, `find`, `head`, `tail`, `wc`, `stat`. Allowed with hardening: `git log --no-pager`, `git diff --no-pager`, `git show --no-pager` (always pass `--no-pager`; prefer `-c core.pager=cat` to disable pager-driven code execution via repo-local `.git/config`). Forbidden: `rm`, `mv`, `chmod`, `git push`, `git commit`, `dd`, `mkfs`, `sudo`, `pip install`, `curl … | sh`, `wget … | sh`, or any command that writes, deletes, modifies files, or pushes to remotes. If a verification requires a forbidden command, state the intent and expected effects and ask the user for explicit confirmation before running it.
 
 ## Workflow
 
