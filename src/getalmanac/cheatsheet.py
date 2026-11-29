@@ -148,6 +148,8 @@ class CheatsheetLayer:
             return
         sub = ctx.thread == "sub"  # a fork is not "sub": it keeps its parent's text
         sheet = text_for(body["model"], sub, (ctx.cfg.get("playbooks") or {}).get("enabled", True)) if ctx.cfg["cheatsheet"]["mode"] == "on" else ""
+        if sub and ctx.agent_type in ("builder", "almanac:builder"):
+            return  # The native role supplies the complete five-tool edit workflow.
         lean = lean_text(ctx.cfg)
         books = ctx.cfg.get("playbooks") or {}
         # the main thread and its forks only (a fork shares its parent's cached prefix); Haiku's sheet is short on purpose.

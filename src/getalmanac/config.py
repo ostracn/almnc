@@ -9,6 +9,7 @@ DEFAULTS = {
     "port": 8787,  # where `almanac serve` listens, and where `almanac` looks for one to share
     # true runs sessions in HTTPS-proxy mode, which keeps Remote Control available (see tls.py)
     "remote_control": False,
+    "code_mode": False,
     # a corporate proxy to reach the upstream through: http://host:port, or http://user:pass@host:port.
     # "" uses HTTPS_PROXY / ALL_PROXY from the environment (NO_PROXY is honoured either way)
     "upstream_proxy": "",

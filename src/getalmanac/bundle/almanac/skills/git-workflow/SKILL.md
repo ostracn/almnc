@@ -10,7 +10,7 @@ where they differ.
 
 - One branch per change, in its own worktree. Never commit on `main`.
 - Name the branch by type: `feat/...`, `fix/...`, `docs/...`, `chore/...`.
-- Builders never touch git. The lead reviews the diff and the builders' targeted test results, then
+- Builders never touch git. The lead reviews the diff and its targeted test results, then
   makes the commit.
 
 ## Commits

@@ -1,1 +1,1 @@
-{"name": "guard", "description": "Blocks edits that loosen lint, format, type and test checks, and commands that skip git hooks or signing.", "version": "0.1.0"}
+{"name": "guard", "description": "Routes substantial code edits to implementation agents, asks about quality configuration and destructive commands, and blocks Git hook or signing bypasses.", "version": "0.1.0"}

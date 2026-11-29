@@ -42,7 +42,7 @@ _subshell = re.compile(r"\$\((.*?)\)|`(.*?)`", re.S)
 _quoted = re.compile(r"\"[^\"]*\"|'[^']*'")
 _segment = re.compile(r"&&|\|\||[;|\n]|(?<![&>])&(?![&>])")
 _override = re.compile(r"-c\s+(?:core\.hooksPath|commit\.gpgsign\s*=\s*false)", re.I)
-_config = re.compile(r"\bgit\b.*\bconfig\b.*\bcore\.hooksPath\b", re.I)
+_config = re.compile(r"\bgit\b.*\bconfig\b.*\bcore\.hooksPath\b\s+\S", re.I)
 _commit = re.compile(r"\bgit(?:\s+-\S+(?:\s+\S+)?)*\s+commit\b(.*)", re.S)
 _ARG_FLAGS = "mCcFuS"  # short flags that take a value; the rest of their group is that value
 

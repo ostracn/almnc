@@ -12,11 +12,6 @@ Your input is the TDD plan written by the lead in the main chat. Your output is 
 
 Read the relevant files to confirm paths, signatures, fixtures and dependencies. Preserve the lead's scope, acceptance criteria, test cases and expected results. You are read-only. The lead dispatches builders and pins an approved checklist.
 
-For each builder prompt, include:
+For each edit, supply the worktree, relative path, symbol and current source anchor (line range when useful), followed by the exact replacement or insertion code. For a new file supply its complete contents. Verify the anchor with Read in the current checkout. Mark shared imports and dependencies so two builders never own the same edit. Return any unresolved behavior decision to the lead.
 
-- The worktree and branch, target file and one function (one class for a test file), relevant interface and limits. Assign module-level changes to one named builder.
-- The planned behavior and assertions verbatim, including the input and expected result. Identify any sibling brief that must finish first.
-- The targeted test command and the evidence to report. Schedule the regression test before implementation so the test builder can report the expected failure. For a refactor, preserve the lead's characterization baseline.
-- The constraints on touching other functions, the instruction "No git, no commit", and the closing line "Your last message must be the report."
-
-Order implementation prompts after their red test. Independent changes may run in parallel. Builders report targeted results and CI runs the full suite.
+Give the lead the targeted test command, expected assertion and dispatch order. The test edit lands first; the lead observes the expected failure before releasing the implementation edit, then reruns the same check. For a refactor the lead captures a passing baseline. The builder receives only its edit and acceptance criterion. Plain language or a patch with enough context is sufficient.

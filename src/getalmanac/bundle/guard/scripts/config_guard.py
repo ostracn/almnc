@@ -14,8 +14,7 @@ NAMES = [
 # pyproject.toml is guarded only inside these sections, because it also holds the package's own metadata.
 SECTION = re.compile(r"^\[\[?tool\.(?:ruff|mypy|pytest|coverage)\b[^\]]*\]", re.M)
 
-REASON = ("Blocked: {what} is a lint, format, type-check or test config. Fix the code so the check passes "
-          "instead of loosening the check. If the config really must change, ask the user first.")
+REASON = ("Approve changing {what}? This configuration controls project quality checks.")
 
 _name = "|".join(NAMES)
 _in_command = rf"(?<![\w.-])(?:{_name}|pyproject\.toml)(?![\w-])"
@@ -78,7 +77,7 @@ def command_edit(command):
     return ""
 
 
-def check(tool, args):
+def reason_for(tool, args):
     if tool in ("Bash", "PowerShell"):
         return command_edit(args.get("command", ""))
     if tool == "Write":
@@ -88,6 +87,11 @@ def check(tool, args):
     if tool == "MultiEdit":
         return file_edit(args["file_path"], [(e["old_string"], e["new_string"]) for e in args["edits"]])
     return ""
+
+
+def check(tool, args):
+    reason = reason_for(tool, args)
+    return {"ask": reason} if reason else None
 
 
 if __name__ == "__main__":
