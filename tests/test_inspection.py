@@ -80,7 +80,16 @@ class InspectTest(unittest.TestCase):
         ins.hook(dict(spawn, tool_input={"subagent_type":"almanac:builder"}))
         self.args[0] = "review"
         spawn["tool_input"]["prompt"] = self.line()
-        ins.hook(spawn)
+        with patch.object(ins.subprocess, "run", return_value=Mock(returncode=0, stdout='{"url":"https://github.com/example/app/pull/7"}')):
+            ins.hook(spawn)
+
+    def test_cached_ship_resolves_current_pr_or_branch(self):
+        for suffix in ("", " topic", " 7"):
+            ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspect ship" + suffix))
+            with patch.object(ins.subprocess, "run", return_value=Mock(returncode=0, stdout='{"url":"https://github.com/example/app/pull/7"}')):
+                ins.enforce_delivery(self.session, "almanac inspect-merge ship example/app#7")
+                with self.assertRaises(ValueError):
+                    ins.enforce_delivery(self.session, "almanac inspect-merge ship wrong/app#7")
 
     def test_review_blocks_shipping_and_duplicate_reviewer(self):
         self.args[0] = "review"

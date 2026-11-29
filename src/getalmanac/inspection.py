@@ -167,6 +167,26 @@ def mode_file(event):
     return config.home() / "inspections" / "sessions" / key
 
 
+def selected_target(selection, event):
+    selector = selection.get("target", "")
+    if re.fullmatch(r"[\w.-]+/[\w.-]+#[1-9]\d*", selector):
+        return selector.lower()
+    kind = "issue" if selection["mode"] == "issue" else "pr"
+    if selector.startswith("-"):
+        raise ValueError("Invalid inspection target.")
+    command = ["gh", kind, "view"]
+    if selector:
+        command.append(selector.lstrip("#"))
+    fetched = subprocess.run([*command, "--json", "url"], cwd=event.get("cwd"),
+                             capture_output=True, text=True, timeout=8)
+    if fetched.returncode == 0:
+        url = json.loads(fetched.stdout)["url"]
+        match = re.fullmatch(r"https://[^/]+/([\w.-]+/[\w.-]+)/(?:pull|issues)/([1-9]\d*)/?", url)
+        if match:
+            return f"{match[1]}#{match[2]}".lower()
+    raise ValueError("Cannot resolve the selected PR or issue. Use OWNER/REPO#NUMBER.")
+
+
 def enforce_delivery(event, command):
     path = mode_file(event)
     if not path.is_file():
@@ -178,9 +198,7 @@ def enforce_delivery(event, command):
     launch = re.search(r"\balmanac(?:\.exe)?\s+inspect-merge\s+(\S+)\s+([^\s;&|]+)", command, re.I)
     if launch:
         target = launch[2].strip("'\"").lower()
-        selected = selection.get("target", "").lower().lstrip("#")
-        agreed = selected == target or (selected.isdecimal() and target.rpartition("#")[2] == selected)
-        if mode not in ("ship", "two-pass") or launch[1] != mode or not agreed:
+        if mode not in ("ship", "two-pass") or launch[1] != mode or selected_target(selection, event) != target:
             raise ValueError("Shipment must match the selected inspection mode and PR.")
 
 
@@ -213,14 +231,8 @@ def hook(event):
             if selection.get("explicit"):
                 if selection["mode"] != mode:
                     raise ValueError("Use the inspection mode selected by the owner.")
-                named = selection["target"].lstrip("#")
-                if named.isdecimal() and target.split("#")[1] != named:
-                    raise ValueError("Use the PR or issue selected by the owner.")
-                if re.fullmatch(r"[\w.-]+/[\w.-]+#\d+", named) and target.lower() != named.lower():
+                if selected_target(selection, event) != target.lower():
                     raise ValueError("Use the repository and number selected by the owner.")
-            if selection.get("explicit"):
-                selection["target"] = target
-                path.write_text(json.dumps(selection), encoding="utf-8")
             if inp.get("model"):
                 raise ValueError("Use the inspector's configured model.")
             primary = saved(line.rsplit(" ", 1)[0] + " primary") if stage == "challenge" else None
@@ -232,8 +244,7 @@ def hook(event):
                 if prior and (stage == "primary" or prior.get("primary") == primary):
                     raise ValueError("A matching PASS already exists. Reuse its evidence.")
             path.parent.mkdir(parents=True, exist_ok=True)
-            if not selection.get("explicit"):
-                path.write_text(json.dumps({"mode":mode, "target":target}), encoding="utf-8")
+            path.write_text(json.dumps({**selection, "mode": mode, "target": target}), encoding="utf-8")
         return
     if event.get("agent_type") not in NAME:
         return
@@ -251,6 +262,6 @@ def hook(event):
 if __name__ == "__main__":
     try:
         hook(json.load(sys.stdin))
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
         print(f"Inspection incomplete: {error}", file=sys.stderr)
         sys.exit(2)
