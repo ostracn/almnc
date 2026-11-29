@@ -80,22 +80,6 @@ class ConfigGuard(unittest.TestCase):
         self.assertEqual(done.returncode, 2)
 
 
-class InspectCommit(unittest.TestCase):
-    def test_only_a_completed_lead_commit_prompts_inspection(self):
-        event = {"tool_input": {"command": "git commit -m fix"},
-                 "tool_response": {"stdout": "[fix/goal abc1234] fix"}}
-        def hook(payload):
-            proc = subprocess.run([sys.executable, os.path.join(SCRIPTS, "inspect_commit.py")],
-                                  input=json.dumps(payload), text=True, capture_output=True, check=True)
-            return proc.stdout
-        hint = json.loads(hook(event))["hookSpecificOutput"]
-        self.assertEqual(hint["hookEventName"], "PostToolUse")
-        self.assertIn("almanac:inspect", hint["additionalContext"])
-        self.assertFalse(hook(dict(event, agent_type="almanac:builder")))
-        self.assertFalse(hook(dict(event, tool_response={"stdout": "nothing to commit"})))
-        self.assertFalse(hook(dict(event, tool_input={"command": "git status"})))
-
-
 class NoVerifyGuard(unittest.TestCase):
     def code(self, command, tool="Bash"):
         return run("no_verify_guard.py", tool, command=command)[0]

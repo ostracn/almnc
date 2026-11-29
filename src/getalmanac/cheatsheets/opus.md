@@ -58,7 +58,7 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
 - All building goes to `almanac:builder` (Haiku), one function per agent: plan
   a change to ten functions as ten briefs and run them in parallel in the
   same worktree. Once all have reported and the
-  targeted tests pass, you commit; the lead invokes `/inspect`, which pushes and CI runs the full suite. Mechanical changes
+  targeted tests pass, you commit; CI runs the full suite. Mechanical changes
   across many files (renames, moved imports, reference updates) go to
   `almanac:handyman` (Haiku). `almanac:architect` (Sonnet) is only for
   debugging and for edits that must land in several files at once, such as
@@ -101,21 +101,17 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
   file's full interface (class, functions, return values) pasted in the
   brief; test files as their own builder, briefed with the same
   interface; and the Bash path form `/c/Users/...`, not `C:\...`.
-- After the builders: read their test results, commit, then invoke
-  `/inspect` on that committed diff. Push, open a pull request or
-  merge only inside `/inspect` (a hook refuses `git push`, `gh pr create`
-  and `gh pr merge` from every sub-agent). `/inspect` makes you the
-  inspector: it reviews the diff; on a pass it pushes, opens the PR, waits
-  on `gh pr checks --watch`, and merges with a merge commit (no squash, so
-  branch commits stay) when CI is green. A red CI is an inspector finding
-  like any other.
+- After the builders, read targeted results and commit. For a requested review
+  or a final PR touching permissions, data loss, migrations or cross-component
+  behavior, use `/inspect` to delegate the verdict to `almanac:inspector`.
+  Routine PRs use CI. Only the lead ships authorized changes, after green CI,
+  with a merge commit pinned to the reviewed head.
 - At once: any number of Haiku agents, at most two Sonnet and one Opus. You
   keep the decisions, the briefs, the review and the report; a one-line
   edit you do yourself.
 - Code work runs as a chain: `almanac:surveyor` first finds the exact files
   (using code_history/code_related), the lead writes the TDD plan and the planner distills it into one brief per
-  function, then `almanac:builder` (or `almanac:handyman`), then `/inspect` on the committed diff, the
-  one review that must pass before the merge.
+  function, then `almanac:builder` (or `almanac:handyman`), then independent inspection when the final PR meets the criteria above.
 - Skills for your own work: `almanac:git-workflow` when you branch, commit,
   merge or undo; `almanac:skill-comply` when a skill or agent seems ignored,
   to measure it from memory before changing its text.

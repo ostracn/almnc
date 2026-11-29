@@ -22,6 +22,6 @@ Thin wrapper over `orch-pipeline`.
 
 1. Run the `orch-pipeline` engine with the settings above (agent map, concurrency cap and the two gates are there). Run `playbook_find` first.
 2. If the root cause is unclear, `memory_search` then `almanac:surveyor` before the red test. Debugging, and any bug report a builder hands back, goes to `almanac:architect`.
-3. Stop at Gate 1 (only if a plan was produced) and Gate 2 (pre-commit); the lead invokes `/inspect` once, last. Commit as `fix:`.
+3. Stop at Gate 1 (only if a plan was produced) and Gate 2 (pre-commit); the lead uses the final-PR selection criteria in `/inspect`. Commit as `fix:`.
 4. Run the safety checks of `almanac:lean-review` if the defect sits in a security-sensitive path.
 5. After the fix is verified (the failing test now passes), call `memory_runbook_add` with the error line, the symptom, the cause and the fix.

@@ -804,6 +804,24 @@ or enter `/goal <completion condition>` inside Almanac. For unattended runs use
 `almanac -p "/goal <completion condition>"`. Claude Code owns goal evaluation,
 status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD plan and names the failing tests. The planner splits that plan into individual builder prompts. Builders demonstrate red then green, and CI runs the full suite.
 
+### Independent PR inspection
+
+The lead dispatches an Opus inspector for an explicit review request or a final
+PR involving permissions, migrations, possible data loss or cross-component behavior.
+Routine PRs use CI. Intermediate commits and builder reports do not launch reviewers.
+
+| Mode | Required work |
+| --- | --- |
+| `review` | Assess behavior, assertions, risks and findings. Return the report. |
+| `ship` | Add commit and CI evidence. The lead ships the reviewed head after green CI and authorization. |
+| `two-pass` | Require a second inspector to challenge the first passing report before shipment. |
+| `ci` | Diagnose the failing check from its logs and identify the next check. |
+| `issue` | Check reproduction, scope, acceptance criteria and gaps. |
+
+The inspector reads the packet and source. Almanac checks its report against
+the original dispatch and stores it locally. Code reviews can be reused for
+the same repository, PR, mode, base and head. CI and issue diagnoses run fresh.
+
 ## Playbooks
 
 Playbooks are the [Playbook](https://github.com/vssehdave/Playbook) package (`getplaybook`), which Almanac depends on, so

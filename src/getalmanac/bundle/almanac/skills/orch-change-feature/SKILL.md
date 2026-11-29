@@ -22,5 +22,5 @@ Thin wrapper over `orch-pipeline`.
 
 1. Run the `orch-pipeline` engine with the settings above (agent map, concurrency cap and the two gates are there). Run `playbook_find` first.
 2. Keep the plan light; only standard size or larger warrants `almanac:planner`. Trace existing paths with `almanac:surveyor` first.
-3. Stop at Gate 1 (plan and changed-test approval) and Gate 2 (pre-commit); the lead invokes `/inspect` once, last.
+3. Stop at Gate 1 (plan and changed-test approval) and Gate 2 (pre-commit); the lead uses the final-PR selection criteria in `/inspect`.
 4. Run the safety checks of `almanac:lean-review` if the change touches a security trigger.

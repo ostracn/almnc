@@ -63,8 +63,7 @@ The lead owns planning and delegates the builder prompts and implementation.
 - **5. Review.** `almanac:lean-review` on the diff. If the diff
   touches a security trigger, weigh its safety checks first.
 - **6. Commit and gate.** Conventional commits, one per logical chunk. -> GATE 2.
-  Then invoke `/inspect` once, last, on the committed change. It
-  pushes and opens the PR.
+  Use `/inspect` for explicit requests or high-risk final PRs. Routine PRs use CI.
 
 ## Concurrency cap
 
@@ -94,6 +93,6 @@ external API calls, cryptography, or secrets.
 
 - the size tier was stated and matched the work
 - both gates were honored
-- `/inspect` ran once, last, on the committed change
+- the selected PR review mode and its evidence were recorded when inspection was required
 - new or changed behavior has tests that ran
 - commits are conventional and scoped to one logical change

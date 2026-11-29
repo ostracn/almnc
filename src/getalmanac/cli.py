@@ -16,6 +16,8 @@ USAGE = """almanac: a local proxy for Claude Code
 
   almanac [claude arguments]   run Claude Code through the proxy (the usual way)
   almanac goal [condition]     launch Claude Code with its native /goal command
+  almanac inspect-result MODE TARGET BASE HEAD   read verified inspector evidence
+  almanac inspect-merge MODE TARGET              merge after checking the reviewed revisions and CI
   almanac claude [arguments]   the same, for arguments that clash with a command below
   almanac sandbox [--plugin PATH ...] [--list] [-- claude arguments]   plain Claude Code in ~/.claude-sandbox, no proxy and none of your plugins, loading only those plugins
   almanac serve [--port N]     run only the proxy, for clients you start yourself
@@ -841,13 +843,25 @@ def _version(_rest):
     return 0
 
 
+def _inspect_merge(rest):
+    from .inspection import merge
+
+    return merge(rest)
+
+
+def _inspect_result(rest):
+    from .inspection import result
+
+    return result(rest)
+
+
 def _goal(rest):
     condition = " ".join(rest).strip()
     prompt = f"/goal {condition}" if condition else "/goal"
     return launcher.run([prompt], config.load())
 
 
-COMMANDS = {"goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
+COMMANDS = {"inspect-merge": _inspect_merge, "inspect-result": _inspect_result, "goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "eval": _eval, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
             "playbook": _playbook, "library": _library, "code": _code, "lessons": _lessons, "review-gate": _review_gate}
