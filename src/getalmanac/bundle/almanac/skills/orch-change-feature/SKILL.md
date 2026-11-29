@@ -16,11 +16,11 @@ Thin wrapper over `orch-pipeline`.
 
 - **Default size floor:** small.
 - **Phase mask:** 0 -> (1 only if the new behavior needs research) -> light 2 -> 4 -> 5 -> 6.
-- **First move (phase 4):** `almanac:tdd-guide` updates the existing tests to the new behavior, then builders change the code until they pass.
+- **First move (phase 4):** the test builder following the planner's named cases updates the existing tests to the new behavior, then builders change the code until they pass.
 
 ## How it works
 
 1. Run the `orch-pipeline` engine with the settings above (agent map, concurrency cap and the two gates are there). Run `playbook_find` first.
 2. Keep the plan light; only standard size or larger warrants `almanac:planner`. Trace existing paths with `almanac:surveyor` first.
-3. Stop at Gate 1 (plan and changed-test approval) and Gate 2 (pre-commit); the owner runs `/inspect` once, last.
+3. Stop at Gate 1 (plan and changed-test approval) and Gate 2 (pre-commit); the lead invokes `/inspect` once, last.
 4. Run the safety checks of `almanac:lean-review` if the change touches a security trigger.

@@ -5,10 +5,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import SESSION, Rig, sse
 
-from getalmanac import launcher, report
+from getalmanac import cli, launcher, report
 from getalmanac import request as rq
 from getalmanac import sse as sse_mod
 from getalmanac.proxy import FUSE_FOR
@@ -228,9 +229,17 @@ class LauncherTest(unittest.TestCase):
         self.assertNotIn("DISABLE_AUTO_COMPACT", env(enabled=False))
         self.assertNotIn("DISABLE_AUTO_COMPACT", launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x"}))
 
+    def test_goal_reaches_claude_as_one_native_command(self):
+        with mock.patch.object(launcher, "run", return_value=0) as launch:
+            for args, expected in ((["goal", "tests", "pass"], ["/goal tests pass"]),
+                                   (["goal"], ["/goal"]), (["goal", "clear"], ["/goal clear"]),
+                                   (["-p", "/goal tests pass"], ["-p", "/goal tests pass"])):
+                self.assertEqual(cli.main(args), 0)
+                self.assertEqual(launch.call_args.args[0], expected)
+
     def test_the_package_plugin_and_the_users_bundle_are_passed_unless_turned_off(self):
         mine = os.path.join(os.environ["ALMANAC_HOME"], "bundle")
-        for name, manifest in (("one", True), ("two", True), ("notaplugin", False)):
+        for name, manifest in (("egm", True), ("one", True), ("two", True), ("notaplugin", False)):
             os.makedirs(os.path.join(mine, name, ".claude-plugin" if manifest else "x"), exist_ok=True)
             if manifest:
                 with open(os.path.join(mine, name, ".claude-plugin", "plugin.json"), "w") as handle:
@@ -240,12 +249,12 @@ class LauncherTest(unittest.TestCase):
             handle.write('{"name": "almanac"}')
         self.addCleanup(shutil.rmtree, mine)
         on = launcher.with_bundle(["-p", "hi"], {"bundle": {"enabled": True}})
-        self.assertEqual(on[0::2][:-1], ["--plugin-dir"] * 5)
-        self.assertEqual([os.path.basename(p) for p in on[1:10:2]], ["almanac", "egm", "guard", "one", "two"])
+        self.assertEqual(on[0::2][:-1], ["--plugin-dir"] * 4)
+        self.assertEqual([os.path.basename(p) for p in on[1:8:2]], ["almanac", "guard", "one", "two"])
         self.assertTrue(os.path.isfile(os.path.join(on[1], ".claude-plugin", "plugin.json")))
-        self.assertEqual(on[10:], ["-p", "hi"])
+        self.assertEqual(on[8:], ["-p", "hi"])
         off = launcher.with_bundle(["-p", "hi"], {"bundle": {"enabled": True}, "guard": {"enabled": False}})
-        self.assertEqual([os.path.basename(p) for p in off[1:8:2]], ["almanac", "egm", "one", "two"])
+        self.assertEqual([os.path.basename(p) for p in off[1:6:2]], ["almanac", "one", "two"])
         self.assertEqual(launcher.with_bundle(["-p", "hi"], {"bundle": {"enabled": False}}), ["-p", "hi"])
 
     def test_every_bundled_plugin_has_a_manifest_and_a_licence(self):

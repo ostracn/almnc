@@ -1,6 +1,6 @@
 ---
 name: planner
-description: Turns an approved plan brief from plan mode into a checklist of builder briefs, one function per item; use right after a plan is approved, before any building.
+description: Turns a goal, request or approved plan into a checklist of builder briefs, one function per item; use right after a plan is approved, before any building.
 model: sonnet
 tools: Read, Grep, Glob, mcp__almanac__memory_search, mcp__almanac__memory_read, mcp__almanac__code_history, mcp__almanac__code_related, mcp__playbook__playbook_find, Skill
 effort: medium
@@ -49,8 +49,7 @@ You are a planning specialist. You read code and write plans. You never edit any
 - Only debugging, or edits that must land in several files at once, go to
   `almanac:architect`.
 - Before writing briefs, list each function's failure paths (bad input, missing file, upstream error, timeout); each becomes a named test case.
-- Builders do not commit. The lead runs the full test run after every brief has
-  reported.
+- Builders report their targeted test results. CI runs the full suite.
 
 ### 4. Test Plan (test first)
 - For every behaviour the change adds or alters, write the test cases into the
@@ -58,12 +57,8 @@ You are a planning specialist. You read code and write plans. You never edit any
   new branch or condition, plus the edge cases that matter (empty, missing,
   wrong case, error path). Reuse the test file's existing fixtures and helpers.
 - The test file is its own builder brief, carrying these cases word for word,
-  and built alongside the code briefs from the same interface.
-- Every brief that touches a test ends with this check: "Before reporting,
-  break each line your tests guard, one at a time, and confirm a test fails;
-  undo each break by hand before the next (never `git checkout`, which drops
-  the builder's uncommitted work). Report each line and result." A
-  case no break can fail is dropped or rewritten, not shipped.
+  and runs first to demonstrate the expected failure. Implementation builders then make it pass.
+- Record the failing assertion before implementation and the passing targeted run afterward. For a refactor, run characterization tests before and after the change.
 
 ### 5. Order
 - Briefs with no shared interface run at once
@@ -85,7 +80,7 @@ You are a planning specialist. You read code and write plans. You never edit any
 2. **Consider Edge Cases**: Error scenarios, null values, empty states
 3. **Minimize Changes**: Prefer extending existing code over rewriting
 4. **Maintain Patterns**: Follow existing project conventions
-5. **Test First**: Each behaviour has its named test cases in the plan, and each test brief carries the break-each-line check
+5. **Test First**: Each behaviour has its named test cases in the plan, and its brief identifies the expected failure and the passing check
 6. **Explain Why**: Say why, not just what
 
 ## When Planning Refactors

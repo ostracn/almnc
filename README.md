@@ -797,15 +797,13 @@ ahead.
 false` turns it off too). The check is a pattern match on the command text, so
 it stops the usual forms, not a determined workaround.
 
-### EGM plan review
+### Goal-driven development
 
-The shipped `egm` plugin is loaded with the package plugins (a copy of `egm` in
-your own bundle is skipped). It carries one PreToolUse hook on `ExitPlanMode`:
-the first time a plan is about to be presented it blocks with exit code 2 and
-tells Claude to run the `egm-review` skill on the plan, fold in the findings and
-call `ExitPlanMode` again. A hash of the plan text is kept under
-`$CLAUDE_PLUGIN_DATA` (the temp folder when unset), so the second call passes.
-If the hook fails, the call goes ahead.
+Start a session with `almanac goal "the parser handles empty input and its regression test passes"`,
+or enter `/goal <completion condition>` inside Almanac. For unattended runs use
+`almanac -p "/goal <completion condition>"`. Claude Code owns goal evaluation,
+status (`/goal`) and cancellation (`/goal clear`). Use the planner to name the
+failing tests, builders to demonstrate red then green, and CI for the full suite.
 
 ## Playbooks
 

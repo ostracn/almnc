@@ -1,7 +1,6 @@
 ---
 name: inspect
-description: The last review before a merge, run by the main model; the owner types /inspect [mode] [target]. It reviews the diff and on a pass pushes, opens the PR, waits on CI and merges.
-disable-model-invocation: true
+description: The last review before a merge, run by the main model; invoke on the committed diff or when the owner requests /inspect [mode] [target]. It reviews the diff and on a pass pushes, opens the PR, waits on CI and merges.
 argument-hint: "[ship|review|two-pass|ci|issue] [branch|pr|issue]"
 ---
 
@@ -10,9 +9,9 @@ do not hand it to a sub-agent. Arguments: `$ARGUMENTS`.
 
 ## Modes
 
-The first argument is the mode; with none, use `ship` on the current branch.
+The first argument is the mode; honor an explicit mode. Otherwise use `ship` for an authorized delivery and `review` for review-only work.
 
-- `ship` (default): review the diff, then follow the ship flow below.
+- `ship`: review the diff, then follow the ship flow below.
 - `review`: review only. Report the verdict; push nothing.
 - `two-pass`: `ship`, but review twice against the same checklist. The second
   pass tries to refute the first pass's PASS. Both must pass.
@@ -53,7 +52,7 @@ While inspecting you do not edit code; fixes go to builders (below).
 3. `gh pr checks <pr> --watch`. On a red check read
    `gh run view <id> --log-failed | tail -40`, name the root cause and the
    smallest fix as file and line. That is a FAIL; go to the fix loop.
-4. Green: `gh pr merge <pr> --merge` (a merge commit keeps the branch commits;
+4. Green: `gh pr merge <pr> --merge --match-head-commit <reviewed-sha>` (a merge commit keeps the branch commits;
    leave the branch). Report the merge commit.
 
 ## Fix loop

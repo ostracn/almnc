@@ -61,11 +61,11 @@ Map intent and scope to what is installed:
 
 | Intent | Agents | Skills |
 |--------|--------|--------|
-| New feature | `almanac:planner`, `almanac:tdd-guide`, `almanac:builder` | `orch-add-feature`, `verification-loop` |
-| Bug fix | `almanac:tdd-guide`, `almanac:architect` | `orch-fix-defect` |
+| New feature | `almanac:planner`, `almanac:builder` | `orch-add-feature`, `verification-loop` |
+| Bug fix | `almanac:planner`, `almanac:builder`, `almanac:architect` | `orch-fix-defect` |
 | Refactor | `almanac:handyman`, `almanac:builder` | `orch-refine-code` |
 | Research | `almanac:surveyor` | `search-first`, `iterative-retrieval` |
-| Testing | `almanac:tdd-guide` | `python-testing` |
+| Testing | `almanac:planner`, `almanac:builder` | `python-testing` |
 | Review | `almanac:lean-review`, `/inspect` | its safety checks |
 
 Add language skills by stack (for example `python-testing` for Python) and
@@ -100,7 +100,7 @@ Answer in the owner's language, in this structure.
    task with context, tech stack, agents and skills at the right stages,
    acceptance criteria, verification steps, scope boundaries.
 4. **Optimized prompt, quick version.** A compact form by intent, for example:
-   "Send `almanac:planner` for [feature]. `almanac:tdd-guide` for tests, then
+   "Send `almanac:planner` to specify failing tests for [feature], then dispatch
    builders. `verification-loop`."
 5. **Enhancement rationale.** A table of what was added and why.
 

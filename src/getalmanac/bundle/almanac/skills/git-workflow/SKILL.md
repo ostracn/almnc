@@ -10,7 +10,7 @@ where they differ.
 
 - One branch per change, in its own worktree. Never commit on `main`.
 - Name the branch by type: `feat/...`, `fix/...`, `docs/...`, `chore/...`.
-- Builders never touch git. The lead reviews the diff, runs the tests and
+- Builders never touch git. The lead reviews the diff and the builders' targeted test results, then
   makes the commit.
 
 ## Commits
@@ -35,7 +35,7 @@ where they differ.
   follows the commit subject format.
 - The description says what changed, why, and which test command was run.
 - Merge only after review and passing checks, and only when the owner asks.
-  Merge one phase branch at a time.
+  Use a merge commit to preserve the branch commits.
 
 ## Conflicts
 

@@ -74,7 +74,7 @@ def with_bundle(args, cfg):
     if not cfg["bundle"]["enabled"]:
         return args
     here = Path(__file__).parent / "bundle"
-    own = [here / "almanac", here / "egm"] + ([here / "guard"] if cfg.get("guard", {}).get("enabled", True) else [])
+    own = [here / "almanac"] + ([here / "guard"] if cfg.get("guard", {}).get("enabled", True) else [])
     mine = config.home() / "bundle"
     folders = [p for p in own if p.is_dir()]
     if mine.is_dir():
