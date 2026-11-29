@@ -58,7 +58,7 @@ While inspecting you do not edit code; fixes go to builders (below).
 ## Fix loop
 
 On FAIL, turn the findings into a numbered list of fixes, each with the fix you
-chose. Send that list to `almanac:planner` for one-function builder briefs,
+chose. In the main chat, specify each regression test and expected failure. Send that plan to `almanac:planner` for one-function builder briefs,
 then send one `almanac:builder` per function, all in one message. When they
 report, check their diffs and test results, commit, and run this checklist
 again on the new diff (in the same mode). At most two fix rounds; if it still

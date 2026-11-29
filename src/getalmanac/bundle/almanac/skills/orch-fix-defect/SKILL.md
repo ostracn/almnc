@@ -16,7 +16,7 @@ Thin wrapper over `orch-pipeline`.
 
 - **Default size floor:** small, often trivial.
 - **Phase mask:** 0 -> (light 2 only if the root cause is unclear or the size is standard or larger) -> 4 -> 5 -> 6. Research is usually skipped.
-- **First move (phase 4):** the test builder following the planner's named cases reproduces the bug as a new failing test; then fix until green.
+- **First move (phase 4):** the test builder following the main chat's named cases reproduces the bug as a new failing test; then fix until green.
 
 ## How it works
 

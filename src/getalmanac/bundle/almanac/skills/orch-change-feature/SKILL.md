@@ -16,7 +16,7 @@ Thin wrapper over `orch-pipeline`.
 
 - **Default size floor:** small.
 - **Phase mask:** 0 -> (1 only if the new behavior needs research) -> light 2 -> 4 -> 5 -> 6.
-- **First move (phase 4):** the test builder following the planner's named cases updates the existing tests to the new behavior, then builders change the code until they pass.
+- **First move (phase 4):** the test builder following the main chat's named cases updates the existing tests to the new behavior, then builders change the code until they pass.
 
 ## How it works
 

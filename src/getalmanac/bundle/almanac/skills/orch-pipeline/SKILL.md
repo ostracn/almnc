@@ -42,19 +42,19 @@ public API is at least standard, whatever the file count.
 
 ## The phases
 
-Each phase hands off; none is done inline by the lead.
+The lead owns planning and delegates the builder prompts and implementation.
 
 - **0. Intake.** Restate the request. For `orch-build-mvp`, read the spec and
   extract scope, locked decisions and a feature list.
 - **1. Research.** Run `memory_search` first, then send `almanac:surveyor` to
   trace the existing code. Use the `search-first` skill when a new dependency
   or utility is in play.
-- **2. Plan.** Send `almanac:planner`. Its output is a checklist of builder
+- **2. Plan.** The lead writes the TDD plan in the main chat, naming each case, assertion and expected failure. Send the completed plan to `almanac:planner` for builder
   briefs, one function per item (`path::function: the change; test: command`), in build
   order. -> GATE 1.
 - **3. Scaffold.** `orch-build-mvp` only: build the first end-to-end slice the
   same way as phase 4.
-- **4. Implement (TDD).** Write the failing test first with the test builder following the planner's named cases,
+- **4. Implement (TDD).** Write the failing test first with the test builder following the main chat's named cases,
   then build to green: one `almanac:builder` per function (HANDOVER rules as in
   `agents/builder.md`: "HANDOVER: retry on sonnet" or "HANDOVER: bug report").
   Mechanical multi-file changes go to `almanac:handyman`. Debugging, a bug

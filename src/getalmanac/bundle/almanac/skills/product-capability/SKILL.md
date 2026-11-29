@@ -95,7 +95,7 @@ End with the exact handoff:
 - needs architecture review first
 - needs product clarification first
 
-If useful, point to the next step: `almanac:planner` for builder briefs, `tdd-guide` for tests, or `verification-loop` before done.
+If useful, point to the next step: `almanac:planner` for builder briefs, the main chat for test design, or `verification-loop` before done.
 
 ## Output Format
 

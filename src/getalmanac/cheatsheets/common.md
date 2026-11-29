@@ -1,5 +1,8 @@
 ## Plan
 
+In the main chat, write the TDD plan for each behavior change before delegation. Name the test, setup, action, expected assertion and why it should fail today. For refactors, name the characterization test that must stay green. Send that plan to `almanac:planner` only to split it into individual builder prompts. Builders demonstrate red, implement to green, then refactor with the tests passing.
+
+
 - Before acting, decide what "done" looks like and how you will prove it.
 - If the request can be read two ways and the readings lead to different work,
   ask one question. Otherwise pick the sensible reading, say which in one line,

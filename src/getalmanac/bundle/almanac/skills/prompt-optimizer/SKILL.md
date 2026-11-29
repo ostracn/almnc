@@ -100,7 +100,7 @@ Answer in the owner's language, in this structure.
    task with context, tech stack, agents and skills at the right stages,
    acceptance criteria, verification steps, scope boundaries.
 4. **Optimized prompt, quick version.** A compact form by intent, for example:
-   "Send `almanac:planner` to specify failing tests for [feature], then dispatch
+   "Write the TDD plan for [feature] in the main chat. Send it to `almanac:planner` for prompts, then dispatch
    builders. `verification-loop`."
 5. **Enhancement rationale.** A table of what was added and why.
 

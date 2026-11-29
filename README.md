@@ -802,8 +802,7 @@ it stops the usual forms, not a determined workaround.
 Start a session with `almanac goal "the parser handles empty input and its regression test passes"`,
 or enter `/goal <completion condition>` inside Almanac. For unattended runs use
 `almanac -p "/goal <completion condition>"`. Claude Code owns goal evaluation,
-status (`/goal`) and cancellation (`/goal clear`). Use the planner to name the
-failing tests, builders to demonstrate red then green, and CI for the full suite.
+status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD plan and names the failing tests. The planner splits that plan into individual builder prompts. Builders demonstrate red then green, and CI runs the full suite.
 
 ## Playbooks
 

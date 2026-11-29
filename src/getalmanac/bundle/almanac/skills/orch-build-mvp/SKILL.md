@@ -20,7 +20,7 @@ Thin wrapper over `orch-pipeline`.
 ## How it works
 
 1. Run the `orch-pipeline` engine with the settings above (agent map, concurrency cap and the two gates are there). Run `playbook_find` first.
-2. Plan with `almanac:planner`: one checklist of one-function builder briefs per slice.
-3. Build each slice test-first: a builder runs the planner's regression cases to show the failure, then implementation builders work to green. After each slice, run the document's acceptance checks with the slice's test command; a failure goes back to a builder, or to `almanac:architect` if the cause is unclear. Repeat until the slice passes or stops improving, then report to the owner.
+2. The main chat plans each slice test-first. Give that plan to `almanac:planner` for one-function builder prompts.
+3. Build each slice test-first: a builder runs the main chat's regression cases to show the failure, then implementation builders work to green. After each slice, run the document's acceptance checks with the slice's test command; a failure goes back to a builder, or to `almanac:architect` if the cause is unclear. Repeat until the slice passes or stops improving, then report to the owner.
 4. Stop at Gate 1 (slice plan) and Gate 2 (pre-commit). Commit the scaffold and each slice as separate `feat:` commits; the lead invokes `/inspect` once, last, on the final committed change.
 5. Run the safety checks of `almanac:lean-review` for any slice touching a security trigger.

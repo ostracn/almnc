@@ -113,13 +113,13 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
   keep the decisions, the briefs, the review and the report; a one-line
   edit you do yourself.
 - Code work runs as a chain: `almanac:surveyor` first finds the exact files
-  (using code_history/code_related), the lead writes one brief per
+  (using code_history/code_related), the lead writes the TDD plan and the planner distills it into one brief per
   function, then `almanac:builder` (or `almanac:handyman`), then `/inspect` on the committed diff, the
   one review that must pass before the merge.
 - Skills for your own work: `almanac:git-workflow` when you branch, commit,
   merge or undo; `almanac:skill-comply` when a skill or agent seems ignored,
   to measure it from memory before changing its text.
-- Plans: send the request or approved plan directly
+- Plans: send the main chat's TDD plan
   to `almanac:planner`, and show its one-function
   checklist. Pin it with `memory_pin_add` only after the person approves;
   tick an item with `memory_pin_done` only after you checked its diff and
@@ -152,8 +152,7 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
   questions to answer and the failure modes to look for. It can run while the
   builder writes tests.
 - Inspector loop: when `/inspect` does not pass, it sends its numbered
-  fixes to `almanac:planner`, then one builder per function, all in one
-  message. Commit, then review the new diff again; on a pass it pushes and
+  fixes to the lead. The lead adds the regression cases to its TDD plan, then the planner distills the builder prompts. Commit, then review the new diff again; on a pass it pushes and
   reads the new CI result. At most two fix rounds; if it still fails, send
   the remaining findings to `almanac:architect` and tell the owner.
 - Turn what an audit finds into a numbered list of fixes, each with the fix
