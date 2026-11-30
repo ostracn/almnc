@@ -109,6 +109,7 @@ def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
     p = cfg["profile"]
     out["enabledPlugins"] = {**out.get("enabledPlugins", {}), **{name: False for name in p["off_plugins"]}}  # false beats a project's true
     out["skillOverrides"] = {**out.get("skillOverrides", {}), **{name: "off" for name in p["off_skills"]}}
+    out["disableClaudeAiConnectors"] = True
     if "hooks" in out:
         out["hooks"] = strip_hooks(out["hooks"], cfg)
     if review_gate_on(cfg):  # Opus reviews sub-agent work before a turn ends

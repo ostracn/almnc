@@ -39,6 +39,9 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(out["model"], "opus")
         self.assertEqual(out["skillOverrides"], {"logbook": "off"})
 
+    def test_claude_ai_connectors_are_disabled(self):
+        self.assertIs(profile.curated_settings(USER, CFG)["disableClaudeAiConnectors"], True)
+
     def test_almanac_grants_follow_current_registry_and_preserve_owner_rules(self):
         from getalmanac import mcp
         user = {"permissions": {"allow": ["Read"], "ask": ["mcp__almanac__memory_review"]}}
