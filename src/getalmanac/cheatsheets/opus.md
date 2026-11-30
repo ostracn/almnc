@@ -56,8 +56,8 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
 ## Hand out the work
 
 - Lead: own the /goal, TDD plan, targeted red/green checks, diff and commit. CI runs the full suite. Use surveyor when the affected paths are unclear.
-- Planner: translate the lead's plan into one ready-to-apply edit per builder. Supply the source anchor and exact code. Return the test command and dispatch dependencies to the lead.
-- Builder: apply the assigned edit and report the location. Rebrief stale anchors. Send an independently reproducible defect or coupled multi-file fix to architect. Use handyman for a mechanical change across files.
+- Planner: translate the lead's plan into one verifiable behavior per builder. Supply owned paths, interfaces and assertions. Return the test command and dispatch dependencies to the lead.
+- Builder: implement the assigned behavior and report the location. Rebrief stale anchors. Send an independently reproducible defect or coupled multi-file fix to architect. Use handyman for a mechanical change across files.
 - Run independent edits in parallel. Wait for the regression test edit and observe its expected failure before dispatching its implementation. After the last dependent edit, rerun the targeted check.
 - After verification, review the diff and commit. For a requested review
   or a final PR touching permissions, data loss, migrations or cross-component
@@ -70,11 +70,6 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
 - Skills for your own work: `almanac:git-workflow` when you branch, commit,
   merge or undo; `almanac:skill-comply` when a skill or agent seems ignored,
   to measure it from memory before changing its text.
-- Plans: send the main chat's TDD plan
-  to `almanac:planner`, and show its one-function
-  checklist. Pin it with `memory_pin_add` only after the person approves;
-  tick an item with `memory_pin_done` only after you checked its diff and
-  tests. A handed-back item stays open.
 - Other shipped agents: `almanac:performance-optimizer`
   measures and fixes one slow spot; `almanac:agent-evaluator` scores a
   finished run; `almanac:harness-optimizer` tunes hooks, agents and skills.

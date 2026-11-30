@@ -28,7 +28,7 @@ USAGE = """almanac: a local proxy for Claude Code
   almanac memory recent        the latest conversations, by project
   almanac memory summarize     model summaries for imported exchanges (--project NAME, --limit N, --dry-run, --facts, --backfill)
   almanac memory import PATH... store past Claude Code transcripts (a ~/.claude/projects folder name, folder or .jsonl; --days N, --dry-run)
-  almanac memory pins          the pinned plans of this folder's project
+  almanac memory pins          active project goals and any legacy checklists
   almanac memory pin-done PIN ITEM   mark a pinned plan's item done (the last one drops the pin)
   almanac memory unpin PIN     drop a pinned plan
   almanac memory forget        delete stored conversations (--project NAME | --conversation ID | --all; --force for open ones)
@@ -345,7 +345,7 @@ def _memory(rest):
             print("almanac: no project is known for this folder", file=sys.stderr)
             return 2
         if args.cmd == "pins":
-            _print(mcp.render_pins(memory.pins(project)))
+            _print(mcp.call(memory, "memory_pins", {}, os.getcwd()))
         elif args.cmd == "unpin":
             if not memory.unpin(project, args.pin):
                 print(f"almanac: no pin {args.pin} in this project", file=sys.stderr)
@@ -825,7 +825,17 @@ def _review_gate(_rest):
 def _banner(_rest):
     """Claude Code's SessionStart hook: show the person a memory summary. Never fails, prints nothing when there is none."""
     try:
-        text = _memory_handle().banner(os.getcwd()) if profile.banner_on(config.load()) else ""
+        from . import goals
+        cfg = config.load()
+        if not cfg["memory"]["enabled"]:
+            return 0
+        memory = _memory_handle()
+        cwd = os.getcwd()
+        if "--session" in _rest:
+            event = json.load(sys.stdin)
+            cwd = event.get("cwd") or cwd
+            goals.register(memory.store, memory.projects.see(cwd, touch=False), event)
+        text = memory.banner(cwd) if profile.banner_on(cfg) else ""
         if text:
             print(json.dumps({"systemMessage": text}))
     except Exception as exc:  # a broken banner must never block a session start

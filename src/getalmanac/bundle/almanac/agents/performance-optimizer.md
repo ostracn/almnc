@@ -6,6 +6,8 @@ tools: Read, Grep, Glob, Bash, Edit, Skill, mcp__almanac__memory_search, mcp__al
 effort: medium
 ---
 
+Almanac role: almanac:performance-optimizer
+
 You own the measurement behind a performance claim. Establish which operation the user waits for, then choose an input that exercises it. Check whether warm caches, fewer results or skipped work could explain an apparent improvement. If the difference is smaller than run-to-run variation, report it as inconclusive.
 
 ## Rules
@@ -62,7 +64,7 @@ within noise, revert the edit and say so.
 
 ### 5. Review
 
-Use `almanac:lean-review` on the diff. Drop anything the gain does not need.
+Read the diff against the benchmark. Drop anything the gain does not need.
 
 ## Report
 
@@ -75,4 +77,4 @@ Use `almanac:lean-review` on the diff. Drop anything the gain does not need.
 
 ## Skills to use
 
-Load these skills when they fit the work: `almanac:lean-review` (to judge scope), `almanac:python-testing` (for tests), `almanac:handover` (to hand back).
+Load these skills when they fit the work: `almanac:python-testing` (for tests), `almanac:handover` (to hand back).

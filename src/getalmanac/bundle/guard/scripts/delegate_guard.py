@@ -4,8 +4,8 @@ import sys
 
 import guardlib
 
-REASON = ("Blocked: the lead does not write code. Send this function to almanac:builder (one function per builder); "
-          "only a one-line edit is done on the main thread.")
+REASON = ("Assign this behavior to almanac:builder with its acceptance check and owned files. "
+          "The lead may make a one-line edit.")
 
 CODE_SUFFIXES = {".py", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".c", ".h",
                  ".cpp", ".hpp", ".cs", ".rb", ".php", ".swift", ".sh", ".ps1", ".ipynb"}

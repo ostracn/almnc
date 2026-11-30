@@ -28,7 +28,7 @@ Search the diff (`git diff` plus `git diff --staged`), not the whole tree:
 
 ## 4. Review the diff
 
-- Run `almanac:lean-review` on the change.
+- Inspect the diff against the acceptance criteria and record the targeted test result.
 - Note what it found, and what you fixed or left on purpose.
 
 ## 5. Run the real thing once

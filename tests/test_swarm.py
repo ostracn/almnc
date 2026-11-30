@@ -1,11 +1,13 @@
 import copy
+import json
 import threading
 import time
 import unittest
 
 from helpers import SESSION, Rig, sse
 
-from getalmanac import swarm
+from getalmanac import report, swarm
+from getalmanac.proxy import Ctx, Handler
 
 
 class FakeClock:
@@ -172,6 +174,26 @@ SUB_BODY = {"model": "claude-test", "system": [{"type": "text", "text": "You are
 
 
 class ProxyGate(unittest.TestCase):
+    def test_builder_starts_report_predicted_warmth_and_measured_tokens(self):
+        rig = Rig()
+        self.addCleanup(rig.close)
+        body = dict(SUB_BODY, system="Almanac role: almanac:builder")
+        raw = json.dumps(body).encode()
+        for agent in ("a", "b"):
+            ctx = Ctx(rig.proxy, {**sub(agent), "x-claude-code-session-id": SESSION,
+                                  "x-claude-code-agent-type": "custom"}, "messages")
+            sent, original = rig.proxy.rewrite(raw, ctx)
+            handler = object.__new__(Handler)
+            Handler._gate(handler, rig.proxy, ctx, sent, "fixture")
+            handler.ticket.done(True)
+            rig.proxy.finish(ctx, original, raw, sent, 200, sse(), time.time())
+        lines = report.render_swarm(rig.proxy.log.tail())
+        self.assertEqual(len(lines), 1)
+        self.assertIn("almanac:builder: 2 starts", lines[0])
+        self.assertIn("1 predicted warm", lines[0])
+        self.assertIn("2/2 measured starts read cache", lines[0])
+        self.assertIn("140 cache-read tokens", lines[0])
+
     def messages_modes(self, rig):
         return [r.get("swarm") for r in rig.records() if r.get("kind") == "messages"]
 

@@ -186,6 +186,13 @@ class Proxy:
             ctx.model = str(orig.get("model") or "")
             ctx.lane = rq.lane_key(ctx.session, ctx.agent, orig["messages"])
             ctx.thread = rq.thread(ctx, orig)
+            if ctx.thread == "sub" and ctx.agent_type in ("", "custom"):
+                system = orig.get("system", "")
+                text = system if isinstance(system, str) else "\n".join(
+                    b.get("text", "") for b in (system or []) if isinstance(b, dict) and isinstance(b.get("text"), str))
+                roles = set(re.findall(r"^Almanac role: (almanac:[a-z-]{1,48})$", text, re.M))
+                if len(roles) == 1:
+                    ctx.agent_type = roles.pop()
             ctx.frozen_lane = rq.lane_key(ctx.session, ctx.parent, orig["messages"]) if ctx.thread == "fork" else ctx.lane
             ctx.cwd = rq.working_dir(orig)
             ctx.after, ctx.orig = None, orig
@@ -641,6 +648,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if not (ctx and ctx.kind == "messages" and ctx.thread == "sub" and ctx.lane and proxy.seen(ctx.lane) is None):
                 return
+            ctx.stats["swarm_wait_ms"] = 0
             wait = proxy.cfg["startup"].get("swarm_wait_seconds", 0)
             if isinstance(wait, bool) or not isinstance(wait, (int, float)) or wait <= 0:
                 return
@@ -652,7 +660,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                       if not (isinstance(b, dict) and str(b.get("text", "")).startswith("x-anthropic-billing-header:"))]
             digest = hashlib.sha256(json.dumps([body.get("tools"), shared], sort_keys=True, separators=(",", ":")).encode()).hexdigest()
             key = hashlib.sha256((auth or self.headers.get("authorization") or self.headers.get("x-api-key") or "").encode()).hexdigest()
+            started = time.monotonic()
             self.ticket = proxy.gate.enter((body.get("model"), key, digest), wait=wait, cap=3 * wait)
+            ctx.stats["swarm_wait_ms"] = round(1000 * (time.monotonic() - started))
             ctx.stats["swarm"] = self.ticket.mode
         except Exception:  # fail open: a gate that breaks sends at once
             pass
