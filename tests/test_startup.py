@@ -93,8 +93,8 @@ class LayerCase(unittest.TestCase):
     def used(self, kind, name, *convos, project="/repo/demo"):
         """Library rows of exchanges in these conversations that used `name`: what the pinning reads."""
         for convo in convos:
-            self.store.run(f"insert into library (convo, seq, project, prompt, {kind}s, calls, created, updated) values (?, ?, ?, 'p', ?, 1, 1, 1)",
-                           (convo, len(self.store.run("select 1 from library where convo = ?", (convo,))), project, json.dumps([name])))
+            self.store.run(f"insert into library (convo, seq, project, prompt, {kind}s, calls, created, updated) values (?, ?, ?, 'p', ?, 1, 1, ?)",
+                           (convo, len(self.store.run("select 1 from library where convo = ?", (convo,))), project, json.dumps([name]), convo))
 
 
 class SkillsLayerTest(LayerCase):
@@ -205,6 +205,33 @@ class SkillDropTest(LayerCase):
         self.used("skill", "charts", 1)
         self.used("skill", "slides", 2, 3)
         self.assertNotIn("charts", self.sent_listing())
+
+    def test_window_of_three_keeps_a_use_three_conversations_back_and_drops_four(self):
+        self.rig.cfg["skills"]["skill_window"] = 3
+        self.used("skill", "charts", 1)
+        self.used("skill", "slides", 2, 3, 4)
+        self.assertNotIn("charts", self.sent_listing())
+
+    def test_window_of_three_keeps_a_use_three_conversations_back(self):
+        self.rig.cfg["skills"]["skill_window"] = 3
+        self.used("skill", "charts", 2)
+        self.used("skill", "slides", 3, 4)
+        self.assertIn("charts", self.sent_listing())
+
+    def test_no_history_lists_only_new_project_and_always_full(self):
+        self.rig.cfg["skills"]["new_project"] = ["charts"]
+        self.rig.cfg["skills"]["always_full"] = ["tiny"]
+        self.assertEqual(sorted(self.sent_listing()), ["charts", "tiny"])
+
+    def test_history_ends_the_new_project_rule(self):
+        self.rig.cfg["skills"]["new_project"] = ["charts"]
+        self.used("skill", "slides", 1)
+        self.assertEqual(list(self.sent_listing()), ["slides"])
+
+    def test_on_demand_beats_new_project(self):
+        self.rig.cfg["skills"]["new_project"] = ["charts", "slides"]
+        self.rig.cfg["skills"]["on_demand"] = ["charts"]
+        self.assertEqual(list(self.sent_listing()), ["slides"])
 
     def test_on_demand_is_dropped_even_when_used(self):
         self.rig.cfg["skills"]["on_demand"] = ["charts", "review:"]

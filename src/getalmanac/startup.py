@@ -226,13 +226,20 @@ class SkillsLayer(_ListingLayer):
         return set(ctx.cfg["skills"]["always_full"])
 
     def dropped(self, ctx, names, full) -> list:
-        """Skills left out of the listing: on-demand ones, and those unused in the last `skill_window` conversations of this kind.
+        """Skills left out of the listing: on-demand ones, and those unused in the last `skill_window` conversations of this kind. With no conversation of this kind yet, only `new_project` and `always_full` stay.
         They stay callable by name and show in full when a message matches."""
         cfg = ctx.cfg["skills"]
-        on_demand = [n for n in names if any(n == e or (e.endswith(":") and n.startswith(e)) for e in cfg["on_demand"])]
+
+        def listed(entries):
+            return [n for n in names if any(n == e or (e.endswith(":") and n.startswith(e)) for e in entries)]
+
+        on_demand = listed(cfg["on_demand"])
         if cfg["skill_window"] <= 0 or ctx.state is None:
             return sorted(on_demand)
         from . import library  # library imports the layer that imports this module
+        if not library.has_history(ctx.memory_store, _project(ctx), _sub_type(ctx)):
+            keep = set(listed(cfg["new_project"])) | self.always_full(ctx)
+            return sorted(set(on_demand) | {n for n in names if n not in keep})
         used = _daily(ctx, "skills-used", lambda: sorted(library.recently_used(
             ctx.memory_store, "skill", _project(ctx), cfg["skill_window"], _sub_type(ctx))))
         return sorted(set(on_demand) | {n for n in names if n not in used and n not in full})

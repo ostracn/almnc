@@ -352,13 +352,23 @@ def find(store, text, project="", floor=0.0, min_tools=MIN_TOOLS):
     return (best[0][1], best[0][0]) if best else None
 
 
+def _kind_scope(agent_type) -> tuple:
+    if agent_type is not None:
+        return "exists (select 1 from convo c where c.id = l.convo and c.parent != 0 and c.agent_type = ?)", (agent_type,)
+    return "not exists (select 1 from convo c where c.id = l.convo and c.parent != 0)", ()
+
+
+def has_history(store, project, agent_type=None) -> bool:
+    """Whether the project has any conversation of this kind (main, or one sub-agent type) in the library."""
+    scope, extra = _kind_scope(agent_type)
+    return bool(store.run(f"select 1 from library l where l.project = ? and {scope} limit 1", (project, *extra)))
+
+
 def recently_used(store, kind, project, convos=30, agent_type=None) -> dict:
     """name -> how many of the project's last `convos` conversations used it. `kind` is "tool", "skill" or "agent".
     Main conversations count for the main thread; with `agent_type`, only that type's sub-agent conversations count."""
     column = {"tool": "tools", "skill": "skills", "agent": "agents"}[kind]
-    scope = ("exists (select 1 from convo c where c.id = l.convo and c.parent != 0 and c.agent_type = ?)" if agent_type is not None
-             else "not exists (select 1 from convo c where c.id = l.convo and c.parent != 0)")
-    extra = (agent_type,) if agent_type is not None else ()
+    scope, extra = _kind_scope(agent_type)
     rows = store.run(f"select j.value name, count(distinct l.convo) n from library l, json_each(l.{column}) j where l.project = ? and l.convo in "
                      f"(select l.convo from library l where l.project = ? and {scope} group by l.convo order by max(l.updated) desc limit ?) "
                      "group by j.value", (project, project, *extra, convos))

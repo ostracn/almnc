@@ -1514,7 +1514,8 @@ almanac config set upstream_proxy http://proxy.example.com:3128
 | `startup.lean_rules_text` | `""` | Your own wording instead of the packaged rules |
 | `profile.off_skills` | `["logbook"]` | User skills switched off |
 | `skills.always_full` | `[]` | Skills never collapsed |
-| `skills.skill_window` | `12` | A skill stays in the listing only if one of the last this-many conversations of the same kind used it; `0` lists every skill |
+| `skills.skill_window` | `3` | A skill stays in the listing only if one of the last this-many conversations of the same kind used it; `0` lists every skill |
+| `skills.new_project` | `[]` | Skill names or plugin prefixes listed, with `always_full`, when the project has no conversation of this kind yet; everything else is left out until history exists. `on_demand` still wins |
 | `skills.on_demand` | `[]` | Skill names or plugin prefixes (`"interfaces:"`) never listed and never counted as used; they show in full when a message matches |
 | `startup.agent_chars` | `60` | Characters kept for a listed agent type (`0` leaves the agent list alone) |
 | `startup.sub_skill_chars` | `0` | Description characters kept per listed skill in a sub-agent thread (`0`: names only; the full text shows on a match) |
