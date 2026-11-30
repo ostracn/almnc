@@ -122,7 +122,9 @@ def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
         deny = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getplaybook hook pre-tool-use', "timeout": 10}
         out["hooks"] = {**out.get("hooks", {}), "PreToolUse": [*out.get("hooks", {}).get("PreToolUse", []), {"matcher": "*", "hooks": [deny]}]}
     if md_path:  # the filtered CLAUDE.md is read from the profile folder instead: do not read the original too
-        out["claudeMdExcludes"] = [*out.get("claudeMdExcludes", []), md_path]
+        home_md = Path.home() / ".claude" / "CLAUDE.md"
+        extra = [] if home_md == user_dir() / "CLAUDE.md" else [home_md.as_posix()]
+        out["claudeMdExcludes"] = [*out.get("claudeMdExcludes", []), md_path, *extra]
         out["env"] = {**out.get("env", {}), MD_FROM_ADDED_DIR: "1"}
     return out
 
