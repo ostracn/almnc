@@ -121,10 +121,12 @@ def load(path) -> dict:
             if not content:
                 continue
             role = body["role"]
-            if messages and messages[-1]["role"] == role:
+            message = {"role": role, "content": list(content)}
+            if messages and messages[-1]["role"] == role and (
+                    role == "assistant" or rq.is_tool_result(message) and rq.is_tool_result(messages[-1])):
                 messages[-1]["content"].extend(content)
             else:
-                messages.append({"role": role, "content": list(content)})
+                messages.append(message)
                 stamps.append(_time(line.get("timestamp")))
                 cwds.append(str(line.get("cwd") or ""))
     return {"session": session or Path(path).stem, "cwd": start, "messages": messages, "stamps": stamps, "cwds": cwds}
@@ -273,16 +275,17 @@ def _restatus_last(memory, lane, messages, following, newest):
             memory.store.run("update node set status = ? where id = ?", (status, rows[0]["id"]))
 
 
-def _held(memory, lanes, messages, turns) -> bool:
-    """Whether one stored conversation (not this session's own lanes) already holds every exchange of the session.
-    A conversation that shares only a prefix with it does not count: the rest would be lost."""
+def _held(memory, session, messages, turns) -> bool:
+    """Whether a main proxy lane of this session holds the same exchanges in order."""
     from .memory import exchange
     ends = [turns[i + 1] if i + 1 < len(turns) else len(messages) for i in range(len(turns))]
     marks = [exchange(messages[t:e])["mark"] for t, e in zip(turns, ends)]
-    for row in memory.store.run("select c.id, c.lane from convo c join node n on n.convo = c.id and n.kind = 'leaf' "
-                                "and n.seq = 0 where n.mark = ?", (marks[0],)):
-        have = {r["mark"] for r in memory.store.run("select mark from node where convo = ? and kind = 'leaf'", (row["id"],))}
-        if row["lane"] not in lanes and set(marks) <= have:
+    for row in memory.store.run("select c.id from convo c join node n on n.convo = c.id and n.kind = 'leaf' "
+                                "and n.seq = 0 where n.mark = ? and c.session = ? and c.parent = 0 "
+                                "and c.lane not like 'import:%'", (marks[0], session)):
+        have = [r["mark"] for r in memory.store.run("select mark from node where convo = ? and kind = 'leaf' "
+                                                    "order by seq limit ?", (row["id"], len(marks)))]
+        if marks == have:
             return True
     return False
 
@@ -316,7 +319,7 @@ def _import(memory, files, days, idle, now, only=None) -> dict:
             start = turns[run["first"]]
             end = turns[run["last"] + 1] if run["last"] + 1 < len(turns) else len(messages)
             pieces.append((f"import:{session}:{n}", run["root"], messages[start:end], [item["stamps"][turns[i]] for i in range(run["first"], run["last"] + 1)]))
-        if _held(memory, [lane for lane, *_ in pieces], messages, turns):
+        if _held(memory, session, messages, turns):
             report["skipped"]["already stored"] += 1  # the proxy (or an earlier import) kept all of it already
             continue
         for n, (lane, root, msgs, stamps) in enumerate(pieces):

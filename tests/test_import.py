@@ -226,6 +226,24 @@ class ProjectPerExchange(ImportBase):
 
 
 class Safety(ImportBase):
+    def test_tool_results_do_not_swallow_the_following_user_prompt(self):
+        t = self.session()
+        ts = stamp(2)
+        t._add("user", "user", "Investigate the parser", ts)
+        t._add("assistant", "assistant", [{"type": "tool_use", "id": "t", "name": "Read", "input": {}}], ts)
+        t._add("user", "user", [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}], ts)
+        t.turn(stamp(1), "Use the new format", "Done.")
+        self.run_import(t.write())
+        self.assertEqual(self.memory.user_messages(convo_id=1)[-1]["text"], "Use the new format")
+        self.assertEqual(len(self.leaves()), 2)
+
+    def test_identical_exchanges_in_separate_transcripts_keep_both_session_ids(self):
+        for sid in ("first", "second"):
+            path = self.session(session=sid).turn(stamp(2), "Run the check", "Done.").write()
+            self.run_import(path)
+        sessions = [r["session"] for r in self.store.run("select session from convo order by session")]
+        self.assertEqual(sessions, ["first", "second"])
+
     def test_reimport_stores_nothing_new(self):
         t = (self.session()
              .turn(stamp(2, 0), "fix alpha", "ok", tool=("Edit", {"file_path": self.a + "/a.py"}))

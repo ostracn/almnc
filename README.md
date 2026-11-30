@@ -476,8 +476,8 @@ merges enough at once that it does not come back soon. `almanac report` shows
 how many compactions were appends and how many roll-ups, and how much of the
 stored prefix each kept as it was.
 
-Each stored exchange has a status: `open` (the newest one, or one that ended on
-a question), `done`, `decision` (you stated a rule or a choice: "from now on",
+Each stored exchange has a status: `open` (a question awaiting a reply, or the
+newest exchange with no clear completion), `done`, `decision` (you stated a rule or a choice: "from now on",
 "always", "never", "instead of" and similar), `superseded` (your next message said
 it went wrong) or `noise` (only "ok" or "go ahead", or a command echo). Plain
 rules set it when the exchange is stored and again for the last exchanges

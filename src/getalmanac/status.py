@@ -31,6 +31,7 @@ FINISHED = re.compile(rf"\b{_DONE}\b", re.I)
 UNFINISHED = re.compile(rf"\b(?:not|no|never|\w+n[’']t)\W+(?:\w+\W+){{0,2}}?{_DONE}\b"
                         r"|\b(?:unmerged|unfixed|unverified|unresolved|uncommitted|failing|failed|pending)\b", re.I)
 STALE_DAYS = 3  # open work this old, in a conversation that went on to finish other work, is shown as done
+COMPLETE_REPLY = re.compile(r"(?:done|completed|fixed|merged|shipped|resolved|verified)[.!]?", re.I)
 
 
 def finished(text: str) -> bool:
@@ -60,8 +61,12 @@ def rule(group, following=None, newest=False) -> str:
         return "decision"
     if following and routing.failed(following):
         return "superseded"
-    if not typed or (routing.CONTINUE.match(mine) and not _tools(group)):
+    if not typed or ((routing.CONTINUE.match(mine) or mine == "/context") and not _tools(group)):
         return "noise"
+    if newest and group[-1].get("role") == "assistant":
+        blocks = rq.blocks(group[-1])
+        if len(blocks) == 1 and blocks[0].get("type") == "text" and COMPLETE_REPLY.fullmatch(blocks[0]["text"].strip()):
+            return "done"
     return "open" if newest or _ends_on_question(group) else "done"
 
 

@@ -24,7 +24,7 @@ from .store import Store
 
 EVERY = 3600  # seconds between rounds
 FIRST = 30  # seconds after the proxy starts: the first request must not compete with a big import
-FILES = "autoimport:files"  # path -> [mtime, size] of what was imported
+FILES = "autoimport:files:v2"  # recheck eligible transcripts after the user-turn boundary fix
 LAST = "autoimport:last"  # the report of the last round, for `almanac status`
 
 
