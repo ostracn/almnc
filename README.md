@@ -791,6 +791,10 @@ or enter `/goal <completion condition>` inside Almanac. For unattended runs use
 `almanac -p "/goal <completion condition>"`. Claude Code owns goal evaluation,
 status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD plan and names the failing tests. The planner splits that plan into individual builder prompts. The lead verifies red then green, and CI runs the full suite.
 
+The main chat can derive a measurable goal for multi-turn work. On clients offering `SetGoal`, Claude can set an outcome you explicitly requested or propose an inferred condition for approval. The startup memory block shows active goals for this project. Achievement, failure or a manual clear removes the native pin. On clients without native goal tools, the lead can use `memory_pin_add` and close the goal with evidence through `memory_pin_done`. These memory-only goals persist across sessions and rely on the lead for verification. Existing checklists remain available through `almanac memory pins`.
+
+The planner assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together. Changes sharing a file or interface run in order. The swarm section of `almanac report` shows gate time, predicted warmth and actual cache-read tokens by role over the last 24 hours. To load the optional AI regression-testing skill, run `almanac config set bundle.regression_skill true`.
+
 ### Agent tools and test ownership
 
 Except for the edit-only builder, shipped agents can use Skill, native file reads and search, and the Almanac MCP

@@ -100,18 +100,16 @@ TOOLS = [
          "since": {"type": "string", "description": "How far back: 30m, 24h or 7d (default 24h)"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 100}}}},
     {"name": "memory_pins",
-     "description": "The pinned plans of this folder's project, oldest first: each pin's number, title and items with their numbers. "
-                    "Done items are marked. Read-only.",
+     "description": "List the active goals in this project, including native session goals.",
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "memory_pin_done",
-     "description": "Mark one item of a pinned plan done (numbers from memory_pins). When every item of a pin is done the pin is dropped.",
-     "inputSchema": {"type": "object", "required": ["pin", "item"], "properties": {
-         "pin": {"type": "integer", "minimum": 1}, "item": {"type": "integer", "minimum": 1}}}},
+     "description": "Complete a memory goal after verifying its outcome. Native goals follow Claude's evaluator.",
+     "inputSchema": {"type": "object", "required": ["goal", "evidence"], "properties": {
+         "goal": {"type": "integer"}, "evidence": {"type": "string"}}}},
     {"name": "memory_pin_add",
-     "description": "Pin an approved plan to this folder's project: a title and its ordered items, one per task. Call only after the person approved the checklist. Returns the pin number.",
-     "inputSchema": {"type": "object", "required": ["title", "items"], "properties": {
-         "title": {"type": "string"},
-         "items": {"type": "array", "minItems": 1, "maxItems": 50, "items": {"type": "string", "maxLength": 300}}}}},
+     "description": "Pin a measurable goal derived from the user's request when native goal tools are unavailable.",
+     "inputSchema": {"type": "object", "required": ["condition"], "properties": {
+         "condition": {"type": "string", "minLength": 1, "maxLength": 4000}}}},
     {"name": "memory_runbook_add",
      "description": "Save a verified fix as a runbook: the error line, the symptom, the cause and the fix. Call it only after the failing test now passes; a later request with the same error text gets it first.",
      "inputSchema": {"type": "object", "required": ["error", "symptom", "cause", "fix"], "properties": {
@@ -370,8 +368,17 @@ def call(memory, name, args, cwd) -> str:
         project = memory.projects.see(cwd, touch=False)
         if not project:
             return "No project is known for this folder."
+        from . import goals
         if name == "memory_pins":
-            return render_pins(memory.pins(project))
+            active = goals.active(memory.store, project)
+            legacy = memory.pins(project)
+            if legacy:
+                active.append(render_pins(legacy))
+            return "\n".join(active) or "No active goals. No pinned plans."
+        if name == "memory_pin_add" and "items" not in args:
+            return goals.start(memory.store, project, args.get("condition"))
+        if name == "memory_pin_done" and "item" not in args:
+            return goals.finish(memory.store, project, args.get("goal"), args.get("evidence"))
         if name == "memory_pin_add":
             items = args.get("items")
             if not isinstance(items, list) or not all(isinstance(i, str) for i in items):

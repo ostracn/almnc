@@ -77,12 +77,14 @@ class RunbookStoreTests(Case):
 
 
 class RunbookRecallTests(Case):
-    def test_recall_runbook_before_pin(self):
+    def test_recall_runbook_before_active_goal(self):
         self.memory.runbook_add(self.key, "timeout on port 8080 line 12", "hangs", "port busy", "free the port")
         self.memory.add_pin(self.key, "Plan", ["step one"], 1)
+        mcp.call(self.memory, "memory_pin_add", {"condition": "Service starts reliably"}, self.alpha)
         note = self.memory.recall(self.key, "timeout on port 9191 line 77", "elsewhere", 2400)
         self.assertIn("Runbooks matching this request:", note)
-        self.assertLess(note.index("Runbooks matching this request:"), note.index("step one"))
+        self.assertLess(note.index("Runbooks matching this request:"), note.index("Service starts reliably"))
+        self.assertNotIn("step one", note)
 
     def test_recall_subagent(self):
         self.memory.runbook_add(self.key, "timeout on port 8080 line 12", "hangs", "port busy", "free the port")

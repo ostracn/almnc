@@ -2,6 +2,7 @@ import copy
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ from getalmanac import config, profile
 CFG = copy.deepcopy(config.DEFAULTS)
 CFG["memory"].update(review_gate=False, banner=False)  # these tests are about the user's own hooks
 CFG["playbooks"]["enforce"] = False
+SESSION_COMMAND = f'"{Path(sys.executable).as_posix()}" -m getalmanac memory banner --session'
 USER = {
     "model": "opus",
     "enabledPlugins": {"keeper@market": True, "claude-mem@thedotmack": True, "logbook@logbook": True},
@@ -49,7 +51,7 @@ class SettingsTest(unittest.TestCase):
         hooks = profile.curated_settings(USER, CFG)["hooks"]
         self.assertEqual(sorted(hooks), ["PreToolUse", "SessionStart"])  # Stop only had a Logbook hook
         commands = [h["command"] for groups in hooks.values() for g in groups for h in g["hooks"]]
-        self.assertEqual(commands, ["node sync.mjs", "rtk.exe hook claude"])
+        self.assertEqual(commands, ["node sync.mjs", SESSION_COMMAND, "rtk.exe hook claude"])
         self.assertEqual(hooks["PreToolUse"][0]["matcher"], "Bash")
 
     def test_the_input_is_not_changed_and_the_user_markdown_is_excluded(self):
@@ -67,7 +69,7 @@ class SettingsTest(unittest.TestCase):
         cfg["memory"]["enabled"] = False
         self.assertNotIn("hooks", profile.curated_settings({"model": "x"}, cfg))
         cfg["memory"].update(enabled=True, tools=False)  # the verdict is filed by a memory tool: no tool, no gate
-        self.assertNotIn("hooks", profile.curated_settings({"model": "x"}, cfg))
+        self.assertEqual(set(profile.curated_settings({"model": "x"}, cfg)["hooks"]), {"SessionStart"})
 
     def test_the_playbook_enforce_hook_is_added_as_a_pre_tool_use_hook(self):
         cfg = copy.deepcopy(CFG)
@@ -77,17 +79,19 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(len(pre), 2)
         self.assertTrue(pre[-1]["hooks"][0]["command"].endswith("-m getplaybook hook pre-tool-use"))
         cfg["playbooks"]["enabled"] = False
-        self.assertNotIn("hooks", profile.curated_settings({"model": "x"}, cfg))
+        self.assertEqual(set(profile.curated_settings({"model": "x"}, cfg)["hooks"]), {"SessionStart"})
 
-    def test_a_setting_without_hooks_gets_none(self):
-        self.assertNotIn("hooks", profile.curated_settings({"model": "x"}, CFG))
+    def test_a_hidden_banner_still_registers_native_sessions_for_memory(self):
+        hooks = profile.curated_settings({"model": "x"}, CFG)["hooks"]
+        self.assertEqual(set(hooks), {"SessionStart"})
+        self.assertEqual(hooks["SessionStart"][0]["hooks"][0]["command"], SESSION_COMMAND)
 
     def test_custom_patterns(self):
         cfg = copy.deepcopy(CFG)
         cfg["profile"]["off_hooks"] = ["rtk"]
         commands = [h["command"] for groups in profile.curated_settings(USER, cfg)["hooks"].values() for g in groups for h in g["hooks"]]
         self.assertNotIn("rtk.exe hook claude", commands)
-        self.assertEqual(commands, ["node sync.mjs"])  # the names in off_plugins and off_skills still match "getlogbook"
+        self.assertEqual(commands, ["node sync.mjs", SESSION_COMMAND])  # off_plugins and off_skills still match "getlogbook"
 
 
 class OneLineTest(unittest.TestCase):
@@ -330,9 +334,9 @@ class BannerHookTest(unittest.TestCase):
         cfg = copy.deepcopy(CFG)
         cfg["memory"]["banner"] = True
         on = profile.curated_settings({}, cfg)["hooks"]["SessionStart"]
-        self.assertEqual(on[0]["matcher"], "startup|clear")
+        self.assertIn("resume", on[0]["matcher"].split("|"))
         self.assertIn("memory banner", on[0]["hooks"][0]["command"])
-        cfg["memory"]["banner"] = False
+        cfg["memory"]["enabled"] = False
         self.assertNotIn("SessionStart", profile.curated_settings({}, cfg).get("hooks", {}))
 
 

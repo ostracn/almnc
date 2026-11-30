@@ -18,6 +18,7 @@ Hooks written into a repository's own `.claude/settings*.json` stay (see `leaks`
 """
 import filecmp
 import hashlib
+import tempfile
 import json
 import os
 import re
@@ -113,9 +114,9 @@ def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
     if review_gate_on(cfg):  # Opus reviews sub-agent work before a turn ends
         gate = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmanac review-gate', "timeout": 10}
         out["hooks"] = {**out.get("hooks", {}), "Stop": [*out.get("hooks", {}).get("Stop", []), {"hooks": [gate]}]}
-    if banner_on(cfg):  # a systemMessage is shown to the person only, so the prompt bytes are untouched
-        show = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmanac memory banner', "timeout": 10}
-        out["hooks"] = {**out.get("hooks", {}), "SessionStart": [*out.get("hooks", {}).get("SessionStart", []), {"matcher": "startup|clear", "hooks": [show]}]}
+    if cfg["memory"]["enabled"]:  # a systemMessage is shown to the person only, so the prompt bytes are untouched
+        show = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmanac memory banner --session', "timeout": 10}
+        out["hooks"] = {**out.get("hooks", {}), "SessionStart": [*out.get("hooks", {}).get("SessionStart", []), {"matcher": "startup|resume|clear|compact", "hooks": [show]}]}
     books = cfg.get("playbooks") or {}
     if books.get("enabled", True) and books.get("enforce", True):  # no Playbook plugin runs under Almanac, and enforce needs this hook
         deny = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getplaybook hook pre-tool-use', "timeout": 10}
@@ -180,13 +181,19 @@ def _link(src: Path, dst: Path):
         except OSError:
             pass
         if os.name == "nt":
-            try:
-                import _winapi
+            import _winapi
 
-                _winapi.CreateJunction(str(src.resolve()), str(dst))
-                return
-            except OSError:
-                pass
+            # CreateJunction can leave an empty directory on access denied.
+            # Keep that partial result private so the copy fallback can run.
+            with tempfile.TemporaryDirectory(dir=dst.parent, suffix=".tmp") as folder:
+                junction = Path(folder) / "link"
+                try:
+                    _winapi.CreateJunction(str(src.resolve()), str(junction))
+                except OSError:
+                    pass
+                else:
+                    junction.rename(dst)
+                    return
         shutil.copytree(src, dst)
     else:
         shutil.copy2(src, dst)

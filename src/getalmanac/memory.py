@@ -27,6 +27,7 @@ from . import embed, report, semantic
 from .cheatsheet import family
 from . import request as rq
 from .match import STOP, tokens
+from . import goals
 from .project import Projects, describe, tool_paths
 from .store import STATE_FILE, State
 from .status import OPEN_KEEP, STALE_DAYS, STATUSES, aged, combine, finished, rule
@@ -267,7 +268,7 @@ class Memory:
         self.store = store
         self.state = state or State(store.path.with_name(STATE_FILE), legacy=store.path)
         with store.lock:
-            store.db.executescript(SCHEMA)
+            store.db.executescript(SCHEMA + goals.SCHEMA)
             have = {r["name"] for r in store.run("pragma table_info(node)")}
             for column, ddl in (("summary", "text not null default ''"), ("tries", "integer not null default 0"),
                                 ("dvec", "blob"), ("dname", "text not null default ''"),
@@ -1045,7 +1046,8 @@ class Memory:
         if not key:
             return ""
         row = self.store.run("select count(*) n, coalesce(sum(turns), 0) t from convo where project = ? and parent = 0 and turns > 0", (key,))[0]
-        if not row["n"]:
+        active = goals.active(self.store, key)
+        if not row["n"] and not active:
             return ""
         one = lambda text: " ".join((text or "").split())[:90]  # noqa: E731
         rows = []
@@ -1058,7 +1060,7 @@ class Memory:
                 rows += [(e["id"], e["ts"], status, one(e["title"] or e["summary"] or e["asked"]), c["id"])
                          for e in items if e["status"] == status][-3:]
         head = f"Almanac memory: {self.projects.name(key)} · {row['t']} exchanges · {row['n']} conversations"
-        return self._timeline(rows, head) + "\nSearch: memory_search · memory_read <id>"
+        return "\n".join([head, *active, self._timeline(rows, "", legend=bool(rows))]).rstrip() + "\nSearch: memory_search · memory_read <id>"
 
     # ---- pinned plans -------------------------------------------------------------
 
@@ -1127,14 +1129,6 @@ class Memory:
             self.store.run("delete from pin where id = ?", (pin,))
         return True
 
-    def pin_lines(self, project) -> list:
-        """The startup lines for the project's pins: each title with its open items only. [] with no pins."""
-        lines = []
-        for pin in self.pins(project):
-            lines.append(f"  pin {pin['id']}: {pin['title']}")
-            lines += [f"    {i['seq']}. {i['text']}" for i in pin["items"] if not i["done"]]
-        return ["Pinned plans (open items; mark one done with memory_pin_done):", *lines] if lines else []
-
     def recall(self, project, first_text, lane, limit_chars, tools_hint=True, agent_type=None) -> str:
         """The note added to a new conversation's first message, or "" when nothing is worth adding.
 
@@ -1166,7 +1160,7 @@ class Memory:
             if block:
                 lines.append(block)
                 room -= len(block) + 1
-        pinned = "\n".join([] if sub else self.pin_lines(project))[:max(0, room - 1)]  # a pinned plan comes before the history; cut to the budget
+        pinned = "\n".join([] if sub else goals.active(self.store, project))[:max(0, room - 1)]  # active goals come before the history; cut to the budget
         if pinned:
             lines.append(pinned)
             room -= len(pinned) + 1
@@ -1361,6 +1355,9 @@ class Memory:
         elif project:
             sql, args = sql + " where project = ?", [project]
         with self.store.lock:
+            if convo_id is None:
+                for table in ("goal_session", "work_goal"):
+                    self.store.run(f"delete from {table}" + (" where project=?" if project else ""), (project,) if project else ())
             rows = self.store.run(sql, args)
             live = [] if force else [r for r in rows if r["updated"] > time.time() - OPEN_SECONDS]
             self.kept = len(live)
@@ -1414,11 +1411,18 @@ class Memory:
         return len(old)
 
     def merge_projects(self, source, target):
+        if source == target:
+            return
         with self.store.lock:
-            self.projects.merge(source, target)
-            self.store.run("update node set project = ? where project = ?", (target, source))
-            self.store.run("update convo set project = ? where project = ?", (target, source))
-            self.store.run("update library set project = ? where project = ?", (target, source))
+            with self.store.db:
+                self.store.run("begin immediate")
+                self.projects.merge(source, target)
+                for table in ("node", "convo", "library", "pin", "runbook"):
+                    self.store.run(f"update {table} set project = ? where project = ?", (target, source))
+                for table in ("goal_session", "work_goal"):
+                    # A session or open condition already present at the destination keeps its ID.
+                    self.store.run(f"update or ignore {table} set project = ? where project = ?", (target, source))
+                    self.store.run(f"delete from {table} where project = ?", (source,))
 
 
 class ProjectLayer:

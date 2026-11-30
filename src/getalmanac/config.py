@@ -114,6 +114,7 @@ DEFAULTS = {
     },
     # "on" appends the working rules for the answering model (Opus, Sonnet or Haiku) to each thread's system prompt
     "bundle": {
+        "regression_skill": False,
         "exclude_plugins": ["crew", "crew-hooks", "crew-extra", "crew-skills"],  # optional personal packages overlapping the native workflow
         "enabled": True,  # load the package's own plugin and the plugins in <almanac home>/bundle into every session
     },

@@ -894,6 +894,82 @@ class PinTest(Case):
         super().setUp()
         self.key = self.memory.projects.see(self.alpha)
 
+    def test_manual_goal_is_idempotent_scoped_and_visible_without_conversations(self):
+        condition = {"condition": "Parser handles empty inputs"}
+        started = mcp.call(self.memory, "memory_pin_add", condition, self.alpha)
+        self.assertEqual(started, mcp.call(self.memory, "memory_pin_add", condition, self.alpha))
+        self.assertIn(condition["condition"], self.memory.banner(self.alpha))
+        self.assertNotIn(condition["condition"], self.memory.banner(self.beta))
+        done = {"goal": 1, "evidence": "test_empty passed"}
+        self.assertIn("No matching", mcp.call(self.memory, "memory_pin_done", done, self.beta))
+        self.assertIn("complete", mcp.call(self.memory, "memory_pin_done", done, self.alpha))
+        self.assertNotIn(condition["condition"], self.memory.banner(self.alpha))
+
+    def test_native_goal_pin_tracks_structured_events_and_ignores_chat(self):
+        from pathlib import Path
+        from getalmanac import goals
+        path = Path(self.tmp) / "session-a.jsonl"
+        goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
+        def append(record):
+            with path.open("a", encoding="utf8") as stream:
+                stream.write(json.dumps(record) + "\n")
+        for ending in ({"met": True}, {"met": False, "failed": True}, {"met": True, "sentinel": True}):
+            event = {"type": "goal_status", "met": False, "condition": "Deliver verified behavior"}
+            append({"type": "attachment", "attachment": event})
+            append({"type": "user", "attachment": dict(event, met=True)})
+            self.assertIn("Deliver verified behavior", self.memory.banner(self.alpha))
+            append({"type": "attachment", "attachment": dict(event, **ending)})
+            self.assertNotIn("Deliver verified behavior", self.memory.banner(self.alpha))
+
+    def test_project_merge_keeps_native_and_manual_goals_and_coalesces_duplicates(self):
+        from pathlib import Path
+        from getalmanac import goals
+        target = self.memory.projects.see(self.beta)
+        for project_key in (self.key, target):
+            goals.start(self.store, project_key, "Shared outcome")
+        goals.start(self.store, self.key, "Source outcome")
+        path = Path(self.tmp) / "session-b.jsonl"
+        record = {"type": "attachment", "attachment": {"type": "goal_status", "met": False, "condition": "Native outcome"}}
+        path.write_text(json.dumps(record) + "\n", encoding="utf8")
+        goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
+        self.memory.merge_projects(self.key, target)
+        banner = self.memory.banner(self.beta)
+        self.assertIn("Source outcome", banner)
+        self.assertIn("Native outcome", banner)
+        self.assertEqual(banner.count("Shared outcome"), 1)
+        self.assertEqual(goals.active(self.store, self.key), [])
+
+    def test_goals_redact_credentials_before_persisting_or_showing_them(self):
+        from pathlib import Path
+        from getalmanac import goals
+        token = "sk-ant-api03-" + "x" * 80
+        goals.start(self.store, self.key, f"Rotate {token}")
+        self.assertNotIn(token, self.memory.banner(self.alpha))
+        goals.finish(self.store, self.key, 1, f"Revoked {token}")
+        row = self.store.run("select condition, evidence from work_goal")[0]
+        self.assertNotIn(token, row["condition"] + row["evidence"])
+        path = Path(self.tmp) / "redact.jsonl"
+        record = {"type": "attachment", "attachment": {"type": "goal_status", "met": False, "condition": f"Rotate {token}"}}
+        path.write_text(json.dumps(record) + "\n", encoding="utf8")
+        goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
+        self.assertNotIn(token, self.memory.banner(self.alpha))
+        native = self.store.run("select condition from goal_session")[0]["condition"]
+        self.assertIn("Rotate", native)
+        self.assertNotIn(token, native)
+
+    def test_missing_native_transcript_unpins_and_can_be_recreated(self):
+        from pathlib import Path
+        from getalmanac import goals
+        path = Path(self.tmp) / "resume.jsonl"
+        goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
+        record = {"type": "attachment", "attachment": {"type": "goal_status", "met": False, "condition": "Ready"}}
+        line = json.dumps(record) + "\n"
+        for _ in range(2):
+            path.write_text(line, encoding="utf8")
+            self.assertIn("Ready", self.memory.banner(self.alpha))
+            path.unlink()
+            self.assertNotIn("Ready", self.memory.banner(self.alpha))
+
     def test_pins_list_oldest_first_and_a_new_one_keeps_the_old(self):
         first = self.memory.add_pin(self.key, "First plan", ["a", "b"], 7)
         second = self.memory.add_pin(self.key, "Second plan", ["c"], 8)
@@ -954,10 +1030,10 @@ class PinTest(Case):
         self.assertTrue(self.memory.unpin(self.key, pin))
         self.assertEqual(self.memory.pins(self.key), [])
 
-    def test_startup_note_shows_open_items_and_stays_frozen(self):
+    def test_startup_note_shows_active_goal_and_stays_frozen(self):
         self.memory.index("old", "old", self.key, [human("earlier work")], reply("ok"))
         pin = self.memory.add_pin(self.key, "Ship it", ["step one", "step two"], 1)
-        self.memory.pin_done(self.key, pin, 1)
+        mcp.call(self.memory, "memory_pin_add", {"condition": "Deliver verified behavior"}, self.alpha)
         rig = Rig(layers=[ProjectLayer(self.memory), MemoryLayer(self.memory)], store=self.store, state=self.state)
         self.addCleanup(rig.close)
         env = f"# Environment\n - Primary working directory: {self.alpha}\n"
@@ -965,10 +1041,10 @@ class PinTest(Case):
                 "messages": [human("start"), {"role": "system", "content": [{"type": "text", "text": env}]}]}
         rig.messages(body)
         note = rig.sent()["messages"][0]["content"][-2]["text"]
-        self.assertIn("Ship it", note)
-        self.assertIn("step two", note)
+        self.assertIn("Deliver verified behavior", note)
+        self.assertNotIn("step two", note)
         self.assertNotIn("step one", note)
-        self.memory.pin_done(self.key, pin, 2)  # the pin is gone, the conversation's note is not
+        mcp.call(self.memory, "memory_pin_done", {"goal": 1, "evidence": "targeted test passed"}, self.alpha)
         rig.messages(body)
         self.assertEqual(rig.sent()["messages"][0]["content"][-2]["text"], note)
 
