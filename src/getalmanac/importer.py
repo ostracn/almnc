@@ -238,14 +238,8 @@ def plan(loaded) -> list:
 
 
 def _store_run(memory, lane, session, key, messages, stamps):
-    """Index one run. A run longer than memory.BACKFILL is fed in growing pieces, since one call stores only the newest."""
-    from . import memory as memory_mod
-    turns = rq.human_turns(messages)
-    written = 0
-    cut = memory_mod.BACKFILL - 1
-    for end in range(cut, len(turns), cut) if len(turns) > memory_mod.BACKFILL else ():
-        written += memory.index(lane, session, key, messages[:turns[end]], finished=True, assign=lambda g, p: key, stamps=stamps)
-    written += memory.index(lane, session, key, messages, finished=True, assign=lambda g, p: key, stamps=stamps)
+    """Index the complete run. A truncated prefix would look like a rewind on reimport."""
+    written = memory.index(lane, session, key, messages, finished=True, assign=lambda g, p: key, stamps=stamps)
     _record_library(memory, lane, messages)
     return written
 
@@ -329,7 +323,7 @@ def _import(memory, files, days, idle, now, only=None) -> dict:
             new = not memory.store.run("select 1 from convo where lane = ?", (lane,))
             key = memory.projects.see(root, touch=False) if root else ""
             written = _store_run(memory, lane, session, key, msgs, stamps)
-            written -= memory.drop_import_dupes(session)[0]  # exchanges the proxy already kept of this session
+            written -= memory.drop_import_dupes(session, lane, runs[n]["first"])[0]
             following = rq.human_text(pieces[n + 1][2][0]) if n + 1 < len(pieces) else None
             _restatus_last(memory, lane, msgs, following, newest=n + 1 == len(pieces))
             if written:

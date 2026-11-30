@@ -226,6 +226,31 @@ class ProjectPerExchange(ImportBase):
 
 
 class Safety(ImportBase):
+    def test_repeated_prompt_after_live_prefix_is_preserved(self):
+        t = self.session()
+        for i in range(2):
+            t.turn(stamp(2, i), "Check again", "Done.")
+        path = t.write()
+        first = importer.load(path)["messages"][:2]
+        self.memory.index("proxy", SID, self.key(self.a), first, finished=True)
+        self.run_import(path)
+        self.assertEqual([(l["lane"], l["seq"]) for l in self.leaves()],
+                         [(f"import:{SID}:0", 1), ("proxy", 0)])
+        self.assertEqual(self.run_import(path)["exchanges"], 0)
+
+    def test_replaying_long_session_keeps_leaf_ids_and_summaries(self):
+        with mock.patch.object(memory_mod, "BACKFILL", 3):
+            t = self.session()
+            for i in range(7):
+                t.turn(stamp(2, i), f"Check {i}", "Done.")
+            path = t.write()
+            self.run_import(path)
+            before = self.memory.leaves(f"import:{SID}:0")
+            self.memory.set_summary(before[5], "Verified", "The check passed.")
+            self.assertEqual(self.run_import(path)["exchanges"], 0)
+            self.assertEqual(self.memory.leaves(f"import:{SID}:0"), before)
+            self.assertEqual(self.memory.read(before[5])["summary"], "The check passed.")
+
     def test_tool_results_do_not_swallow_the_following_user_prompt(self):
         t = self.session()
         ts = stamp(2)
@@ -363,7 +388,7 @@ class Safety(ImportBase):
         self.assertEqual(len([l for l in rows if l["lane"].startswith("live")]), 4)
         self.assertEqual(self.store.run("select turns from convo where lane like 'import:%'")[0]["turns"], 2)
         self.memory.index("import:" + SID + ":1", SID, self.key(self.a), importer.load(path)["messages"][:4], finished=True)
-        self.memory.drop_import_dupes()  # a copy with nothing of its own left goes whole
+        self.memory.drop_import_dupes(SID, "import:" + SID + ":1", 0)  # this fixture repeats the first two turns
         self.assertEqual(self.store.run("select count(*) n from convo where lane = ?", ("import:" + SID + ":1",))[0]["n"], 0)
 
     def test_a_session_still_being_written_is_left_alone(self):
