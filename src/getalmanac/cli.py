@@ -42,7 +42,7 @@ USAGE = """almanac: a local proxy for Claude Code
   almanac route [status]       what model routing is set to and what it decided lately
   almanac route pin TIER       keep this project on small, medium or large (`pin off` lifts it)
   almanac cheatsheet show [opus|sonnet|haiku|fable|agent]   the rules added for that model (agent: for a sub-agent), and their size
-  almanac cheatsheet path      where your own copies go (opus.md, sonnet.md, haiku.md, fable.md, common.md, skills.md, agent.md, lean.md)
+  almanac cheatsheet path      where your own copies go (lead.md, skills.md, agent.md, lean.md)
   almanac eval [--yes]         measure whether the cheatsheet changes behaviour: off, current and local variants on sample tasks (spends allowance; prints the plan first)
   almanac skill scan PATH|URL  scan a skill or plugin with SkillSpector (exit 0 SAFE, 1 CAUTION, 2 DO_NOT_INSTALL, 3 error)
   almanac skill add URL|PATH   fetch, scan, and install its skills only if SAFE (--skill NAME, --ref SHA)

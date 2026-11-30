@@ -686,17 +686,16 @@ change (`startup.lean_rules`, on by default): scope the job first, take the firs
 works (skip it, reuse, the platform, an installed dependency, the least new code), add no
 abstraction or setting nobody asked for, finish every caller and test the change touches, test new
 logic, and end with a line on what was left out and any risk. They are added as the first part of the
-text below, so the sub-agent sheets carry them too, and the overlap was taken out of `common.md`.
+text of a sub-agent's sheet; the main thread's `lead.md` already carries them.
 `startup.lean_level` picks `lite`, `full` or `ultra`; `startup.lean_rules_text` or your own `lean.md`
 replaces the wording. The text is the same bytes on every request, so it costs one cache write
 per session and nothing after.
 
 Every conversation thread gets a short set of working rules added to the end
 of its system prompt. The text depends on the model the request is sent with,
-after routing. The main thread and its forks get the model's full sheet: Opus
-gets `opus.md` and then `common.md`, Sonnet gets `sonnet.md` and then
-`common.md`, Haiku gets `haiku.md` alone (a fork shares its parent's cached
-prefix, so it gets the same text). A sub-agent does one job and never hands
+after routing. The main thread and its forks get one shared sheet, `lead.md`
+(about 500 words), plus the skills rules, whatever the model (a fork shares
+its parent's cached prefix, so it gets the same text). A sub-agent does one job and never hands
 over, merges or briefs anyone, so it gets only `agent.md` (about 200 words),
 plus the skills rules unless the model is Haiku. Any other model gets nothing. Requests without tools (titles, quota checks) and
 Almanac's own background calls are left alone.
@@ -707,14 +706,14 @@ breakpoint is added or moved. If a routed request is refused and sent again on
 the original model, the retry carries that model's rules.
 
 ```bash
-almanac cheatsheet show haiku    # the exact text added, and its size in tokens
+almanac cheatsheet show opus     # the exact text added, and its size in tokens
 almanac cheatsheet show agent    # what a sub-agent gets instead
 almanac cheatsheet path          # where your own copies go
 almanac config set cheatsheet.mode off
 ```
 
-To change the text, put a file with the same name (`opus.md`, `sonnet.md`,
-`haiku.md`, `common.md` or `agent.md`) in the folder `almanac cheatsheet path` prints. It
+To change the text, put a file with the same name (`lead.md`, `skills.md`,
+`lean.md` or `agent.md`) in the folder `almanac cheatsheet path` prints. It
 replaces the packaged one from the next run.
 
 **Lessons per agent type** (`lessons.enabled`, on by default). Every new `memory_review`
