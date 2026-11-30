@@ -58,6 +58,10 @@ def _tell(proxy, method, *args):
                 log_error("tell:" + method, exc, args[0] if args else None, proxy.log)
 
 
+def _login(token):
+    return hashlib.sha256(token.encode()).hexdigest()[:16]
+
+
 class Replay:
     """A reply whose body was read to inspect it, served to the client as if it had not been."""
 
@@ -127,6 +131,7 @@ class Proxy:
         self.gate = swarm.Gate()
         self.key = secrets.token_urlsafe(32)  # proves this process to `almanac`; never sent in any request
         self.last_seen = {}  # lane -> start time of its previous request; state.db keeps it across a restart
+        self.lane_login = {}
         self.fused = {}  # lane -> why its rewrites were switched off
         self.tls = None  # a tls.Session when running as an HTTPS proxy
         self.keepalive = keepalive.Keepalive(self)  # opt-in cache pings for paused conversations (keepalive.py)
@@ -467,36 +472,54 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception:  # fail open
             return None, "", None
 
-    def _switch(self, ctx, resp, sent, used, folder):
+    def _rewarm(self, proxy, ctx, raw, sent, token, force=False):
+        try:
+            if not (ctx and ctx.lane and token):
+                return sent
+            prev = proxy.lane_login.get(ctx.lane)
+            if not force and prev in (None, _login(token)):
+                return sent
+            ctx.recompact = "on"
+            out, _ = proxy.rewrite(raw, ctx)
+            return out
+        except Exception:
+            return sent
+
+    def _switch(self, ctx, resp, sent, used, folder, raw):
         """A 429 came back. If it is a usage limit, send the same body once on another login.
 
-        Returns (the reply for the client, the folder it went out on or None). Any failure, or no
+        Returns (the reply for the client, the folder it went out on or None, the body sent last). Any failure, or no
         working alternative, returns the original 429 unchanged."""
         cfg = self.server.proxy.cfg
         body = resp.read()  # a 429 is small JSON: read it whole and serve it again if nothing changes
         original = Replay(resp, body)
         try:
             if not cfg["accounts"]["fallback"] or not accounts.allowed(self.server.proxy)                     or not accounts.is_limit(429, body, original.getheader):
-                return original, folder
+                return original, folder, sent
             accounts.mark(cfg, used, accounts.reset_at(cfg, original.getheader, body))
             alt = accounts.alternative(cfg, used)
             if not alt:
-                return original, folder
+                return original, folder, sent
+            sent = self._rewarm(self.server.proxy, ctx, raw, sent, alt[1], force=True)
+            held, self.ticket = self.ticket, None
+            if held:
+                held.done(False)
+            self._gate(self.server.proxy, ctx, sent, "Bearer " + alt[1])
             new = self._send(sent, identity=True, authorization="Bearer " + alt[1])
             if new.status < 400:
                 self.switched = "Bearer " + alt[1]
                 accounts.announce(cfg, used, alt[0])
-                return new, alt[0]
+                return new, alt[0], sent
             if new.status == 429:
                 data = new.read()
                 if accounts.is_limit(429, data, new.getheader):
                     accounts.mark(cfg, alt[1], accounts.reset_at(cfg, new.getheader, data))
             else:
                 new.read()
-            return original, folder
+            return original, folder, sent
         except Exception:
             self._drop()
-            return original, folder
+            return original, folder, sent
 
     def _pipe(self, resp, tee: bool) -> bytes:
         held = bool(self.hold and self.hold.begun)  # the client already has a 200 from the wait
@@ -669,6 +692,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:  # the outer try releases the gate's ticket on every exit
             try:
                 auth, used, folder = self._account(ctx)  # a login known to be out of usage is skipped from the start
+                sent = self._rewarm(proxy, ctx, raw, sent, used)
                 self._gate(proxy, ctx, sent, auth)
                 resp = self._send(sent, identity=ctx is not None, authorization=auth)
                 if ctx and sent is not raw and (resp.status == 400 or (resp.status in ROUTE_REFUSED and ("route" in ctx.stats or "beta" in ctx.stats))):
@@ -731,10 +755,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         _tell(proxy, "forgive", ctx, routed)
                     sent = retry
                 if ctx and used and resp.status == 429:
-                    resp, folder = self._switch(ctx, resp, sent, used, folder)
+                    resp, folder, sent = self._switch(ctx, resp, sent, used, folder, raw)
                 if ctx and folder:
                     ctx.stats["account"] = {"switched": accounts.name(folder), "reason": "usage limit",
                                             "until": accounts.cooling_until((self.headers.get("authorization") or "")[7:].strip())}
+                if ctx and ctx.lane and used and resp.status < 400:
+                    proxy.lane_login[ctx.lane] = _login(self.switched[7:] if self.switched else used)
             except (OSError, http.client.HTTPException) as exc:
                 self._drop()
                 if self.hold and self.hold.begun:  # the 200 is out, so no 502 can follow: cut the stream and let the client re-issue
