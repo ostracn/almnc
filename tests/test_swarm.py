@@ -177,7 +177,7 @@ class ProxyGate(unittest.TestCase):
     def test_builder_starts_report_predicted_warmth_and_measured_tokens(self):
         rig = Rig()
         self.addCleanup(rig.close)
-        body = dict(SUB_BODY, system="Almanac role: almanac:builder")
+        body = dict(SUB_BODY, system="Builder instructions\r\nAlmanac role: almanac:builder\r\nOwn one behavior.")
         raw = json.dumps(body).encode()
         for agent in ("a", "b"):
             ctx = Ctx(rig.proxy, {**sub(agent), "x-claude-code-session-id": SESSION,

@@ -939,6 +939,37 @@ class PinTest(Case):
         self.assertEqual(banner.count("Shared outcome"), 1)
         self.assertEqual(goals.active(self.store, self.key), [])
 
+    def test_goals_redact_credentials_before_persisting_or_showing_them(self):
+        from pathlib import Path
+        from getalmanac import goals
+        token = "sk-ant-api03-" + "x" * 80
+        goals.start(self.store, self.key, f"Rotate {token}")
+        self.assertNotIn(token, self.memory.banner(self.alpha))
+        goals.finish(self.store, self.key, 1, f"Revoked {token}")
+        row = self.store.run("select condition, evidence from work_goal")[0]
+        self.assertNotIn(token, row["condition"] + row["evidence"])
+        path = Path(self.tmp) / "redact.jsonl"
+        record = {"type": "attachment", "attachment": {"type": "goal_status", "met": False, "condition": f"Rotate {token}"}}
+        path.write_text(json.dumps(record) + "\n", encoding="utf8")
+        goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
+        self.assertNotIn(token, self.memory.banner(self.alpha))
+        native = self.store.run("select condition from goal_session")[0]["condition"]
+        self.assertIn("Rotate", native)
+        self.assertNotIn(token, native)
+
+    def test_missing_native_transcript_unpins_and_can_be_recreated(self):
+        from pathlib import Path
+        from getalmanac import goals
+        path = Path(self.tmp) / "resume.jsonl"
+        goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
+        record = {"type": "attachment", "attachment": {"type": "goal_status", "met": False, "condition": "Ready"}}
+        line = json.dumps(record) + "\n"
+        for _ in range(2):
+            path.write_text(line, encoding="utf8")
+            self.assertIn("Ready", self.memory.banner(self.alpha))
+            path.unlink()
+            self.assertNotIn("Ready", self.memory.banner(self.alpha))
+
     def test_pins_list_oldest_first_and_a_new_one_keeps_the_old(self):
         first = self.memory.add_pin(self.key, "First plan", ["a", "b"], 7)
         second = self.memory.add_pin(self.key, "Second plan", ["c"], 8)

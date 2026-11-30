@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+from getplaybook.text import redact
+
 from .project import is_unc
 
 SCHEMA = """
@@ -28,10 +30,10 @@ def register(store, project, event):
 
 
 def refresh(store, row):
+    old = row["offset"]
     try:
         with Path(row["path"]).open("rb") as stream:
             size = stream.seek(0, 2)
-            old = row["offset"]
             if size == old:
                 return
             stream.seek(old if size > old else 0)
@@ -55,7 +57,11 @@ def refresh(store, row):
                 if status["met"] or status.get("failed"):
                     condition = ""
                 elif isinstance(status.get("condition"), str):
-                    condition = " ".join(status["condition"].split())[:4000]
+                    condition = " ".join(redact(status["condition"]).split())[:4000]
+    except FileNotFoundError:
+        if not old and not row["condition"]:
+            return
+        end, condition = 0, ""
     except OSError:
         return
     store.run("update goal_session set offset=?, condition=? where project=? and session=? and path=? and offset=?",
@@ -76,7 +82,7 @@ def start(store, project, condition):
         raise ValueError("Supply a goal of 1 to 4000 characters.")
     row = store.run("insert into work_goal(project,condition) values(?,?) "
                     "on conflict(project,condition) where evidence is null do update set condition=excluded.condition returning id",
-                    (project, " ".join(condition.split())))[0]
+                    (project, " ".join(redact(condition).split())))[0]
     return f"Goal #{row['id']} in progress."
 
 
@@ -84,5 +90,5 @@ def finish(store, project, goal, evidence):
     if type(goal) is not int or not isinstance(evidence, str) or not evidence.strip():
         raise ValueError("Supply a goal ID and its verified completion evidence.")
     rows = store.run("update work_goal set evidence=coalesce(evidence,?) where project=? and id=? returning id",
-                     (evidence.strip()[:4000], project, goal))
+                     (redact(evidence).strip()[:4000], project, goal))
     return f"Goal #{goal} complete and unpinned." if rows else "No matching goal in this project."

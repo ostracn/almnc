@@ -190,7 +190,7 @@ class Proxy:
                 system = orig.get("system", "")
                 text = system if isinstance(system, str) else "\n".join(
                     b.get("text", "") for b in (system or []) if isinstance(b, dict) and isinstance(b.get("text"), str))
-                roles = set(re.findall(r"^Almanac role: (almanac:[a-z-]{1,48})$", text, re.M))
+                roles = set(re.findall(r"^Almanac role: (almanac:[a-z-]{1,48})\r?$", text, re.M))
                 if len(roles) == 1:
                     ctx.agent_type = roles.pop()
             ctx.frozen_lane = rq.lane_key(ctx.session, ctx.parent, orig["messages"]) if ctx.thread == "fork" else ctx.lane
