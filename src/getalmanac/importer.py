@@ -89,6 +89,21 @@ def _local_command(content, state) -> bool:
     return False
 
 
+def _same_message(previous, current):
+    if previous["role"] != current["role"]:
+        return False
+    if current["role"] == "assistant":
+        return True
+    if rq.is_tool_result(previous) or rq.is_tool_result(current):
+        return rq.is_tool_result(previous) and rq.is_tool_result(current)
+    # Keep a command's generated body attached so typed_parts can exclude it.
+    for block in reversed(previous["content"]):
+        text = (block.get("text") or "").lstrip()
+        if block.get("type") == "text" and text and not text.startswith(rq.REMINDER):
+            return text.startswith(rq.COMMAND)
+    return False
+
+
 def load(path) -> dict:
     """One transcript as the messages the API saw: session, start folder, messages, and per message its time and folder.
 
@@ -123,8 +138,7 @@ def load(path) -> dict:
                 continue
             role = body["role"]
             message = {"role": role, "content": list(content)}
-            if messages and messages[-1]["role"] == role and (
-                    role == "assistant" or rq.is_tool_result(message) and rq.is_tool_result(messages[-1])):
+            if messages and _same_message(messages[-1], message):
                 messages[-1]["content"].extend(content)
             else:
                 messages.append(message)

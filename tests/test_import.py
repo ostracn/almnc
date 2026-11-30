@@ -226,6 +226,23 @@ class ProjectPerExchange(ImportBase):
 
 
 class Safety(ImportBase):
+    def test_command_body_and_reminders_are_not_owner_prompts(self):
+        t = self.session()
+        for content in ("<command-name>/build</command-name>", "<system-reminder>setup</system-reminder>",
+                        "Always use the plugin conventions.", "Check the parser"):
+            t._add("user", "user", content, stamp(2))
+        t._add("assistant", "assistant", "Done.", stamp(2))
+        self.run_import(t.write())
+        self.assertEqual([l["status"] for l in self.leaves()], ["noise", "done"])
+        self.assertEqual([r["text"] for r in self.memory.user_messages(convo_id=1)], ["Check the parser"])
+
+    def test_incomplete_text_block_leaves_the_exchange_open(self):
+        t = self.session()
+        t._add("user", "user", "Check the parser", stamp(2))
+        t._add("assistant", "assistant", [{"type": "text"}], stamp(2))
+        self.run_import(t.write())
+        self.assertEqual([l["status"] for l in self.leaves()], ["open"])
+
     def test_repeated_prompt_after_live_prefix_is_preserved(self):
         t = self.session()
         for i in range(2):

@@ -64,8 +64,8 @@ def rule(group, following=None, newest=False) -> str:
     if not typed or ((routing.CONTINUE.match(mine) or mine == "/context") and not _tools(group)):
         return "noise"
     if newest and group[-1].get("role") == "assistant":
-        blocks = rq.blocks(group[-1])
-        if len(blocks) == 1 and blocks[0].get("type") == "text" and COMPLETE_REPLY.fullmatch(blocks[0]["text"].strip()):
+        blocks = [b for b in rq.blocks(group[-1]) if b.get("type") not in ("thinking", "redacted_thinking")]
+        if len(blocks) == 1 and blocks[0].get("type") == "text" and COMPLETE_REPLY.fullmatch((blocks[0].get("text") or "").strip()):
             return "done"
     return "open" if newest or _ends_on_question(group) else "done"
 

@@ -1075,6 +1075,13 @@ class StatusTest(Case):
         self.memory.index("child", "s", key, [human("Always read parser.py first")], reply("Read it."), parent=parent)
         self.assertEqual(self.memory.statuses("child"), {0: "done"})
 
+    def test_completion_has_the_same_status_with_live_thinking_blocks(self):
+        key = self.memory.projects.see(self.alpha)
+        answer = reply("Verified.")
+        answer["content"].insert(0, {"type": "thinking", "thinking": ""})
+        self.memory.index("live", "s", key, [human("Run the check")], answer)
+        self.assertEqual(self.memory.statuses("live"), {0: "done"})
+
     def test_open_work_far_behind_the_newest_is_no_longer_open(self):
         asked = [said("Which of the two layouts do you want?")]
         found = self.tag(*[("Sketch the settings page layout", asked)] * 18, final="Carry on with the form")
