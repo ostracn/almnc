@@ -1,4 +1,6 @@
 import io
+import os
+import tempfile
 import threading
 import time
 import unittest
@@ -9,6 +11,7 @@ from test_accounts import A, B, LIMIT, bearer, folder
 from test_swarm import SUB_BODY, join_all, sub, wait_for
 
 from getalmanac import accounts
+from getalmanac.store import State
 
 
 class Shrink:
@@ -69,6 +72,16 @@ class CompactOnSwitch(Base):
         rig.messages(turns(2), extra={"authorization": f"Bearer {A}"})
         rig.messages(turns(3), extra={"authorization": f"Bearer {A}"})
         self.assertEqual(len(rig.sent(1)["messages"]), 7)
+
+    def test_lane_login_survives_a_restart(self):
+        state = State(os.path.join(tempfile.mkdtemp(), "state.db"))
+        rig = self.rig(layers=(Shrink(),), state=state)
+        rig.messages(turns(2), extra={"authorization": f"Bearer {A}"})
+        rig.proxy.lane_login.clear()
+        accounts.mark(rig.proxy.cfg, A, time.time() + 600)
+        rig.messages(turns(3), extra={"authorization": f"Bearer {A}"})
+        self.assertEqual([bearer(r) for r in rig.upstream.requests], [A, B])
+        self.assertEqual(len(rig.sent(1)["messages"]), 1)
 
 
 class SwarmAcrossSwitch(Base):

@@ -476,7 +476,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             if not (ctx and ctx.lane and token):
                 return sent
-            prev = proxy.lane_login.get(ctx.lane)
+            prev = proxy.lane_login.get(ctx.lane) or (proxy.state.get(f"login:{ctx.lane}") if proxy.state is not None else None)
             if not force and prev in (None, _login(token)):
                 return sent
             ctx.recompact = "on"
@@ -760,7 +760,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     ctx.stats["account"] = {"switched": accounts.name(folder), "reason": "usage limit",
                                             "until": accounts.cooling_until((self.headers.get("authorization") or "")[7:].strip())}
                 if ctx and ctx.lane and used and resp.status < 400:
-                    proxy.lane_login[ctx.lane] = _login(self.switched[7:] if self.switched else used)
+                    mark = _login(self.switched[7:] if self.switched else used)
+                    if proxy.lane_login.get(ctx.lane) != mark:
+                        proxy.lane_login[ctx.lane] = mark
+                        if proxy.state is not None:
+                            try:
+                                proxy.state.put(f"login:{ctx.lane}", mark)
+                            except Exception:
+                                pass
             except (OSError, http.client.HTTPException) as exc:
                 self._drop()
                 if self.hold and self.hold.begun:  # the 200 is out, so no 502 can follow: cut the stream and let the client re-issue
