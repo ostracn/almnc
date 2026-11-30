@@ -24,6 +24,7 @@ import tempfile
 import time
 from collections import Counter
 from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import config, request as rq
@@ -269,19 +270,23 @@ def _restatus_last(memory, lane, messages, following, newest):
             memory.store.run("update node set status = ? where id = ?", (status, rows[0]["id"]))
 
 
-def _held(memory, session, messages, turns) -> bool:
-    """Whether a main proxy lane of this session holds the same exchanges in order."""
+def _covered(memory, session, messages, turns) -> set:
+    """Transcript positions captured by a main proxy lane. A resumed lane may begin partway through the file."""
     from .memory import exchange
+    lanes = {}
+    for row in memory.store.run("select c.id, n.mark from convo c join node n on n.convo = c.id "
+                                "where c.session = ? and c.parent = 0 and c.lane not like 'import:%' "
+                                "and n.kind = 'leaf' order by c.id, n.seq", (session,)):
+        lanes.setdefault(row["id"], []).append(row["mark"])
+    if not lanes:
+        return set()
     ends = [turns[i + 1] if i + 1 < len(turns) else len(messages) for i in range(len(turns))]
     marks = [exchange(messages[t:e])["mark"] for t, e in zip(turns, ends)]
-    for row in memory.store.run("select c.id from convo c join node n on n.convo = c.id and n.kind = 'leaf' "
-                                "and n.seq = 0 where n.mark = ? and c.session = ? and c.parent = 0 "
-                                "and c.lane not like 'import:%'", (marks[0], session)):
-        have = [r["mark"] for r in memory.store.run("select mark from node where convo = ? and kind = 'leaf' "
-                                                    "order by seq limit ?", (row["id"], len(marks)))]
-        if marks == have:
-            return True
-    return False
+    covered = set()
+    for live in lanes.values():
+        for start, _, length in SequenceMatcher(None, marks, live, autojunk=False).get_matching_blocks():
+            covered.update(range(start, start + length))
+    return covered
 
 
 def _import(memory, files, days, idle, now, only=None) -> dict:
@@ -313,8 +318,10 @@ def _import(memory, files, days, idle, now, only=None) -> dict:
             start = turns[run["first"]]
             end = turns[run["last"] + 1] if run["last"] + 1 < len(turns) else len(messages)
             pieces.append((f"import:{session}:{n}", run["root"], messages[start:end], [item["stamps"][turns[i]] for i in range(run["first"], run["last"] + 1)]))
-        if _held(memory, session, messages, turns):
-            report["skipped"]["already stored"] += 1  # the proxy (or an earlier import) kept all of it already
+        covered = _covered(memory, session, messages, turns)
+        if len(covered) == len(turns) and not memory.store.run(
+                "select 1 from convo where session=? and lane like 'import:%' limit 1", (session,)):
+            report["skipped"]["already stored"] += 1
             continue
         for n, (lane, root, msgs, stamps) in enumerate(pieces):
             if only is not None and (not root or memory.projects.resolve(describe(root)[0]) not in only):
@@ -323,7 +330,9 @@ def _import(memory, files, days, idle, now, only=None) -> dict:
             new = not memory.store.run("select 1 from convo where lane = ?", (lane,))
             key = memory.projects.see(root, touch=False) if root else ""
             written = _store_run(memory, lane, session, key, msgs, stamps)
-            written -= memory.drop_import_dupes(session, lane, runs[n]["first"])[0]
+            first, last = runs[n]["first"], runs[n]["last"]
+            duplicates = {seq - first for seq in range(first, last + 1) if seq in covered}
+            written -= memory.drop_import_dupes(session, lane, duplicates)[0]
             following = rq.human_text(pieces[n + 1][2][0]) if n + 1 < len(pieces) else None
             _restatus_last(memory, lane, msgs, following, newest=n + 1 == len(pieces))
             if written:

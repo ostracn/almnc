@@ -238,6 +238,15 @@ class Safety(ImportBase):
                          [(f"import:{SID}:0", 1), ("proxy", 0)])
         self.assertEqual(self.run_import(path)["exchanges"], 0)
 
+    def test_live_lane_starting_mid_transcript_matches_once_and_in_order(self):
+        t = self.session()
+        for i, prompt in enumerate(["Earlier", "Check", "Confirm", "Check"]):
+            t.turn(stamp(2, i), prompt, "Done.")
+        path = t.write()
+        self.memory.index("live", SID, self.key(self.a), importer.load(path)["messages"][2:6], finished=True)
+        self.run_import(path)
+        self.assertEqual([l["seq"] for l in self.leaves() if l["lane"].startswith("import:")], [0, 3])
+
     def test_replaying_long_session_keeps_leaf_ids_and_summaries(self):
         with mock.patch.object(memory_mod, "BACKFILL", 3):
             t = self.session()
@@ -381,14 +390,14 @@ class Safety(ImportBase):
         self._live_copies(path)
         self.memory.index("import:" + SID + ":0", SID, self.key(self.a), importer.load(path)["messages"], finished=True)
         self.assertEqual(len(self.leaves()), 8)
-        self.assertEqual(self.memory.drop_import_dupes(), (2, 0))
-        self.assertEqual(self.memory.drop_import_dupes(), (0, 0))  # again: nothing to do
+        self.assertEqual(self.memory.drop_import_dupes(SID, "import:" + SID + ":0", {0, 1}), (2, 0))
+        self.assertEqual(self.memory.drop_import_dupes(SID, "import:" + SID + ":0", {0, 1}), (0, 0))
         rows = self.leaves()
         self.assertEqual([(l["lane"], l["seq"]) for l in rows if l["lane"].startswith("import:")], [("import:" + SID + ":0", 2), ("import:" + SID + ":0", 3)])
         self.assertEqual(len([l for l in rows if l["lane"].startswith("live")]), 4)
         self.assertEqual(self.store.run("select turns from convo where lane like 'import:%'")[0]["turns"], 2)
         self.memory.index("import:" + SID + ":1", SID, self.key(self.a), importer.load(path)["messages"][:4], finished=True)
-        self.memory.drop_import_dupes(SID, "import:" + SID + ":1", 0)  # this fixture repeats the first two turns
+        self.memory.drop_import_dupes(SID, "import:" + SID + ":1", {0, 1})
         self.assertEqual(self.store.run("select count(*) n from convo where lane = ?", ("import:" + SID + ":1",))[0]["n"], 0)
 
     def test_a_session_still_being_written_is_left_alone(self):

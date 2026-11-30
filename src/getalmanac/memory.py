@@ -319,7 +319,6 @@ class Memory:
         self.projects = Projects(store)
         self.kept = 0  # open conversations the last forget() left alone
         self.stamps = None  # while importing: the time of each exchange, so stored dates are the transcript's
-        self.drop_import_dupes()  # a store written before the importer skipped exchanges the proxy already kept
         self._retitle()
 
     # ---- writing -------------------------------------------------------------
@@ -343,25 +342,17 @@ class Memory:
             self._drop_facts(node_id)
             self.store.run("delete from node where id = ?", (node_id,))
 
-    def drop_import_dupes(self, session=None, lane=None, offset=0) -> tuple:
-        """Delete the exchanges an import stored (lane `import:...`) that the proxy had already stored for the same
-        session at the same transcript position, then the imported conversations left empty.
-        At startup only the first run has a known offset. Import supplies the offsets for subsequent runs."""
+    def drop_import_dupes(self, session, lane, duplicates) -> tuple:
+        """Remove imported copies at positions aligned against this session's live exchanges."""
+        if not duplicates:
+            return 0, 0
         with self.store.lock:
             sql = ("select n.id, n.convo, n.parent, n.seq from node n join convo c on c.id = n.convo "
-                   "where n.kind = 'leaf' and n.mark not in ('', 'partial') and c.lane like 'import:%' and exists "
-                   "(select 1 from node m where m.kind = 'leaf' and m.mark = n.mark and m.seq = n.seq + ? and m.convo in "
+                   "where c.session = ? and c.lane = ? and c.lane like 'import:%' and n.kind = 'leaf' "
+                   "and n.mark not in ('', 'partial') and exists "
+                   "(select 1 from node m where m.kind = 'leaf' and m.mark = n.mark and m.convo in "
                    "(select d.id from convo d where d.session = c.session and d.parent = 0 and d.lane not like 'import:%'))")
-            args = [offset]
-            if lane is None:
-                sql += " and c.lane = 'import:' || c.session || ':0'"
-            else:
-                sql += " and c.lane = ?"
-                args.append(lane)
-            if session is not None:
-                sql += " and c.session = ?"
-                args.append(session)
-            rows = self.store.run(sql, args)
+            rows = [row for row in self.store.run(sql, (session, lane)) if row["seq"] in duplicates]
             if not rows:
                 return 0, 0
             from . import library
