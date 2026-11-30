@@ -128,6 +128,10 @@ class _ListingLayer:
         used = library.recently_used(ctx.memory_store, self.KIND, _project(ctx), agent_type=_sub_type(ctx))
         return sorted(name for name, count in used.items() if count >= 2)
 
+    def dropped(self, ctx, names, full) -> list:
+        """Names left out of the listing."""
+        return []
+
     def shorten(self, description: str, chars: int) -> str:
         return stub(description, chars)
 
@@ -174,7 +178,12 @@ class _ListingLayer:
         # What the first typed text matches goes next to it, so the listing is the same in every conversation.
         first_hits = _frozen(ctx, self.KEY + "-first",
                              lambda: [n for n, _ in index.search(first, limit=max_full) if n not in full])
-        shown_text = [(name, desc if name in full else self.shorten(desc, chars)) for name, desc in entries]
+        try:
+            drop = set(_frozen(ctx, self.KEY + "-drop", lambda: self.dropped(ctx, set(catalog), full)))
+        except Exception as error:
+            ctx.stats[self.KEY + "_drop_error"] = repr(error)  # fail open: the full listing goes out
+            drop = set()
+        shown_text = [(name, desc if name in full else self.shorten(desc, chars)) for name, desc in entries if name not in drop]
         lines = [f"- {name}: {desc}" if desc else f"- {name}" for name, desc in shown_text]  # no description, no separator
         text = block["text"]
         note = self.NOTE_NAMES if chars <= 0 and self.NOTE_NAMES else self.NOTE
@@ -215,6 +224,18 @@ class SkillsLayer(_ListingLayer):
 
     def always_full(self, ctx) -> set:
         return set(ctx.cfg["skills"]["always_full"])
+
+    def dropped(self, ctx, names, full) -> list:
+        """Skills left out of the listing: on-demand ones, and those unused in the last `skill_window` conversations of this kind.
+        They stay callable by name and show in full when a message matches."""
+        cfg = ctx.cfg["skills"]
+        on_demand = [n for n in names if any(n == e or (e.endswith(":") and n.startswith(e)) for e in cfg["on_demand"])]
+        if cfg["skill_window"] <= 0 or ctx.state is None:
+            return sorted(on_demand)
+        from . import library  # library imports the layer that imports this module
+        used = _daily(ctx, "skills-used", lambda: sorted(library.recently_used(
+            ctx.memory_store, "skill", _project(ctx), cfg["skill_window"], _sub_type(ctx))))
+        return sorted(set(on_demand) | {n for n in names if n not in used and n not in full})
 
 
 class AgentsLayer(_ListingLayer):
