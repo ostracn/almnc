@@ -27,7 +27,7 @@ where they differ.
   no assistant attribution.
 - Before every commit run `git status` and `git diff --staged`. Stage the
   named files, not `git add .`, so no stray file (a secret, a local note)
-  gets in. Review a large diff with `almanac:inspect` first.
+  gets in. Review a large diff with `almanac:reviewer` first.
 
 ## Pull requests
 

@@ -39,13 +39,13 @@ class SuiteGuard(unittest.TestCase):
         self.assertIn("ask", json.dumps(data))
 
     def test_inspect_merge_is_allowed(self):
-        code, out, _ = run("Bash", "almanac inspect-merge review x#1")
+        code, out, _ = run("Bash", "almanac inspect-merge x#1")
         self.assertEqual(code, 0)
         self.assertEqual(out, "")
 
     def test_builder_bypasses_every_rule(self):
         for command in ("python -m unittest discover -s tests", "pytest", "gh pr merge 170 --merge",
-                        "almanac inspect-merge review x#1"):
+                        "almanac inspect-merge x#1"):
             self.assertEqual(run("Bash", command, agent_type="almanac:builder")[0], 0, command)
 
     def test_bad_input_is_allowed(self):

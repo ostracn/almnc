@@ -7,4 +7,4 @@ For a feature or behavior change, the lead names the expected behavior, failing 
 
 Use the surveyor when the affected paths are unclear. The lead owns the plan and acceptance criteria. The planner converts it into prompts for builders. Sequence red before implementation and give each builder exclusive ownership of its write set. Dispatch ready, disjoint behaviors together. Serialize overlapping edits and interface changes. The lead runs the targeted tests; CI owns the full suite.
 
-Proceed within the approved goal. Ask when a missing decision changes scope or an operation needs authorization. Keep the goal pinned while work remains. Plans and test sequences stay in the conversation. Use the final-PR selection criteria in `/inspect` and record verified recurring fixes with memory_runbook_add.
+Proceed within the approved goal. Ask when a missing decision changes scope or an operation needs authorization. Keep the goal pinned while work remains. Plans and test sequences stay in the conversation. Run `almanac:reviewer` before every merge and record verified recurring fixes with memory_runbook_add.

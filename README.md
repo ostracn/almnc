@@ -810,21 +810,17 @@ Builders use Read, Edit and Write, plus memory_search and memory_read. The lead 
 
 ### Independent PR inspection
 
-The lead dispatches an Opus inspector for an explicit review request or a final
-PR involving permissions, migrations, possible data loss or cross-component behavior.
-Routine PRs use CI. Intermediate commits and builder reports do not launch reviewers.
-
-| Mode | Required work |
-| --- | --- |
-| `review` | Assess behavior, assertions, risks and findings. Return the report. |
-| `ship` | Add commit and CI evidence. The lead ships the reviewed head after green CI and authorization. |
-| `two-pass` | Require a second inspector to challenge the first passing report before shipment. |
-| `ci` | Diagnose the failing check from its logs and identify the next check. |
-| `issue` | Check reproduction, scope, acceptance criteria and gaps. |
+The lead dispatches an Opus inspector when the owner types `/inspector [target]`,
+which runs one full PR review: behavior, tests, risks, findings, commits and CI
+for the exact base and head. The lead always runs the short `almanac:reviewer` skill before a merge. Routine PRs use CI. Intermediate commits and
+builder reports do not launch reviewers. A failing check is diagnosed with
+`almanac:ci-diagnose` and an issue is triaged with `almanac:issue-triage`;
+both are read-only and need no receipt.
 
 The inspector reads the packet and source. Almanac checks its report against
-the original dispatch and stores it locally. Code reviews can be reused for
-the same repository, PR, mode, base and head. CI and issue diagnoses run fresh.
+the original dispatch and stores it locally. A passing review is reused for
+the same repository, PR, base and head. `almanac inspect-merge OWNER/REPO#NUMBER`
+merges only when that review passes for the current head and all checks pass.
 
 ## Playbooks
 

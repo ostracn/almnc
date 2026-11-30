@@ -4,7 +4,7 @@ import sys
 import guardlib
 
 FULL_SUITE = "Run only the test modules that cover the change; CI runs the full suite."
-MERGE = "Merge without the inspector? Use `almanac inspect-merge` so the reviewed head and CI are checked."
+MERGE = "Run the almanac:reviewer skill before merging. Use `almanac inspect-merge` when the inspector has passed so the reviewed head and CI are checked."
 
 
 def _targets_test(tokens):

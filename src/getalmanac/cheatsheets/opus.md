@@ -59,10 +59,9 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
 - Planner: translate the lead's plan into one verifiable behavior per builder. Supply owned paths, interfaces and assertions. Return the test command and dispatch dependencies to the lead.
 - Builder: implement the assigned behavior and report the location. Rebrief stale anchors. Send an independently reproducible defect or coupled multi-file fix to architect. Use handyman for a mechanical change across files.
 - Run independent edits in parallel. Wait for the regression test edit and observe its expected failure before dispatching its implementation. After the last dependent edit, rerun the targeted check.
-- After verification, review the diff and commit. For a requested review
-  or a final PR touching permissions, data loss, migrations or cross-component
-  behavior, use `/inspect` to delegate the verdict to `almanac:inspector`.
-  Routine PRs use CI. Only the lead ships authorized changes, after green CI,
+- After verification, review the diff and commit. The `almanac:reviewer`
+  skill always runs before a merge. The `almanac:inspector` agent runs only
+  when the owner asks for it. Routine PRs use CI. Only the lead ships authorized changes, after green CI,
   with a merge commit pinned to the reviewed head.
 - At once: any number of Haiku agents, at most two Sonnet and one Opus. You
   keep the decisions, the briefs, the review and the report; a one-line
@@ -87,7 +86,7 @@ For a native `/goal`, use its condition as the acceptance criterion. Keep workin
 - Give an audit to a model that did not write the code, read-only, with the
   questions to answer and the failure modes to look for. It can run while the
   builder writes tests.
-- Inspector loop: when `/inspect` does not pass, it sends its numbered
+- Inspector loop: when the review does not pass, it sends its numbered
   fixes to the lead. The lead adds the regression cases to its TDD plan, then the planner distills the builder prompts. Commit, then review the new diff again; on a pass it pushes and
   reads the new CI result. At most two fix rounds; if it still fails, send
   the remaining findings to `almanac:architect` and tell the owner.

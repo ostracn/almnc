@@ -17,8 +17,8 @@ USAGE = """almanac: a local proxy for Claude Code
   almanac [claude arguments]   run Claude Code through the proxy (the usual way)
   almanac code-mode [args]    launch native Claude Code Mode over Almanac HTTPS
   almanac goal [condition]     launch Claude Code with its native /goal command
-  almanac inspect-result MODE TARGET BASE HEAD   read verified inspector evidence
-  almanac inspect-merge MODE TARGET              merge after checking the reviewed revisions and CI
+  almanac inspect-result TARGET BASE HEAD        read verified inspector evidence
+  almanac inspect-merge TARGET                   merge after checking the reviewed revisions and CI
   almanac claude [arguments]   the same, for arguments that clash with a command below
   almanac sandbox [--plugin PATH ...] [--list] [-- claude arguments]   plain Claude Code in ~/.claude-sandbox, no proxy and none of your plugins, loading only those plugins
   almanac serve [--port N]     run only the proxy, for clients you start yourself
