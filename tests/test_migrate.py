@@ -3,6 +3,7 @@ import contextlib
 import io
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -159,6 +160,88 @@ class MoveFails(FakeHome):
         self.assertFalse((self.base / ".almnc").exists())
         self.assertEqual(self.tree(old), {"config.json": "{}", "almanac.db": "db"})
         self.assertIn("Stop the running almanac proxy", err.getvalue())
+
+    def test_failed_rename_run_twice_leaves_no_backups(self):
+        self.old({"config.json": "{}"})
+        for _ in range(2):
+            with mock.patch.object(Path, "rename", side_effect=OSError("locked")),                     contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    config.home()
+            self.assertEqual(self.backups(), [])
+
+    def test_copy_failure_after_another_process_migrated_keeps_the_new_folder(self):
+        old = self.old({"config.json": "{}"})
+        new = self.base / ".almnc"
+
+        def other_process_wins(src, dst, *args, **kwargs):
+            old.rename(new)
+            raise OSError("source vanished")
+
+        with mock.patch.object(migrate.shutil, "copytree", side_effect=other_process_wins),                 contextlib.redirect_stderr(io.StringIO()):
+            try:
+                config.home()
+            except SystemExit:
+                pass
+        self.assertEqual(self.tree(new), {"config.json": "{}"})
+
+
+class LockHandling(FakeHome):
+    def lock(self):
+        path = self.base / migrate.LOCK_NAME
+        path.write_text("", encoding="utf-8")
+        return path
+
+    def test_stale_lock_is_cleared_and_migration_happens(self):
+        files = {"config.json": "{}"}
+        self.old(files)
+        lock = self.lock()
+        os.utime(lock, (1, 1))
+        with mock.patch.object(migrate, "LOCK_WAIT_SECONDS", 0.2), contextlib.redirect_stderr(io.StringIO()):
+            config.home()
+        self.assertEqual(self.tree(self.base / ".almnc"), files)
+        self.assertFalse((self.base / ".almanac").exists())
+        self.assertFalse(lock.exists())
+
+    def test_live_lock_held_past_the_wait_exits_without_creating_home(self):
+        files = {"config.json": "{}"}
+        old = self.old(files)
+        lock = self.lock()
+        err = io.StringIO()
+        with mock.patch.object(migrate, "LOCK_WAIT_SECONDS", 0.2), contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as caught:
+                config.home()
+        self.assertNotEqual(caught.exception.code, 0)
+        self.assertFalse((self.base / ".almnc").exists())
+        self.assertEqual(self.tree(old), files)
+        self.assertTrue(lock.exists())
+        self.assertIn(migrate.LOCK_NAME, err.getvalue())
+
+
+class Concurrent(FakeHome):
+    def test_two_threads_migrate_once(self):
+        self.old({"config.json": "{}"})
+        new = self.base / ".almnc"
+        errors = []
+
+        def run():
+            try:
+                migrate.move_legacy(new)
+            except SystemExit:
+                errors.append("exit")
+            except BaseException as err:
+                errors.append(repr(err))
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            threads = [threading.Thread(target=run) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(self.tree(new), {"config.json": "{}"})
+        self.assertFalse((self.base / ".almanac").exists())
+        self.assertLessEqual(len(errors), 1)
+        self.assertTrue(all(e == "exit" for e in errors))
+        self.assertEqual(len(self.backups()), 1)
 
 
 if __name__ == "__main__":
