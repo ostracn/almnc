@@ -6,11 +6,13 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 import test_import as ti
 
 from getalmanac import accounts, cli, config, summarize
+from getalmanac.memory import SHOWN_STATUS
 from getalmanac.store import State
 
 MODEL = "claude-haiku-5-5"
@@ -192,6 +194,91 @@ class Refine(ti.ImportBase):
         lane = self.store.run("select lane from convo")[0]["lane"]
         lines = self.memory.digest(lane, brief=True).splitlines()
         self.assertTrue(lines[0].endswith(": S0") and not lines[1].endswith(": S1"), lines)
+
+    def sid(self, n):
+        return f"aaaaaaaa-0000-4000-8000-{n:012d}"
+
+    def seed(self, n, cwd, days, minutes=0):
+        self.run_import(self.session(cwd=cwd, session=self.sid(n)).turn(ti.stamp(days, minutes), f"ask {n}", f"answer {n}").write())
+        return self.store.run("select id from convo where lane like ?", (f"%{self.sid(n)}%",))[0]["id"]
+
+    def mark(self, convo, title, summary):
+        self.store.run("update node set status = 'open', title = ?, summary = ? where convo = ? and kind = 'leaf'", (title, summary, convo))
+
+    def leaf_status(self, convo):
+        return self.store.run("select status from node where convo = ? and kind = 'leaf'", (convo,))[0]["status"]
+
+    def idle_ctx(self, convo):
+        lane = self.store.run("select lane from convo where id = ?", (convo,))[0]["lane"]
+        proxy = SimpleNamespace(base="https://fake.invalid", connect=lambda: FakeConn(self.statuses))
+        return SimpleNamespace(cfg=self.cfg, state=self.memory.state, proxy=proxy, lane=lane, agent="",
+                               headers={"authorization": "Bearer work-token"}, system=[])
+
+    def test_an_idle_conversation_closes_the_earlier_open_items_it_finished(self):
+        a, q = self.seed(101, self.a, days=3), self.seed(103, self.b, days=3)
+        b = self.seed(102, self.a, days=1)
+        self.mark(a, "add retry", "Adds retry to fetch.")
+        self.mark(q, "beta item", "Beta work.")
+        self.store.run("update convo set summary = 'Wired the retry.' where id = ?", (b,))
+        layer = summarize.SummaryLayer(self.memory)
+        with mock.patch.dict(ANSWER, {"closed": [1]}), contextlib.redirect_stdout(io.StringIO()):
+            layer._idle_others(self.idle_ctx(b))
+            layer._idle_others(self.idle_ctx(b))
+        self.assertEqual(len(FakeConn.sent), 1)
+        text = FakeConn.sent[0]["body"]["messages"][0]["content"]
+        self.assertIn("add retry", text)
+        self.assertIn("Wired the retry.", text)
+        self.assertNotIn("beta item", text)
+        self.assertEqual((self.leaf_status(a), self.leaf_status(q)), ("done", "open"))
+
+    def test_an_idle_conversation_sends_nothing_once_the_daily_budget_is_spent(self):
+        a, b = self.seed(101, self.a, days=3), self.seed(102, self.a, days=1)
+        self.mark(a, "add retry", "Adds retry to fetch.")
+        self.cfg["memory"]["daily_calls"] = 0
+        with mock.patch.dict(ANSWER, {"closed": [1]}), contextlib.redirect_stdout(io.StringIO()):
+            summarize.SummaryLayer(self.memory)._idle_others(self.idle_ctx(b))
+        self.assertEqual(FakeConn.sent, [])
+        self.assertEqual(self.leaf_status(a), "open")
+
+    def test_no_summary_model_means_no_request(self):
+        a, b = self.seed(101, self.a, days=3), self.seed(102, self.a, days=1)
+        self.mark(a, "add retry", "Adds retry to fetch.")
+        self.cfg["memory"]["summary_model"] = ""
+        with mock.patch.dict(ANSWER, {"closed": [1]}):
+            self.assertFalse(summarize.SummaryLayer(self.memory)._recheck_others(self.idle_ctx(b), b))
+        self.assertEqual(FakeConn.sent, [])
+        self.assertEqual(self.leaf_status(a), "open")
+
+    def test_an_upstream_error_leaves_every_item_open(self):
+        a, b = self.seed(101, self.a, days=3), self.seed(102, self.a, days=1)
+        self.mark(a, "add retry", "Adds retry to fetch.")
+        self.statuses = [500]
+        with mock.patch.dict(ANSWER, {"closed": [1]}), contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(summarize.SummaryLayer(self.memory)._recheck_others(self.idle_ctx(b), b))
+        self.assertEqual(len(FakeConn.sent), 1)
+        self.assertEqual(self.leaf_status(a), "open")
+
+    def test_a_stale_item_from_an_earlier_conversation_can_be_closed(self):
+        a = self.seed(101, self.a, days=5)
+        for n in range(7):
+            newer = self.seed(200 + n, self.a, days=4, minutes=n)
+            self.store.run("update node set status = 'done' where convo = ?", (newer,))
+        b = self.seed(102, self.a, days=1)
+        self.mark(a, "add retry", "Adds retry to fetch.")
+        self.assertEqual(self.store.run("select " + SHOWN_STATUS + " s from node n join convo c on c.id = n.convo "
+                                        "where c.id = ? and n.kind = 'leaf'", (a,))[0]["s"], "stale")
+        with mock.patch.dict(ANSWER, {"closed": [1]}), contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(summarize.SummaryLayer(self.memory)._recheck_others(self.idle_ctx(b), b))
+        self.assertEqual(self.leaf_status(a), "done")
+
+    def test_a_sub_agent_conversations_open_items_are_not_sent(self):
+        a, b = self.seed(101, self.a, days=3), self.seed(102, self.a, days=1)
+        self.mark(a, "add retry", "Adds retry to fetch.")
+        self.store.run("update convo set parent = 7 where id = ?", (a,))
+        with mock.patch.dict(ANSWER, {"closed": [1]}):
+            self.assertFalse(summarize.SummaryLayer(self.memory)._recheck_others(self.idle_ctx(b), b))
+        self.assertEqual(FakeConn.sent, [])
+        self.assertEqual(self.leaf_status(a), "open")
 
     def test_the_summary_goes_through_set_summary(self):
         self.stored(n=1)
