@@ -6,7 +6,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from getalmnc import config
+from unittest import mock
+
+from getalmnc import config, migrate
+from getalmnc.memory import Memory, SCHEMA
+from getalmnc.project import Projects
+from getalmnc.store import Store
 
 
 class FakeHome(unittest.TestCase):
@@ -98,6 +103,62 @@ class AlmncHomeSet(FakeHome):
         self.assertTrue(old.exists())
         self.assertFalse((self.base / ".almnc").exists())
         self.assertEqual(self.backups(), [])
+
+
+class ProjectAlias(FakeHome):
+    def seed(self):
+        old = self.base / ".almanac"
+        old.mkdir()
+        store = Store(old / "almanac.db", schema=SCHEMA)
+        Projects(store)
+        store.db.execute("insert into convo (lane, session, project, started, updated) values ('a', 's', ?, 1, 1)",
+                         (migrate.OLD_KEY,))
+        store.db.execute("insert into convo (lane, session, project, started, updated) values ('b', 's', 'git:github.com/other/thing', 1, 1)")
+        store.db.execute("insert into project (key, name, root, first_seen, last_seen) values (?, 'almanac', '', 1, 1)",
+                         (migrate.OLD_KEY,))
+        store.db.execute("insert into project (key, name, root, first_seen, last_seen) values ('git:github.com/other/thing', 'thing', '', 1, 1)")
+        store.close()
+
+    def convos(self, store, key):
+        return [r["lane"] for r in store.run("select lane from convo where project = ?", (key,))]
+
+    def test_new_key_resolves_to_old_rows_and_other_project_is_untouched(self):
+        self.seed()
+        with contextlib.redirect_stderr(io.StringIO()):
+            config.home()
+        store = Store(self.base / ".almnc" / "almnc.db", schema=SCHEMA)
+        projects = Projects(store)
+        self.assertEqual(projects.resolve(migrate.NEW_KEY), migrate.OLD_KEY)
+        self.assertEqual(self.convos(store, projects.resolve(migrate.NEW_KEY)), ["a"])
+        self.assertEqual(self.convos(store, "git:github.com/other/thing"), ["b"])
+        row = store.run("select name, alias_of from project where key = ?", (migrate.NEW_KEY,))[0]
+        self.assertEqual((row["name"], row["alias_of"]), ("almnc", migrate.OLD_KEY))
+        store.close()
+
+    def test_second_run_changes_nothing_in_the_database(self):
+        self.seed()
+        with contextlib.redirect_stderr(io.StringIO()):
+            config.home()
+        before = sorted(p.name for p in (self.base / ".almnc").iterdir())
+        with contextlib.redirect_stderr(io.StringIO()):
+            migrate.alias_project(self.base / ".almnc" / "almnc.db")
+        store = Store(self.base / ".almnc" / "almnc.db", schema=SCHEMA)
+        self.assertEqual(store.run("select count(*) as n from project where key = ?", (migrate.NEW_KEY,))[0]["n"], 1)
+        store.close()
+        self.assertEqual(sorted(p.name for p in (self.base / ".almnc").iterdir()), before)
+
+
+class MoveFails(FakeHome):
+    def test_failed_rename_leaves_old_folder_and_no_new_one(self):
+        old = self.old({"config.json": "{}", "almanac.db": "db"})
+        err = io.StringIO()
+        with mock.patch.object(Path, "rename", side_effect=OSError("locked")),                 contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as caught:
+                config.home()
+        self.assertNotEqual(caught.exception.code, 0)
+        self.assertFalse((self.base / ".almnc").exists())
+        self.assertEqual(self.tree(old), {"config.json": "{}", "almanac.db": "db"})
+        self.assertIn("Stop the running almanac proxy", err.getvalue())
 
 
 if __name__ == "__main__":
