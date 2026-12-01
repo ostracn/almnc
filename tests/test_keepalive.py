@@ -113,6 +113,15 @@ class ScheduleTest(Case):
         self.real(body(tools=False))
         self.assertEqual(Timer.made, [])
 
+    def test_auxiliary_class_request_creates_no_lane(self):
+        self.rig.messages(body(), session=SESSION, extra={"authorization": TOKEN, "x-claude-code-request-class": "auxiliary"})
+        self.rig.records()
+        self.assertEqual(len(self.rig.proxy.keepalive.lanes), 0)
+        self.assertEqual(Timer.made, [])
+        self.rig.messages(body(), session=SESSION, extra={"authorization": TOKEN, "x-claude-code-request-class": "main"})
+        self.rig.records()
+        self.assertEqual(len(self.rig.proxy.keepalive.lanes), 1)
+
     def test_sub_agent_is_never_pinged(self):
         self.rig.messages(body(), session=SESSION, extra={"authorization": TOKEN, "x-claude-code-agent-id": "a1"})
         self.rig.records()
