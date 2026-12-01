@@ -327,6 +327,26 @@ def build_prefix(messages, covered, ids, budget_chars, told=None, statuses=None,
     return prefix
 
 
+def _unmarked(block):
+    return {k: v for k, v in block.items() if k != "cache_control"} if isinstance(block, dict) else block
+
+
+def _short_hash(obj) -> str:
+    return hashlib.sha1(json.dumps(obj, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:8]
+
+
+def block_hashes(body) -> list:
+    system = body.get("system") or []
+    system = [{"type": "text", "text": system}] if isinstance(system, str) else system
+    hashes = [_short_hash(_unmarked(b)) for b in system]
+    hashes.append(_short_hash([_unmarked(t) for t in body.get("tools") or []]))
+    for msg in body.get("messages") or []:
+        content = msg.get("content")
+        blocks = [{"type": "text", "text": content}] if isinstance(content, str) else content or []
+        hashes += [_short_hash(_unmarked(b)) for b in blocks]
+    return hashes
+
+
 def estimate(body, ctx, messages, seen=False) -> int:
     """Input tokens this request would take, from the last reply's exact count when there is one (or from `seen`)."""
     if seen is False:
@@ -423,6 +443,8 @@ class CompactLayer:
             ctx.stats.setdefault("compaction", {})["stubbed"] = stubbed  # under this mark a refused body is retried without it
         if state or stubbed:
             body["messages"] = out
+            if not ctx.agent and "compaction" in ctx.stats:
+                ctx.stats["compaction"]["hashes"] = block_hashes(body)
         self._note_cold(body, ctx, size, out, fresh or self._stubs(ctx) > had)
 
     @staticmethod

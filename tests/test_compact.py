@@ -281,6 +281,23 @@ class CompactLayerTest(LayerCase):
         self.assertEqual(second[3:], grown[len(messages) - 1:])
         self.assertFalse(self.rig.records()[-1]["compaction"]["fresh"])
 
+    def test_each_block_sent_upstream_is_hashed_and_a_change_shows_in_its_own_hash(self):
+        messages = history(8)
+        self.send(messages)
+        first = self.rig.records()[-1]["compaction"]["hashes"]
+        grown = messages + [{"role": "assistant", "content": [{"type": "text", "text": "The exporter mirrors it."}]},
+                            human("Thanks, one more thing", marker=True)]
+        grown[-3]["content"][1].pop("cache_control")
+        self.send(grown)
+        second = self.rig.records()[-1]["compaction"]["hashes"]
+        self.assertEqual(first[:3], second[:3])
+        doc = body(copy.deepcopy(grown))
+        doc["system"] = "You are Claude Code, edited"
+        self.rig.messages(json.dumps(doc).encode())
+        third = self.rig.records()[-1]["compaction"]["hashes"]
+        self.assertNotEqual(third[0], second[0])
+        self.assertEqual(third[1:], second[1:])
+
     def test_it_waits_for_growth_before_compacting_again(self):
         # The reply reports a size over the trigger, but almost nothing was added since.
         self.rig.upstream.respond = lambda req: (200, {"content-type": "text/event-stream"},
