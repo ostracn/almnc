@@ -51,7 +51,7 @@ prompt and mark it uncertain.
 |-------|-----------|-------|
 | TRIVIAL | one file, under 50 lines | direct edit |
 | LOW | one component or module | one builder brief |
-| MEDIUM | several components, one domain | `almanac:planner`, then builders |
+| MEDIUM | several components, one domain | `almanac:architect` in PLAN mode, then builders |
 | HIGH | cross-domain, 5+ files | `orch-pipeline` (or the matching orch skill) |
 | EPIC | multi-session, multi-PR | `orch-pipeline` or a written multi-session plan |
 
@@ -61,11 +61,11 @@ Map intent and scope to what is installed:
 
 | Intent | Agents | Skills |
 |--------|--------|--------|
-| New feature | `almanac:planner`, `almanac:builder` | `orch-pipeline`, `verification-loop` |
-| Bug fix | `almanac:planner`, `almanac:builder`, `almanac:architect` | `orch-pipeline` |
+| New feature | `almanac:architect` (PLAN), `almanac:builder` | `orch-pipeline`, `verification-loop` |
+| Bug fix | `almanac:architect` (PLAN), `almanac:builder`, `almanac:architect` (DEBUG) | `orch-pipeline` |
 | Refactor | `almanac:handyman`, `almanac:builder` | `orch-pipeline` |
 | Research | `almanac:surveyor` | `search-first`, `iterative-retrieval` |
-| Testing | `almanac:planner`, `almanac:builder` | `python-testing` |
+| Testing | `almanac:architect` (PLAN), `almanac:builder` | `python-testing` |
 | Review | `almanac:reviewer` | its safety checks |
 
 Add language skills by stack (for example `python-testing` for Python) and
@@ -100,7 +100,7 @@ Answer in the owner's language, in this structure.
    task with context, tech stack, agents and skills at the right stages,
    acceptance criteria, verification steps, scope boundaries.
 4. **Optimized prompt, quick version.** A compact form by intent, for example:
-   "Write the TDD plan for [feature] in the main chat. Send it to `almanac:planner` for prompts, then dispatch
+   "Write the TDD plan for [feature] in the main chat. Send it to `almanac:architect` in PLAN mode for prompts, then dispatch
    builders. `verification-loop`."
 5. **Enhancement rationale.** A table of what was added and why.
 
@@ -117,5 +117,5 @@ what is out of scope (password reset, social login).
 
 ## Related
 
-- `almanac:planner` and `orch-pipeline` for the work the prompt will start.
+- `almanac:architect` and `orch-pipeline` for the work the prompt will start.
 - `playbook_find` for a recorded way of doing the task; `playbook_save` to keep one.

@@ -13,7 +13,7 @@ TICKED = re.compile(r"`([^`\n]+)`")
 SKILL_REF = re.compile(r"^(\w[\w-]*):([\w-]+)$")
 CMD_REF = re.compile(r"^almanac (\w[\w-]*)")
 JS_FILE = re.compile(r"\w\.tsx?\b")
-READ_ONLY = ("inspector", "planner", "agent-evaluator", "surveyor")
+READ_ONLY = ("inspector", "agent-evaluator", "surveyor")
 
 
 def _front(path):
@@ -115,7 +115,7 @@ class BundleAgents(unittest.TestCase):
         front = _front(BUNDLE / "agents" / "builder.md")
         self.assertIs(front.get("omitClaudeMd"), True)
         self.assertEqual(front.get("effort"), "low")
-        self.assertEqual(set(front["tools"].split(", ")), {"Read", "Edit", "Write", "mcp__almanac__memory_search", "mcp__almanac__memory_read"})
+        self.assertEqual(set(front["tools"].split(", ")), {"Read", "Edit", "Write", "Bash", "mcp__almanac__memory_search", "mcp__almanac__memory_read"})
 
 
 if __name__ == "__main__":
