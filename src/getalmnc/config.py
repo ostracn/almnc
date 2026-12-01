@@ -102,10 +102,6 @@ DEFAULTS = {
         "ceiling": "large",  # the highest tier routing may pick (a pin ignores it)
         "classifier": "rules",  # "model" lets a small model settle the turns the rules are unsure about
         "effort": {"small": "medium", "medium": "medium", "large": "low"},  # a tier's normal effort: set only where Claude Code already sends one; "" keeps its value
-        # A thread's model is chosen on its first request and never changes. A failure raises effort to "high" in a
-        # last message instead, until calm_after clean requests in a row.
-        "escalate_after": 3,  # tool errors in a row, or one call failing this often, raise the thread's effort
-        "calm_after": 2,  # requests in a row with clean tool results before a raised effort drops back (0: never)
         "windows": {"claude-haiku-5-5": 1000000, "claude-sonnet-5-5": 1000000, "claude-opus-5-5": 1000000},  # tokens; unknown ids count as 200000
     },
     # "on" appends the working rules for the answering model (Opus, Sonnet or Haiku) to each thread's system prompt
