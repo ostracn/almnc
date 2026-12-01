@@ -175,14 +175,18 @@ class _ListingLayer:
 
         full = set(_frozen(ctx, self.KEY, decide))
         first_full = len(full)  # shown in full inside the listing; the count below also grows with later turns
+        def decide_drop():
+            try:
+                return self.dropped(ctx, set(catalog), full)
+            except Exception as error:
+                ctx.stats[self.KEY + "_drop_error"] = repr(error)  # fail open: the full listing goes out
+                return []
+
+        drop = set(_frozen(ctx, self.KEY + "-drop", decide_drop))
+        in_full = full - drop
         # What the first typed text matches goes next to it, so the listing is the same in every conversation.
         first_hits = _frozen(ctx, self.KEY + "-first",
-                             lambda: [n for n, _ in index.search(first, limit=max_full) if n not in full])
-        try:
-            drop = set(_frozen(ctx, self.KEY + "-drop", lambda: self.dropped(ctx, set(catalog), full)))
-        except Exception as error:
-            ctx.stats[self.KEY + "_drop_error"] = repr(error)  # fail open: the full listing goes out
-            drop = set()
+                             lambda: [n for n, _ in index.search(first, limit=max_full) if n not in in_full])
         shown_text = [(name, desc if name in full else self.shorten(desc, chars)) for name, desc in entries if name not in drop]
         lines = [f"- {name}: {desc}" if desc else f"- {name}" for name, desc in shown_text]  # no description, no separator
         text = block["text"]
@@ -194,7 +198,7 @@ class _ListingLayer:
         saved = (end - start) - len(listing)
 
         # Every human turn: show the full description of collapsed entries it matches.
-        shown, budget = set(full), EXPAND_LIMIT
+        shown, budget = set(in_full), EXPAND_LIMIT
         for at in turns:
             if at == turns[0]:
                 hits = [n for n in first_hits if n in catalog and n not in shown]

@@ -259,6 +259,19 @@ class SkillDropTest(LayerCase):
         self.rig.messages(request)
         self.assertEqual(self.rig.upstream.requests[-1]["body"], one)
 
+    def test_drop_error_is_frozen_for_the_conversation(self):
+        self.used("skill", "charts", 1)
+        with mock.patch.object(startup.SkillsLayer, "dropped", side_effect=RuntimeError("boom")):
+            first = self.sent_listing()
+        self.assertEqual(list(first), list(SKILLS))
+        self.assertEqual(self.sent_listing(), first)
+
+    def test_on_demand_always_full_skill_is_shown_on_a_match(self):
+        self.rig.cfg["skills"]["always_full"] = ["review:deep"]
+        self.rig.cfg["skills"]["on_demand"] = ["review:deep"]
+        self.rig.messages(body("review a pull request for correctness bugs"))
+        self.assertIn("- review:deep: " + SKILLS["review:deep"], self.rig.sent()["messages"][0]["content"][1]["text"])
+
     def test_lookup_failure_keeps_the_full_listing(self):
         with mock.patch.object(library, "recently_used", side_effect=RuntimeError("boom")):
             self.assertEqual(list(self.sent_listing()), list(SKILLS))
