@@ -306,12 +306,28 @@ class MigrationTest(Case):
             self.store.run("update node set status = 'open' where id = ?", (node,))
         self.store.run("update node set status = 'decision' where id = ?", (decision,))
         self.store.run("pragma user_version = 1")
+        self.store.run("delete from meta")
         self.memory = Memory(self.store, self.state)
         self.assertEqual([self.status(n) for n in (complete, context, decision, ordinary)], ["done", "noise", "done", "open"])
-        self.assertEqual(self.store.run("pragma user_version")[0][0], 2)
+        self.assertEqual(self.store.run("select value from meta where key = 'memory_version'")[0][0], "2")
+        self.assertEqual(self.store.run("pragma user_version")[0][0], 1)
         self.store.run("update node set status = 'open' where id = ?", (complete,))
         self.memory = Memory(self.store, self.state)
         self.assertEqual(self.status(complete), "open")
+
+    def test_a_store_already_at_user_version_two_is_taken_as_migrated(self):
+        node = self.leaf("l1", "Run the checks", "Done.")
+        self.store.run("update node set status = 'open' where id = ?", (node,))
+        self.store.run("delete from meta")
+        self.store.run("pragma user_version = 2")
+        self.memory = Memory(self.store, self.state)
+        self.assertEqual(self.status(node), "open")
+        self.assertEqual(self.store.run("select value from meta where key = 'memory_version'")[0][0], "2")
+        self.store.run("pragma user_version = 3")
+        self.store.run("delete from meta")
+        self.store.run("pragma user_version = 1")
+        self.memory = Memory(self.store, self.state)
+        self.assertEqual(self.status(node), "done")
 
 
 class RecallTest(Case):

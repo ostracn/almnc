@@ -70,6 +70,7 @@ create table if not exists raw (
     primary key (lane, tool_use_id)
 );
 create index if not exists raw_ts on raw (ts);
+create table if not exists meta (key text primary key, value text not null);
 """
 TOPIC_BAR = 0.22  # cosine above which an exchange joins an existing topic
 # Apply the context window at read time so rewinding a lane can reveal still-open work.
@@ -298,7 +299,8 @@ class Memory:
                     store.run(f"alter table convo add column {column} {ddl}")
                     if column == "review":  # sub-agent work stored before reviews existed is unreviewed too
                         store.run("update convo set review = 'pending' where parent != 0")
-            if store.run("pragma user_version")[0][0] < 2:
+            row = store.run("select value from meta where key = 'memory_version'")
+            if int(row[0][0] if row else store.run("pragma user_version")[0][0]) < 2:  # a store from before the meta row kept it in user_version
                 with store.db:
                     store.run("begin immediate")
                     store.run("update node set status='done' where kind='leaf' and status='decision' "
@@ -310,7 +312,9 @@ class Memory:
                             store.run("update node set status='noise' where id=?", (row["id"],))
                         elif COMPLETE_REPLY.fullmatch(answer.strip()):
                             store.run("update node set status='done' where id=?", (row["id"],))
-                    store.run("pragma user_version=2")
+                    store.run("insert or replace into meta values ('memory_version', '2')")
+            elif not row:
+                store.run("insert into meta values ('memory_version', '2')")
         from . import library  # imports this module, so not at the top
         with store.lock:
             library.setup(store)
