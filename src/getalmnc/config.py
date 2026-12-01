@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 
+from . import migrate
+
 DEFAULTS = {
     "upstream": "https://api.anthropic.com",
     "port": 8787,  # where `almnc serve` listens, and where `almnc` looks for one to share
@@ -195,7 +197,10 @@ def private(path, mode: int):
 
 
 def home() -> Path:
-    path = Path(os.environ.get("ALMNC_HOME") or Path.home() / ".almnc")
+    custom = os.environ.get("ALMNC_HOME")
+    if not custom:
+        migrate.move_legacy(Path.home() / ".almnc")
+    path = Path(custom or Path.home() / ".almnc")
     path.mkdir(parents=True, exist_ok=True)
     private(path, 0o700)  # holds the stored conversations, so no other user may list it
     return path
