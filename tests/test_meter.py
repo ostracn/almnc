@@ -7,7 +7,7 @@ import unittest
 from helpers import Rig
 from test_proxy import BODY
 
-from getalmanac import cli, report
+from getalmnc import cli, report
 
 NOW = 1_000_000.0
 USE = {"input_tokens": 10, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 20}
@@ -76,7 +76,7 @@ class MeterTest(unittest.TestCase):
 
     def test_status_prints_the_lines(self):
         import time
-        from getalmanac import config
+        from getalmnc import config
         log = report.Log(config.home() / "logs" / "requests.jsonl")
         log.write(rec(60, idle=1000, ts=time.time() - 60))
         out = io.StringIO()

@@ -16,9 +16,9 @@ import test_summarize as ts
 from helpers import Rig
 from test_memory import human, make_repo, reply
 
-from getalmanac import cli, config, embed, memory as memory_mod, semantic
-from getalmanac.memory import Memory, MemoryLayer, ProjectLayer
-from getalmanac.store import State, Store
+from getalmnc import cli, config, embed, memory as memory_mod, semantic
+from getalmnc.memory import Memory, MemoryLayer, ProjectLayer
+from getalmnc.store import State, Store
 
 CONCEPTS = [("cache", "cache prefix proxy"), ("bread", "bread sourdough flour loaf baguette bake"),
             ("retry", "retry backoff jitter"), ("money", "invoice cent rounding refund penny bill")]
@@ -45,15 +45,15 @@ class Case(unittest.TestCase):
     fake = True
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="almanac-sem-")
+        self.tmp = tempfile.mkdtemp(prefix="almnc-sem-")
         self.model = FAKE if self.fake else None
-        patches = [mock.patch.dict(os.environ, {"ALMANAC_HOME": self.tmp})]
+        patches = [mock.patch.dict(os.environ, {"ALMNC_HOME": self.tmp})]
         if self.fake:
             patches.append(mock.patch.object(semantic, "load", lambda: self.model))
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
-        self.store = Store(os.path.join(self.tmp, "almanac.db"))
+        self.store = Store(os.path.join(self.tmp, "almnc.db"))
         self.state = State(self.store.path.with_name("state.db"))
         self.addCleanup(self.store.close)
         self.memory = Memory(self.store, self.state)
@@ -246,8 +246,8 @@ class RecallTest(Case):
 
 class SummaryVectorTest(ts.Case):
     def setUp(self):
-        home = tempfile.mkdtemp(prefix="almanac-sem-")
-        for patch in (mock.patch.dict(os.environ, {"ALMANAC_HOME": home}), mock.patch.object(semantic, "load", lambda: FAKE)):
+        home = tempfile.mkdtemp(prefix="almnc-sem-")
+        for patch in (mock.patch.dict(os.environ, {"ALMNC_HOME": home}), mock.patch.object(semantic, "load", lambda: FAKE)):
             patch.start()
             self.addCleanup(patch.stop)
         super().setUp()
@@ -292,7 +292,7 @@ class CommandTest(Case):
         with mock.patch.object(semantic, "missing", lambda: ["numpy"]):
             code, _, err = self.run_cli("install")
         self.assertEqual(code, 1)
-        self.assertIn('pip install "getalmanac[semantic] @ git+https://github.com/vssehdave/Almanac"', err)
+        self.assertIn('pip install "getalmnc[semantic] @ git+https://github.com/vssehdave/almnc"', err)
         with mock.patch.object(semantic, "missing", lambda: []), mock.patch.object(semantic, "present", lambda: False), \
                 mock.patch.object(semantic, "download", lambda: 90_000_000):
             code, out, _ = self.run_cli("install")
@@ -308,7 +308,7 @@ class CommandTest(Case):
 
 class LoadTest(unittest.TestCase):
     def test_the_core_never_imports_the_optional_packages(self):
-        code = ("import sys, getalmanac.cli, getalmanac.memory, getalmanac.proxy, getalmanac.semantic\n"
+        code = ("import sys, getalmnc.cli, getalmnc.memory, getalmnc.proxy, getalmnc.semantic\n"
                 "assert not {'numpy', 'onnxruntime', 'tokenizers', 'huggingface_hub'} & set(sys.modules), sorted(sys.modules)")
         subprocess.run([sys.executable, "-c", code], check=True, env=dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path)))
 
@@ -372,7 +372,7 @@ class RecallLockTest(Case):
         layer, body = MemoryLayer(self.memory), self.body("baguette recipe please")
         layer.transform(body, self.ctx("l2"))
         self.assertEqual(free, [True])
-        self.assertIn("Almanac memory", json.dumps(body))
+        self.assertIn("Almnc memory", json.dumps(body))
 
     def test_two_first_callers_get_the_same_text_and_one_is_stored(self):
         self.seeded()
@@ -385,7 +385,7 @@ class RecallLockTest(Case):
         for t in threads:
             t.join()
         self.assertEqual(json.dumps(bodies[0]), json.dumps(bodies[1]))
-        self.assertIn("Almanac memory", json.dumps(bodies[0]))
+        self.assertIn("Almnc memory", json.dumps(bodies[0]))
         self.assertEqual(len(self.state.run("select 1 from state where key = 'recall:l2'")), 1)
 
 

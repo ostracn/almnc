@@ -8,8 +8,8 @@ from unittest import mock
 
 from helpers import Rig, Upstream, sse
 
-from getalmanac import proxy as proxy_mod
-from getalmanac import report
+from getalmnc import proxy as proxy_mod
+from getalmnc import report
 
 BODY = {"model": "claude-test", "stream": True, "messages": [{"role": "user", "content": "hello"}]}
 END = b"0\r\n\r\n"

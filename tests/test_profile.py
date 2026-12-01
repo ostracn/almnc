@@ -8,12 +8,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from getalmanac import config, profile
+from getalmnc import config, profile
 
 CFG = copy.deepcopy(config.DEFAULTS)
 CFG["memory"].update(review_gate=False, banner=False)  # these tests are about the user's own hooks
 CFG["playbooks"]["enforce"] = False
-SESSION_COMMAND = f'"{Path(sys.executable).as_posix()}" -m getalmanac memory banner --session'
+SESSION_COMMAND = f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner --session'
 USER = {
     "model": "opus",
     "enabledPlugins": {"keeper@market": True, "claude-mem@thedotmack": True, "logbook@logbook": True},
@@ -28,7 +28,7 @@ USER = {
 
 
 def temp() -> Path:
-    return Path(tempfile.mkdtemp(prefix="almanac-profile-"))
+    return Path(tempfile.mkdtemp(prefix="almnc-profile-"))
 
 
 class SettingsTest(unittest.TestCase):
@@ -42,11 +42,11 @@ class SettingsTest(unittest.TestCase):
     def test_claude_ai_connectors_are_disabled(self):
         self.assertIs(profile.curated_settings(USER, CFG)["disableClaudeAiConnectors"], True)
 
-    def test_almanac_grants_follow_current_registry_and_preserve_owner_rules(self):
-        from getalmanac import mcp
-        user = {"permissions": {"allow": ["Read"], "ask": ["mcp__almanac__memory_review"]}}
+    def test_almnc_grants_follow_current_registry_and_preserve_owner_rules(self):
+        from getalmnc import mcp
+        user = {"permissions": {"allow": ["Read"], "ask": ["mcp__almnc__memory_review"]}}
         merged = profile.curated_settings(user, CFG)["permissions"]
-        self.assertEqual(set(merged["allow"]), {"Read"} | {"mcp__almanac__" + t["name"] for t in mcp.TOOLS})
+        self.assertEqual(set(merged["allow"]), {"Read"} | {"mcp__almnc__" + t["name"] for t in mcp.TOOLS})
         self.assertEqual(merged["ask"], user["permissions"]["ask"])
         self.assertFalse(profile.review_gate_on(config.DEFAULTS))
 
@@ -69,7 +69,7 @@ class SettingsTest(unittest.TestCase):
         cfg["memory"]["review_gate"] = True
         stop = profile.curated_settings(USER, cfg)["hooks"]["Stop"]
         self.assertEqual(len(stop), 1)  # the user's Logbook Stop hook is still left out
-        self.assertTrue(stop[0]["hooks"][0]["command"].endswith("-m getalmanac review-gate"))
+        self.assertTrue(stop[0]["hooks"][0]["command"].endswith("-m getalmnc review-gate"))
         cfg["memory"]["enabled"] = False
         self.assertNotIn("hooks", profile.curated_settings({"model": "x"}, cfg))
         cfg["memory"].update(enabled=True, tools=False)  # the verdict is filed by a memory tool: no tool, no gate
@@ -159,7 +159,7 @@ class PrepareTest(unittest.TestCase):
             (self.user / "skills" / name / "SKILL.md").write_text(name, encoding="utf-8")
         (self.user / "agents").mkdir()
         (self.user / "agents" / "editor.md").write_text("agent", encoding="utf-8")
-        self.env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.user), "ALMANAC_HOME": str(self.home),
+        self.env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.user), "ALMNC_HOME": str(self.home),
                                                 "HOME": str(self.account), "USERPROFILE": str(self.account)})
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -343,13 +343,13 @@ class PrepareTest(unittest.TestCase):
 
 class LauncherTest(unittest.TestCase):
     def test_the_profile_flags_come_before_the_users_arguments(self):
-        from getalmanac import launcher
+        from getalmnc import launcher
 
         with mock.patch.object(profile, "prepare", return_value=(["--setting-sources", "project,local"], ["a note"])):
             self.assertEqual(launcher.with_profile(["-p", "hi"], CFG), ["--setting-sources", "project,local", "-p", "hi"])
 
     def test_a_failing_profile_does_not_stop_claude(self):
-        from getalmanac import launcher
+        from getalmnc import launcher
 
         with mock.patch.object(profile, "prepare", side_effect=RuntimeError("boom")):
             self.assertEqual(launcher.with_profile(["-p", "hi"], CFG), ["-p", "hi"])

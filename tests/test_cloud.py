@@ -17,8 +17,8 @@ from unittest import mock
 from helpers import Rig, sse
 from test_memory import Case, human, reply, result, said
 
-from getalmanac import accounts, cli, cloud, config, proxy as proxy_mod
-from getalmanac.report import Log
+from getalmnc import accounts, cli, cloud, config, proxy as proxy_mod
+from getalmnc.report import Log
 
 REAL_VISIBILITY = cloud._visibility  # the tests below patch the module attribute
 TASK = "Finish the retry work.\n" + "\n".join(f"Step {n}: check case {n} of the backoff table and write it down." for n in range(60))
@@ -284,7 +284,7 @@ class SealTest(unittest.TestCase):
 class HandoffTest(CloudCase):
     def setUp(self):
         super().setUp()
-        patcher = mock.patch.dict(os.environ, dict(QUIET_GIT, ALMANAC_HOME=tempfile.mkdtemp(prefix="almanac-cfg-")))
+        patcher = mock.patch.dict(os.environ, dict(QUIET_GIT, ALMNC_HOME=tempfile.mkdtemp(prefix="almnc-cfg-")))
         patcher.start()
         self.addCleanup(patcher.stop)
         for patch in (mock.patch.object(cloud, "_keyring", return_value=None),  # the owner's keyring stays out
@@ -298,7 +298,7 @@ class HandoffTest(CloudCase):
         git(self.tmp, "init", "-q", "--bare", self.bare)
         git(self.alpha, "remote", "set-url", "origin", self.bare)
         self.log_path = os.path.join(self.tmp, "requests.jsonl")
-        cloud.turn(self.memory, self.alpha, True)  # `almanac cloud on` in alpha
+        cloud.turn(self.memory, self.alpha, True)  # `almnc cloud on` in alpha
         cfg = config.load()
         cfg["cloud"].update(auto=True, heartbeat_minutes=10)
         self.layer = cloud.HandoffLayer(self.memory, cfg, background=False)
@@ -311,22 +311,22 @@ class HandoffTest(CloudCase):
 
     def opened(self):
         """The sealed file on the branch, opened with the hand-off key: {"meta", "packet", "diff"}."""
-        return json.loads(cloud.unseal(git(self.bare, "show", "cloud/handoff:almanac-handoff.sealed"), cloud.handoff_key()))
+        return json.loads(cloud.unseal(git(self.bare, "show", "cloud/handoff:almnc-handoff.sealed"), cloud.handoff_key()))
 
     def pushed(self, name=None):
         ref = "cloud/handoff"
         if name is None:
             return git(self.bare, "rev-parse", "--verify", "-q", ref) if self.has(ref) else ""
-        if name == "ALMANAC_HANDOFF.md":
+        if name == "ALMNC_HANDOFF.md":
             return self.opened()["packet"].strip()
-        if name == "almanac-handoff.json":
+        if name == "almnc-handoff.json":
             return json.dumps(self.opened()["meta"])
         return git(self.bare, "show", f"{ref}:{name}")
 
     def takeover(self):
         """A clone that does what the watchdog does after the check: branch from the snapshot's parent and apply its diff.
         Returns the clone's folder."""
-        folder = tempfile.mkdtemp(prefix="almanac-takeover-")
+        folder = tempfile.mkdtemp(prefix="almnc-takeover-")
         self.addCleanup(shutil.rmtree, folder, True)
         git(folder, "clone", "-q", self.alpha, os.path.join(folder, "c"))
         clone = os.path.join(folder, "c")
@@ -347,7 +347,7 @@ class HandoffTest(CloudCase):
         return subprocess.run(["git", "--git-dir", self.bare, "rev-parse", "--verify", "-q", ref], capture_output=True).returncode == 0
 
     def handoff_meta(self):
-        return json.loads(self.pushed("almanac-handoff.json"))
+        return json.loads(self.pushed("almnc-handoff.json"))
 
     def test_the_snapshot_holds_the_work_and_leaves_the_checkout_alone(self):
         self.write(".gitignore", "secret.log\n")
@@ -377,7 +377,7 @@ class HandoffTest(CloudCase):
         self.assertEqual(look(), before)
         head = git(self.alpha, "rev-parse", "HEAD")
         files = git(self.bare, "ls-tree", "-r", "--name-only", "cloud/handoff").splitlines()
-        self.assertEqual(files, ["almanac-handoff.sealed"])  # one file: no work tree, no packet, nothing readable
+        self.assertEqual(files, ["almnc-handoff.sealed"])  # one file: no work tree, no packet, nothing readable
         clone = self.takeover()
         self.assertEqual(self.read(clone, "src/app.py"), "print('two')\n")  # the work tree, not the index
         self.assertFalse(os.path.exists(os.path.join(clone, "new.txt")))  # untracked stays home
@@ -385,7 +385,7 @@ class HandoffTest(CloudCase):
         self.assertEqual(git(self.bare, "rev-parse", "cloud/handoff^"), head)
         meta = self.handoff_meta()
         self.assertEqual((meta["state"], meta["base_branch"], meta["base_commit"], meta["session"]), ("working", "work", head, "s1"))
-        text = self.pushed("ALMANAC_HANDOFF.md")
+        text = self.pushed("ALMNC_HANDOFF.md")
         self.assertIn("The last message the person typed:\n\nMake it print two", text)
         self.assertIn("This branch is a snapshot of that local work tree", text)
         self.assertNotIn("not in your clone", text)
@@ -396,7 +396,7 @@ class HandoffTest(CloudCase):
         self.memory.index("lane-1", "s1", self.key, [human(f"Deploy with {key} please")], reply("Deployed."))
         self.turn([human(f"Deploy with {key} please"), said("Done."), human("DB_PASS=s3cretValue99 now rotate it")], "tool_use")
         self.layer.beat(time.time() + 601)
-        text = self.pushed("ALMANAC_HANDOFF.md")
+        text = self.pushed("ALMNC_HANDOFF.md")
         self.assertIn("now rotate it", text)
         self.assertIn("- Deploy with [key removed] please ->", text)
         self.assertNotIn(key, text)
@@ -422,16 +422,16 @@ class HandoffTest(CloudCase):
         refs = git(self.bare, "for-each-ref", "--format=%(refname)").split()
         self.assertEqual(refs, ["refs/heads/cloud/handoff"])
         files = git(self.bare, "ls-tree", "-r", "--name-only", "cloud/handoff").split()
-        self.assertEqual(files, ["almanac-handoff.sealed"])
+        self.assertEqual(files, ["almnc-handoff.sealed"])
         clone = self.takeover()
         self.assertEqual(self.read(clone, "config.py"), "x = 1\n")  # held at its HEAD version
         self.assertEqual(self.read(clone, "deploy.pem"), "placeholder\n")
         self.assertEqual(self.read(clone, "src/app.py"), "print('two')\n")
         self.assertFalse(os.path.exists(os.path.join(clone, ".env")))
-        text = self.pushed("ALMANAC_HANDOFF.md")
+        text = self.pushed("ALMNC_HANDOFF.md")
         self.assertIn("Left out of this branch", text)
         self.assertIn("config.py, deploy.pem", text)
-        self.assertIn("almanac hand-off: working [skip ci]", git(self.bare, "log", "-1", "--format=%s", "cloud/handoff"))
+        self.assertIn("almnc hand-off: working [skip ci]", git(self.bare, "log", "-1", "--format=%s", "cloud/handoff"))
         revs = git(self.bare, "rev-list", "--all").split()
         for needle in (stripe, ghp, hf, "Zq9x8c7v6b5n4m", "0f0f0f0f0f", "MIIEpAIBAAKCAQEA", "print('two')", "Wire the payment client"):
             found = subprocess.run(["git", "--git-dir", self.bare, "grep", "-F", needle, *revs], capture_output=True, text=True)
@@ -557,7 +557,7 @@ class HandoffTest(CloudCase):
         self.assertEqual(self.pushed(), "")  # outcome only counts: git runs on the heartbeat thread
         self.layer.beat(time.time() + 5)  # well inside the heartbeat interval
         self.assertEqual(self.handoff_meta()["state"], "stalled")
-        self.assertIn("task", self.pushed("ALMANAC_HANDOFF.md"))
+        self.assertIn("task", self.pushed("ALMNC_HANDOFF.md"))
         first = self.pushed()
         self.failures(3, 502)
         self.layer.beat(time.time() + 5000)
@@ -689,10 +689,10 @@ class HandoffTest(CloudCase):
         text = cloud.status(self.alpha, cfg, self.memory.state)
         self.assertIn(", working, commit " + sha, text)
         self.assertIn("takeover    none on origin", text)
-        git(self.bare, "branch", f"cloud/almanac-takeover-{sha}", "cloud/handoff")
+        git(self.bare, "branch", f"cloud/almnc-takeover-{sha}", "cloud/handoff")
         git(self.bare, "branch", "cloud/other", "cloud/handoff")
         text = cloud.status(self.alpha, cfg, self.memory.state)
-        self.assertIn(f"cloud/almanac-takeover-{sha} on origin: pull the work back", text)
+        self.assertIn(f"cloud/almnc-takeover-{sha} on origin: pull the work back", text)
         self.assertNotIn("cloud/other", text)
         self.assertIn("  auto        on", text)
 
@@ -712,33 +712,33 @@ class HandoffTest(CloudCase):
         for part in ("git fetch origin cloud/handoff`. If it fails (the branch does not exist), stop.",
                      'If its "state" is "idle", or its "base_branch" is', "If the number is below 1800",
                      'If its "state" is "stalled"', "skip the rest of this", "go on to step 4",
-                     "`git ls-remote origin refs/heads/cloud/almanac-takeover-SIG`. If it prints anything, stop",
-                     "git checkout -b cloud/almanac-takeover-SIG FETCH_HEAD", "is a record of earlier work",
+                     "`git ls-remote origin refs/heads/cloud/almnc-takeover-SIG`. If it prints anything, stop",
+                     "git checkout -b cloud/almnc-takeover-SIG FETCH_HEAD", "is a record of earlier work",
                      "draft pull request", "Never delete a branch, never force-push", "never push to the base branch"):
             self.assertIn(part, text)
         # a cloud safety check refused one chain rm + commit + push; the first real takeover added co-author lines
-        for part in ("Run each git command on its own", "`git push -u origin cloud/almanac-takeover-SIG`", "no Co-Authored-By"):
+        for part in ("Run each git command on its own", "`git push -u origin cloud/almnc-takeover-SIG`", "no Co-Authored-By"):
             self.assertIn(part, text)
         out = io.StringIO()
         with redirect_stdout(out), mock.patch.object(cli, "_memory_handle", return_value=self.memory):
             self.assertEqual(cli.main(["cloud", "watchdog"]), 0)
         self.assertIn("/web-setup", out.getvalue())
-        self.assertIn("almanac config set cloud.auto on", out.getvalue())
+        self.assertIn("almnc config set cloud.auto on", out.getvalue())
         self.assertIn(text, out.getvalue())
 
     def opens(self, key):
         """Run the watchdog's own check, as printed in its prompt, in a clone that fetched the branch. (True or False, the clone's
         folder, the three files it writes)."""
-        folder = tempfile.mkdtemp(prefix="almanac-open-")
+        folder = tempfile.mkdtemp(prefix="almnc-open-")
         self.addCleanup(shutil.rmtree, folder, True)
         clone = os.path.join(folder, "c")
         git(folder, "clone", "-q", self.alpha, clone)  # the base commit is there, as in the cloud checkout
         git(clone, "fetch", "-q", self.bare, "cloud/handoff")  # the check reads FETCH_HEAD
         paths = [os.path.join(folder, name).replace(os.sep, "/") for name in ("h.json", "h.md", "h.diff")]
         code = cloud.OPEN.format(json=paths[0], md=paths[1], diff=paths[2])
-        env = {k: v for k, v in os.environ.items() if k != "ALMANAC_HANDOFF_KEY"}
+        env = {k: v for k, v in os.environ.items() if k != "ALMNC_HANDOFF_KEY"}
         if key is not None:
-            env["ALMANAC_HANDOFF_KEY"] = key
+            env["ALMNC_HANDOFF_KEY"] = key
         done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env, cwd=clone)
         return done.stdout.strip() == "True", clone, paths
 
@@ -771,9 +771,9 @@ class HandoffTest(CloudCase):
         self.turn([human("Make it print two")], "tool_use")
         self.layer.beat(time.time() + 601)
         key = cloud.handoff_key()
-        blob = git(self.bare, "show", "cloud/handoff:almanac-handoff.sealed")
+        blob = git(self.bare, "show", "cloud/handoff:almnc-handoff.sealed")
         self.assertEqual(set(json.loads(blob)), {"v", "nonce", "ct", "tag"})
-        for plain in ("Make it print two", "print('two')", "base_commit", "ALMANAC_HANDOFF"):
+        for plain in ("Make it print two", "print('two')", "base_commit", "ALMNC_HANDOFF"):
             self.assertNotIn(plain, blob)
         ok, clone, (meta_path, md_path, diff_path) = self.opens(key)
         self.assertTrue(ok)
@@ -793,7 +793,7 @@ class HandoffTest(CloudCase):
         self.assertTrue(self.opens(key)[0])
         for wrong in ("not-the-key", "", None):
             self.assertFalse(self.opens(wrong)[0], wrong)
-        box = json.loads(git(self.bare, "show", "cloud/handoff:almanac-handoff.sealed"))
+        box = json.loads(git(self.bare, "show", "cloud/handoff:almnc-handoff.sealed"))
         for field, value in (("ct", base64.b64encode(bytes([base64.b64decode(box["ct"])[0] ^ 1]) + base64.b64decode(box["ct"])[1:]).decode()), ("tag", "0" * 64),
                              ("nonce", "1" * 32), ("v", 2)):
             self.replace_file(json.dumps(dict(box, **{field: value})))
@@ -808,7 +808,7 @@ class HandoffTest(CloudCase):
         with self.assertRaises(ValueError):
             cloud.seal(b"x", "")
         with self.assertRaises(ValueError):
-            cloud.unseal(git(self.bare, "show", "cloud/handoff:almanac-handoff.sealed"), "")
+            cloud.unseal(git(self.bare, "show", "cloud/handoff:almnc-handoff.sealed"), "")
         with self.assertRaises(ValueError):
             cloud.sign(self.handoff_meta(), "text", "")
 
@@ -846,7 +846,7 @@ class HandoffTest(CloudCase):
         sig = self.handoff_meta()["sig"]
         path = os.path.join(self.tmp, "h.json")
         with open(path, "w", encoding="utf-8") as handle:
-            handle.write(self.pushed("almanac-handoff.json"))
+            handle.write(self.pushed("almnc-handoff.json"))
         done = subprocess.run([sys.executable, "-c", cloud.SIG.format(json=path.replace(os.sep, "/"))], capture_output=True, text=True)
         self.assertEqual(done.stdout.strip(), sig[:12])
         self.assertFalse({"$", "`", '"'} & set(cloud.SIG))  # it sits inside a double-quoted shell argument
@@ -858,7 +858,7 @@ class HandoffTest(CloudCase):
             self.assertEqual((done.stdout, done.returncode != 0), ("", True), bad)
         # a re-pushed copy of the same signed files is a new commit with the same signature, so it gets the same branch name
         text = cloud.watchdog(10)
-        self.assertIn("cloud/almanac-takeover-SIG", text)
+        self.assertIn("cloud/almnc-takeover-SIG", text)
         self.assertNotIn("rev-parse --short=12 FETCH_HEAD", text)
 
     def test_the_key_is_made_once_in_a_private_file_without_a_keyring(self):
@@ -875,7 +875,7 @@ class HandoffTest(CloudCase):
         ring.get_password.return_value = None
         with mock.patch.object(cloud, "_keyring", return_value=ring):
             key = cloud.handoff_key()
-        ring.set_password.assert_called_once_with("almanac", "cloud-handoff", key)
+        ring.set_password.assert_called_once_with("almnc", "cloud-handoff", key)
         self.assertFalse((config.home() / "cloud.key").exists())
 
     def test_watchdog_prints_the_key_line_and_the_prompt_the_check(self):
@@ -883,10 +883,10 @@ class HandoffTest(CloudCase):
         with redirect_stdout(out), mock.patch.object(cli, "_memory_handle", return_value=self.memory):
             self.assertEqual(cli.main(["cloud", "watchdog"]), 0)
             key = cloud.handoff_key()
-        self.assertIn("ALMANAC_HANDOFF_KEY=" + key, out.getvalue())
-        self.assertIn(cloud.OPEN.format(json="/tmp/almanac-h.json", md="/tmp/almanac-h.md", diff="/tmp/almanac-h.diff"), cloud.watchdog(10))
+        self.assertIn("ALMNC_HANDOFF_KEY=" + key, out.getvalue())
+        self.assertIn(cloud.OPEN.format(json="/tmp/almnc-h.json", md="/tmp/almnc-h.md", diff="/tmp/almnc-h.diff"), cloud.watchdog(10))
         self.assertIn("If it does not print True", cloud.watchdog(10))
-        self.assertIn("git apply --binary /tmp/almanac-h.diff", cloud.watchdog(10))
+        self.assertIn("git apply --binary /tmp/almnc-h.diff", cloud.watchdog(10))
         self.assertIn("FETCH_HEAD^", cloud.watchdog(10))
 
     def test_a_public_repository_is_refused_unless_allowed_and_asked_once_an_hour(self):
@@ -1050,8 +1050,8 @@ class HandoffTest(CloudCase):
                 self.assertEqual(cli.main(["cloud", "routine", "check"]), 2)  # no routine id set, or no valid login
 
     def test_config_takes_on_and_off(self):
-        home = tempfile.mkdtemp(prefix="almanac-cfg-")
-        with mock.patch.dict(os.environ, {"ALMANAC_HOME": home}):
+        home = tempfile.mkdtemp(prefix="almnc-cfg-")
+        with mock.patch.dict(os.environ, {"ALMNC_HOME": home}):
             self.assertIs(config.set_value("cloud.auto", "on"), True)
             self.assertIs(config.load()["cloud"]["auto"], True)
             self.assertIs(config.set_value("cloud.auto", "off"), False)

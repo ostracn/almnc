@@ -7,9 +7,9 @@ from pathlib import Path
 
 from helpers import SESSION, Rig
 
-from getalmanac import prefixdiv, report
-from getalmanac.prefixdiv import PrefixLayer
-from getalmanac.store import State, Store
+from getalmnc import prefixdiv, report
+from getalmnc.prefixdiv import PrefixLayer
+from getalmnc.store import State, Store
 
 TOKEN = "Bearer secret-login-value"
 OTHER = "22222222-2222-3333-4444-555555555555"
@@ -36,7 +36,7 @@ class Upper:
 
 class PrefixTest(unittest.TestCase):
     def rig(self, *layers):
-        store = State(os.path.join(tempfile.mkdtemp(prefix="almanac-prefix-"), "a.db"))
+        store = State(os.path.join(tempfile.mkdtemp(prefix="almnc-prefix-"), "a.db"))
         self.addCleanup(store.close)
         rig = Rig(layers=[Project(), *layers, PrefixLayer()], state=store)
         self.addCleanup(rig.close)

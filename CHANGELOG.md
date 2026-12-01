@@ -14,11 +14,11 @@
   `escalate_turns`; values left in `config.json` are ignored.
 - **Per-conversation state has its own file.** The small decisions every request
   reads and writes (compaction prefixes, stubs, recall notes, route choices, usage
-  counts, the summary budget) moved from `almanac.db` to `state.db`, with its own
+  counts, the summary budget) moved from `almnc.db` to `state.db`, with its own
   connection and lock, so a request no longer waits for full-text writes, vector
   reads or an import. On first start the old `state` table is copied across in one
   transaction, counted, and only then dropped; a stop in between is finished on the
-  next start. `almanac status` and `almanac doctor` show both files. Deleting a
+  next start. `almnc status` and `almnc doctor` show both files. Deleting a
   conversation clears its state rows first, then its memory.
 - **The daily summary budget no longer loses counts.** The routing classifier, live
   and idle summaries and the imported-summary job each read the day's count, added to
@@ -39,7 +39,7 @@
   `compaction.outline_share` (0.35 of `target_tokens`) the oldest are merged into one
   "earlier work" generation, the only step that rewrites earlier bytes. The request
   log records each compaction's `kind` (append or rollup) and `kept_chars`, and
-  `almanac report` summarizes them. The related-exchanges list moved to the head of
+  `almnc report` summarizes them. The related-exchanges list moved to the head of
   the recent block. A prefix stored before this change is rebuilt once.
 - **Opt-in prompt-cache keepalive.** With `keepalive.enabled` (off by default), a paused main or
   sub-agent thread gets a tiny request at 0.9 times its shortest cache ttl (270 seconds, or 54
@@ -47,42 +47,42 @@
   of the prefix's price instead of a rewrite on return. The body and login stay in memory. It
   stops on a 429 or other 4xx, 3 failures, a reply that read nothing from the cache,
   `keepalive.max_idle_minutes` (240) or shutdown, at most `keepalive.max_lanes` (4) threads at a time.
-  Pings are logged as kind `keepalive` and `almanac status` shows them and their cache reads apart.
+  Pings are logged as kind `keepalive` and `almnc status` shows them and their cache reads apart.
 
 - **A cold return is compacted.** A request that comes back after its cache has
-  expired rewrites the whole prefix whatever Almanac sends, so with
+  expired rewrites the whole prefix whatever Almnc sends, so with
   `compaction.on_cold` (on by default) it is compacted from twice
   `compaction.target_tokens` instead of the trigger size: by the stored prefix on
   the main thread at a human turn, by the stubs inside a long turn and in a
   sub-agent. The request log records `cold` (estimated tokens before and after).
 
-- **`almanac status` shows raw usage, not a weighted total.** The weighted figure used
+- **`almnc status` shows raw usage, not a weighted total.** The weighted figure used
   API list-price ratios, which are not a plan's accounting, so it is gone from `status`
-  and from `almanac report --json`. Each period (5 hours, 24 hours) shows input, cache
+  and from `almnc report --json`. Each period (5 hours, 24 hours) shows input, cache
   write, cache read and output tokens, and for cold returns: how many, the cache tokens
   they wrote, that as a share of the period's cache writes plus input, how many
   `compaction.on_cold` compacted, and the estimated tokens that saved.
-- **Auto-import and its summary pass use the login Almanac runs with.** They read
+- **Auto-import and its summary pass use the login Almnc runs with.** They read
   `$CLAUDE_CONFIG_DIR` when it is set (for example a work account), else `~/.claude`,
-  instead of always `~/.claude`. So `almanac status` no longer reports "no valid login"
-  for someone who runs only the second account. A scratch or eval `ALMANAC_HOME` still
+  instead of always `~/.claude`. So `almnc status` no longer reports "no valid login"
+  for someone who runs only the second account. A scratch or eval `ALMNC_HOME` still
   never imports.
 
 - **Playbooks are their own package.** The playbook code (folder format, approval and
   signing, matching, route offers, includes and `RESULT`/`RESUME`, dedupe, the miner and
   the compile step) moved to Playbook (`getplaybook`, a dependency now), which also works
-  without Almanac as a command and a Claude Code plugin. Almanac keeps the proxy side:
+  without Almnc as a command and a Claude Code plugin. Almnc keeps the proxy side:
   the offer layer (`playbook_layer.py`), the prompt library's candidates for the miner,
-  and `almanac playbook ...`, which now runs Playbook's command on `~/.almanac/playbooks`
+  and `almnc playbook ...`, which now runs Playbook's command on `~/.almnc/playbooks`
   with the same `playbooks.*` settings, so existing playbooks, approvals and automatic
   entries keep working. The `playbook_*` tools are served by Playbook's MCP server (added
   to the MCP config next to the memory server) and the bundled `playbook` skill is
   Playbook's plugin. Claude Code now also gets `PLAYBOOK_HOME` and `PLAYBOOK_CONFIG`, and
-  `ALMANAC_PROXY` makes the plugin's hooks stay silent. New setting `playbooks.skip_folders`.
+  `ALMNC_PROXY` makes the plugin's hooks stay silent. New setting `playbooks.skip_folders`.
 
 - **Playbooks are offered from what a thread is doing, can include each other, and
   report one clear result.** Typed words rarely say what the work is ("continue"),
-  so on each request of the main thread and of sub-agents Almanac now compares the
+  so on each request of the main thread and of sub-agents Almnc now compares the
   route so far (the phases of the tool calls), the assistant's own narration and,
   for a route that ships, whether the repo has commits to push, and offers an
   approved playbook as one short note at the end of the newest message when two of
@@ -97,45 +97,45 @@
   and tracebacks for unittest and pytest). The miner reads sub-agent transcripts,
   finds test-loop, poll and inspect chains and offers them as small playbooks the
   bigger ones include. A playbook that would repeat a stored route adds its triggers
-  to it instead, and `almanac playbook dedupe` merges the ones already there.
+  to it instead, and `almnc playbook dedupe` merges the ones already there.
   Behaviour change: the reply of `playbook_run` has a new shape (no `exit code`
   line, no separate stderr section).
 
 - **Skills are adopted, not shipped.** The package no longer carries third-party
-  skills or agents, and `pack.json` is no longer shipped (`almanac pack` reads
-  `<almanac home>/pack.json`). Sessions load the package's own `almanac` plugin plus
-  every plugin folder in `<almanac home>/bundle/`, one `--plugin-dir` each.
-  `almanac skill add --bundle SOURCE [--ref SHA] [--skill NAME] [--name FOLDER]`
+  skills or agents, and `pack.json` is no longer shipped (`almnc pack` reads
+  `<almnc home>/pack.json`). Sessions load the package's own `almnc` plugin plus
+  every plugin folder in `<almnc home>/bundle/`, one `--plugin-dir` each.
+  `almnc skill add --bundle SOURCE [--ref SHA] [--skill NAME] [--name FOLDER]`
   fetches through the same quarantine and scan as `skill add` (DO_NOT_INSTALL
   refused; CAUTION needs `--accept-caution` or a yes at the terminal; nothing
   fetched is run), then installs skills and agents as plain text into that folder
   with a manifest, the licence file, the `disable-model-invocation` flag removed,
   hooks listed but never installed, MCP servers kept only when pinned to an exact
   version, and a row in `bundle/SOURCES.md`. A new `adopt` skill in the package
-  plugin then rewires the copy to Almanac memory and playbooks. The launch check
-  now also watches the bundle folders. `almanac skill import-bundle PATH` carries
+  plugin then rewires the copy to Almnc memory and playbooks. The launch check
+  now also watches the bundle folders. `almnc skill import-bundle PATH` carries
   an older bundle over once. Behaviour changes: the skills cheatsheet no longer
   names the old bundled skills (an install that wants that text keeps it in its
   own `cheatsheet path` copy), and `skill add` asks at a terminal before
   refusing a CAUTION verdict.
 
 - **The hand-off branch is sealed, and the watchdog stops costing usage when idle.**
-  `cloud/handoff` now holds one file, `almanac-handoff.sealed`: the packet, the
+  `cloud/handoff` now holds one file, `almnc-handoff.sealed`: the packet, the
   record and your uncommitted changes (a binary diff against the parent commit),
   encrypted and authenticated with the hand-off key (HMAC-SHA256 stream, standard
   library only). Nothing readable is on the branch. The watchdog prompt opens it
   with one Python check (tag first, then decrypt, signed time, parent commit, diff
-  applies), then branches from the parent and applies the diff. `ALMANAC_HANDOFF.md`
-  and `almanac-handoff.json` are gone. **An older branch from before this holds
+  applies), then branches from the parent and applies the diff. `ALMNC_HANDOFF.md`
+  and `almnc-handoff.json` are gone. **An older branch from before this holds
   readable files: delete it yourself** (`git push origin --delete cloud/handoff`);
-  Almanac deletes nothing. Unpushed local commits are still ordinary commits in the
+  Almnc deletes nothing. Unpushed local commits are still ordinary commits in the
   branch's history. New settings: `cloud.allow_public` (default off: no push when
   `gh` says the repository is public), and `cloud.routine` (the scheduled task's id).
-  With a routine set, Almanac always enables it only while a hand-off is live and
+  With a routine set, Almnc always enables it only while a hand-off is live and
   its login has usage left, and disables it otherwise, so it never runs on a
-  depleted subscription. `almanac cloud routine check` reads the routine and prints
+  depleted subscription. `almnc cloud routine check` reads the routine and prints
   its status, enabled flag and next run; the endpoint it uses is unverified. Update
-  the watchdog prompt of an existing scheduled task from `almanac cloud watchdog`.
+  the watchdog prompt of an existing scheduled task from `almnc cloud watchdog`.
 
 - **One record per finished exchange.** The prompt library row is now written for
   every exchange that made a tool call (sub-agent exchanges too) and also holds the
@@ -160,20 +160,20 @@
   files the verdict, so a call from any other model changes nothing. New convo
   columns `agent_type`, `review` and `review_note` are added to older databases.
 
-- **A clean profile for `almanac` sessions, and `almanac sandbox`.** `almanac` now
+- **A clean profile for `almnc` sessions, and `almnc sandbox`.** `almnc` now
   starts Claude Code with your settings minus `profile.off_plugins` (claude-mem,
   Logbook, Pocketbook), the hooks matching `profile.off_hooks` (`getlogbook`) and the
   user skills in `profile.off_skills` (`logbook`): `--setting-sources project,local`
   plus a generated `--settings` file, with your skills, agents, commands and
   `CLAUDE.md` put back through `--add-dir` (as the profile folder's own `CLAUDE.md`, so sub-agents get it). A new
   proxy layer strips the same plugins' skills, agents, MCP tools, server instructions
-  and hook text from any request as a second line. `almanac sandbox` runs plain
+  and hook text from any request as a second line. `almnc sandbox` runs plain
   Claude Code in `~/.claude-sandbox` with only the plugins you name.
 - **Names-only skill listing.** `skills.stub_chars` 0 now lists `- name` with no
   description and no trailing separator (it used to keep a short description
   whole). The default is 60 characters, cut at a word.
 - **Lean changes are native.** The main thread and every sub-agent, on any
-  model, get Almanac's own minimal-change rules as the first part of the
+  model, get Almnc's own minimal-change rules as the first part of the
   cheatsheet text (`startup.lean_rules`, `lean_level`, `lean_rules_text`), the same
   bytes on every request. The overlapping bullets were removed from `common.md`.
   `profile.off_hook_text` (empty by default; add the banner's own name) cuts the mode banner hooks of a plugin that stays
@@ -188,15 +188,15 @@
   the store already holds. It then runs the summary pass (personal login,
   within `memory.summary_daily_calls`) and makes a vector for every exchange and
   fact that lacks one, with the local model (no API tokens; it says so when no
-  model is installed). `memory.auto_import` (default on) turns it off. It also stays off when `ALMANAC_HOME` points anywhere but `~/.almanac`, unless that home's `config.json` sets `memory.auto_import` to `true`, so a scratch copy of the store never imports real transcripts. The
+  model is installed). `memory.auto_import` (default on) turns it off. It also stays off when `ALMNC_HOME` points anywhere but `~/.almnc`, unless that home's `config.json` sets `memory.auto_import` to `true`, so a scratch copy of the store never imports real transcripts. The
   summary call now also returns up to 5 short facts per exchange (about 170
   more output tokens), with hidden thinking off and a 1,500-token cap so no
   reply is cut off; each is a searchable row (words and meaning) linked to
-  its exchange, shown as the hit's snippet. `almanac memory summarize --facts`
+  its exchange, shown as the hit's snippet. `almnc memory summarize --facts`
   adds facts to exchanges summarized before. The recall note keeps its
   `memory.recall_chars` budget and now lists the standing decisions and open
   work of the project's recent conversations first, then related hits.
-  `almanac status` shows the last import round.
+  `almnc status` shows the last import round.
 
 - **Memory: sub-agents know their parent conversation, and their work is
   indexed.** A sub-agent's first message gets one frozen line naming the
@@ -232,7 +232,7 @@
   `routing.effort_cost` scales the reply cost, as an estimate, when a stay is
   compared with a move.
 
-- **`almanac memory import` stores past Claude Code conversations.** It reads
+- **`almnc memory import` stores past Claude Code conversations.** It reads
   the transcripts in `~/.claude/projects` and stores them through the same code
   the proxy uses (cleaning, redaction, status tags, search). The project is
   chosen for each exchange from the files its tool calls touch, `cd` and
@@ -249,9 +249,9 @@
   The takeover branch is now named by the first 12 characters of the hand-off
   signature, not the commit SHA, so an old signed snapshot pushed again (a new
   commit, the same signature) is seen as already taken over; **re-create the
-  scheduled task from `almanac cloud watchdog`**. The check removes the two
+  scheduled task from `almnc cloud watchdog`**. The check removes the two
   hand-off files from its temporary index with `update-index --force-remove`,
-  so a checkout that tracks its own `ALMANAC_HANDOFF.md` no longer makes it
+  so a checkout that tracks its own `ALMNC_HANDOFF.md` no longer makes it
   fail. A custom or plugin slash command's body (the one text block after a
   command block, unless it is the command's output) no longer counts as typed.
   Redaction: a bare value counts as code only when the whole value is a call
@@ -264,7 +264,7 @@
   passes, because its signed time is only checked against the clock, not
   against earlier takeovers.
 
-- **Prompt library entries become playbook candidates.** `almanac playbook
+- **Prompt library entries become playbook candidates.** `almnc playbook
   mine` now also lists a current library entry that was used at least twice
   and whose route is two or more commands and nothing else (`Bash:` steps; a
   skill, an edit, a read, an agent or any other tool means it needs judgment). Entries
@@ -279,11 +279,11 @@
   through.
 - **Security fix: the cloud watchdog checks a signature.** It used to act on
   any commit on `cloud/handoff`, so anyone who could push there could give the
-  cloud task its instructions. `almanac-handoff.json` now carries an HMAC-SHA256
+  cloud task its instructions. `almnc-handoff.json` now carries an HMAC-SHA256
   over its fields and the packet text, made with a secret from the OS keyring
-  (if the `keyring` module is installed) or the file `cloud.key` in the Almanac
-  home. `almanac cloud watchdog` prints the line to put in the cloud task's
-  environment as `ALMANAC_HANDOFF_KEY`, and the watchdog prompt now verifies
+  (if the `keyring` module is installed) or the file `cloud.key` in the Almnc
+  home. `almnc cloud watchdog` prints the line to put in the cloud task's
+  environment as `ALMNC_HANDOFF_KEY`, and the watchdog prompt now verifies
   the signature first and stops if it does not match: **set the variable and
   update the scheduled task**. The packet also carries only rule-written
   titles and answers, no model summaries, which are built from tool output.
@@ -322,15 +322,15 @@
   `auto.json` entry with a random key kept in `auto.key`, so copying an
   approved script's hash into `auto.json` no longer makes it run by itself.
   Entries written by older versions are not signed: run
-  `almanac playbook approve NAME --auto` again for each automatic playbook.
+  `almnc playbook approve NAME --auto` again for each automatic playbook.
 
-- **`almanac library forget` names what it deleted.** It prints the ids.
-- **Manage and look up the prompt library.** `almanac library list`,
+- **`almnc library forget` names what it deleted.** It prints the ids.
+- **Manage and look up the prompt library.** `almnc library list`,
   `show ID` (the entry, its fixes and the entries it replaced, with what
   changed) and `forget ID` (deletes the entry and the older ones it replaced).
   A new `library_find {query}` tool, added after the existing ones, returns up
   to 3 current entries shaped like the note and ending with the quoted-record
-  sentence. `almanac report` gains one line: entries written and notes shown
+  sentence. `almnc report` gains one line: entries written and notes shown
   in the last 24 hours, counted from a record the writer now logs per entry.
 
 - **The prompt library is shown to the model.** A typed request that matches
@@ -345,9 +345,9 @@
   store the first time it is opened.
 
 - **Cloud branches are named `cloud/`.** The snapshot branch is now
-  `cloud/handoff` and a takeover pushes `cloud/almanac-takeover-<commit>`. The
-  old name `almanac/handoff` read as if every project's snapshot went to the
-  Almanac repository; each snapshot always went to its own project's repo.
+  `cloud/handoff` and a takeover pushes `cloud/almnc-takeover-<commit>`. The
+  old name `almnc/handoff` read as if every project's snapshot went to the
+  Almnc repository; each snapshot always went to its own project's repo.
   The watchdog prompt changed with it: update the scheduled task.
 - **Memory no longer drops an exchange over an odd tool result.** A tool
   result whose content holds a non-text value made indexing fail; such
@@ -390,7 +390,7 @@
   now says that `memory_read {"result": "<tool call id>"}` returns it, and a
   result cut short in a transcript says the same. `memory_read` takes `result`
   with `start` and `end` and returns at most 400 lines or 40,000 characters at a
-  time, as a quoted record. `almanac memory forget` deletes the saved results,
+  time, as a quoted record. `almnc memory forget` deletes the saved results,
   and the start-up prune drops the oldest once they pass 100 MB. A turn that is
   already running when this is installed keeps its old stub wording, so its
   cache is not broken. With `memory.enabled` off the stub is unchanged.
@@ -417,7 +417,7 @@
   found once, stored with the prefix and replayed unchanged; with no match the
   outline is as before. Search ties are now ordered by id.
 - **A summary for each conversation, and how it ended.** A conversation with no
-  request for 10 minutes (or still waiting when Almanac exits) is summarized in
+  request for 10 minutes (or still waiting when Almnc exits) is summarized in
   the background in one small-model call over its exchange summaries and
   statuses. It respects `memory.summary_model`, the daily call cap and the
   pause after a 401, 403, 429 or 529 reply. With `memory.summary_model` set to
@@ -441,17 +441,17 @@
   and agents that message matches are shown in full next to it instead of in
   the listing. The system prefix now moves the skill and agent listings
   whenever they are present.
-- **A nudge to record a playbook.** When a typed request follows a turn of `playbooks.nudge_after` (default 25, `0` is off) or more tool calls that saved and matched no playbook, the note in the new request says so and points at the `almanac:playbook` skill. It is kept per turn, so the prompt cache holds, and never goes to sub-agents.
+- **A nudge to record a playbook.** When a typed request follows a turn of `playbooks.nudge_after` (default 25, `0` is off) or more tool calls that saved and matched no playbook, the note in the new request says so and points at the `almnc:playbook` skill. It is kept per turn, so the prompt cache holds, and never goes to sub-agents.
 
-- **Which model did which task.** `almanac report` lists the sub-agent threads of the latest conversation with their type, model, requests, tokens and the first 80 characters of their task, and warns when more than four ran at once or an Opus sub-agent was given a build job. The request log now records `agent_type` on sub-agent requests and a redacted `task` (80 characters) on the first one of a thread.
+- **Which model did which task.** `almnc report` lists the sub-agent threads of the latest conversation with their type, model, requests, tokens and the first 80 characters of their task, and warns when more than four ran at once or an Opus sub-agent was given a build job. The request log now records `agent_type` on sub-agent requests and a redacted `task` (80 characters) on the first one of a thread.
 - **The prefix report skips Claude Code's billing line.** It changes in every
   conversation, but a real measurement showed the cache still read past it,
   so naming it as the break hid the real one.
 - **Where the cache prefix breaks.** On the first request of each new main-thread conversation,
-  Almanac now compares the prompt's blocks (tools, system blocks, the first two
+  Almnc now compares the prompt's blocks (tools, system blocks, the first two
   messages) with the project's previous first request, by hash, and logs the first
   block that differs as `prefix` (`diverge_at`, `index`, `tokens_before`,
-  `tokens_after`, `since_project`, `same_account`). `almanac report` sums it up for
+  `tokens_after`, `since_project`, `same_account`). `almnc report` sums it up for
   the last 24 hours. Observation only: the request is not changed, and only
   hashes and a short hash of the login are stored.
 
@@ -459,16 +459,16 @@
   - A playbook field that contains a `system-reminder` tag is refused, on save
     and on load, so a playbook cannot close the frame it is shown in.
   - A playbook Claude or the miner saves is a draft, with or without a script,
-    and is not offered until you run `almanac playbook approve NAME`.
-  - The headless playbook compile session no longer has Python. Almanac runs
+    and is not offered until you run `almnc playbook approve NAME`.
+  - The headless playbook compile session no longer has Python. Almnc runs
     the script's `--self-test` itself, and the session gets its own
-    `ALMANAC_HOME` inside its temporary folder.
+    `ALMNC_HOME` inside its temporary folder.
   - The summary model can no longer mark an exchange as a standing decision.
   - The cloud packet leaves tool output out: one line per result, with the tool
     and its size.
   - The second login's token is sent only when the upstream is
     `api.anthropic.com`.
-  - `almanac playbook approve --auto` and the README say an automatic script
+  - `almnc playbook approve --auto` and the README say an automatic script
     runs in the conversation's folder with no model and no prompt, so it can
     run that repository's own code.
 
@@ -493,16 +493,16 @@
   result first) plus `skills.md` unless the model is Haiku. The main thread and
   forks keep the full sheet unchanged, so a fork still shares its parent's
   cached prefix. For Opus a sub-agent's text drops from about 4,450 to about
-  1,320 tokens. `almanac cheatsheet show agent` prints it, and an `agent.md` in
-  `almanac cheatsheet path` replaces the packaged one.
+  1,320 tokens. `almnc cheatsheet show agent` prints it, and an `agent.md` in
+  `almnc cheatsheet path` replaces the packaged one.
 - **A usage and cache meter.** Each request in the log now records `cache`
   (how many `cache_control` breakpoints the client sent and the `ttl` of each,
   "5m" when none is given) and `idle` (seconds since the previous request of
-  the same conversation thread). `almanac status` prints usage for the last 5
+  the same conversation thread). `almnc status` prints usage for the last 5
   and 24 hours and a cache line: the share of input read from cache, the
   "cold returns" (requests that came back after a pause longer than the
   shortest ttl they asked for) with the cache writes they cost, and the ttl
-  values seen. `almanac report --json` adds the same data under `meter`.
+  values seen. `almnc report --json` adds the same data under `meter`.
   Nothing about a request or reply changes.
 - **A second login takes over when the first is out of usage.** With
   `accounts.fallback` set to a list of Claude Code config folders (off by
@@ -512,14 +512,14 @@
   header, `retry-after` or "resets 2:30am" wording, else
   `accounts.cooldown_minutes`). A plain rate limit, an expired alternative
   or two spent logins return the original reply unchanged.
-  Almanac never refreshes or writes a login. `almanac status` shows the
+  Almnc never refreshes or writes a login. `almnc status` shows the
   folders and the log records which one was used.
 - **The Opus rules cover working against a deadline.** Write the handover
   first and keep it current, stop starting things near the end, know which
   login the work is charged to, and audit anything that runs on its own.
 - **A playbook script can run before Claude sees the request.** The note
   only asked Claude to call `playbook_run`, and Claude could ignore it.
-  `almanac playbook approve NAME --auto` now also lets the proxy run the
+  `almnc playbook approve NAME --auto` now also lets the proxy run the
   approved script itself when the playbook is the best match for a typed
   request and a trigger of two or more words matches: in the conversation's
   folder, output to temporary files, the whole process tree stopped after 60
@@ -527,7 +527,7 @@
   note then says the script already ran and carries its output as data (3,000
   characters at most, reminder tags removed), with the steps to fall back on if
   it failed. Only the owner can set this: the approval is a hash in
-  `~/.almanac/auto.json`, written by `approve --auto`, outside the playbooks
+  `~/.almnc/auto.json`, written by `approve --auto`, outside the playbooks
   folder; a playbook Claude saves is never automatic, a changed script goes
   back to draft, and a playbook with `args` or only one-word triggers cannot be
   automatic. `list` and `show` say auto only while it would really run. New setting `playbooks.auto_run` (default
@@ -543,7 +543,7 @@
   the phases of work they went through (branch, edit, test, commit, push, pr
   and so on) and lists a group as `way of working: branch > edit > commit >
   push > pr`. Chained shell commands count one step each. The compile prompt
-  gets the phases and steps. `almanac playbook mine` shows the new rows.
+  gets the phases and steps. `almnc playbook mine` shows the new rows.
 - **Claude is told which playbooks exist.** The cheatsheet now ends with a
   list of the playbooks on hand that apply everywhere (12 at most, by name),
   because a way of working cannot be matched from the words of a request. It
@@ -551,7 +551,7 @@
   `playbook_find` with a playbook's exact name returns the whole playbook,
   every step uncut. It follows `playbooks.inject`.
 - **The playbook check repeats while a session is open.** It ran only when
-  `almanac` started Claude Code. A long session now checks again every 6
+  `almnc` started Claude Code. A long session now checks again every 6
   hours, with no output.
 - **The Opus working rules are the full method now.** `opus.md` was a short
   list of slips. It now says how the lead model works a task from start to
@@ -559,7 +559,7 @@
   reversible decisions and say them, hand building to Sonnet and audits to a
   second Opus with complete briefs, keep the session cheap, clean up, and
   report the result first.
-- **`ALMANAC_DISABLE=all` now turns everything off.** It left the cheatsheet
+- **`ALMNC_DISABLE=all` now turns everything off.** It left the cheatsheet
   and playbooks on, so a run meant to be plain Claude Code still had text
   added to it.
 - **A status on every exchange, and a compaction outline by status.** Each
@@ -567,8 +567,8 @@
   by plain rules (the summary model may refine it, never downgrading a rule-made
   decision or superseded). The outline built at a compaction is now in sections:
   standing decisions first, open work, then done exchanges newest first until
-  the room runs out. Superseded and noise are only counted. `almanac status` and
-  `almanac memory recent` print the counts.
+  the room runs out. Superseded and noise are only counted. `almnc status` and
+  `almnc memory recent` print the counts.
 - **Relief inside one long turn.** In the middle of a turn, once a request
   reaches `compaction.window_share` (0.85) of the model's window, old tool
   results of that turn (all but the newest `compaction.keep_results`, 12) are
@@ -581,11 +581,11 @@
   upstream answers "prompt is too long: N tokens > M maximum", M is kept for
   that conversation and the same request is relieved against it and sent
   again, so the turn goes on.
-- **Claude Code's own auto-compaction is switched off** while Almanac compacts
+- **Claude Code's own auto-compaction is switched off** while Almnc compacts
   (`compaction.own_the_context`, on by default): `DISABLE_AUTO_COMPACT=1` is set
   for the child. Set it to `false` to have Claude Code's own back.
-- **Playbooks from your past sessions.** `almanac playbook mine` finds tasks
-  you repeat in Claude Code's session files with no model, and `almanac
+- **Playbooks from your past sessions.** `almnc playbook mine` finds tasks
+  you repeat in Claude Code's session files with no model, and `almnc
   playbook compile` has one headless Sonnet session write the best one up as a
   draft playbook (source `miner`; a script waits for `approve`). At each start a
   detached process does this within `playbooks.compile_per_day` (default 1, `0`
@@ -597,31 +597,31 @@
 - **Shorter agent list.** The list of agent types Claude Code sends at session
   start (about 6,400 tokens with 88 agents) is cut to a 60-character stub per
   agent, without the `(Tools: ...)` suffix on cut lines
-  (`startup.agent_chars`, `0` is off, `ALMANAC_DISABLE=agents`). The choice is
+  (`startup.agent_chars`, `0` is off, `ALMNC_DISABLE=agents`). The choice is
   frozen per conversation, and an agent whose description matches a message gets
   its full line back, the way skills do. Names are never changed.
 
 - **Playbooks.** A playbook records how a repeated task is done: when it
   applies, an ordered decision list, the skills and agents used, and
-  optionally a script that does the job with no model. Almanac matches each
+  optionally a script that does the job with no model. Almnc matches each
   new request against them with plain code and adds a short note naming the
   one that applies, frozen per conversation so the cache keeps hitting. New
   tools `playbook_find`, `playbook_save` and `playbook_run`, and
-  `almanac playbook list|show|approve|remove|path`. A script is a draft until
+  `almnc playbook list|show|approve|remove|path`. A script is a draft until
   you approve its exact text, and goes back to draft when it changes. A bundled
-  `almanac` plugin carries the `playbook` skill that teaches Claude to write
+  `almnc` plugin carries the `playbook` skill that teaches Claude to write
   them. Settings: `playbooks.enabled`, `playbooks.inject`.
 
 ## 0.2.0 (2026-11-16)
 
 - **Stalled hand-off.** With the automatic hand-off on, when the upstream
   fails 5 times in a row (`cloud.stall_after`, `0` is off) on a connection
-  error, a timeout or a status of 500 or more, Almanac pushes the snapshot at
+  error, a timeout or a status of 500 or more, Almnc pushes the snapshot at
   once marked `stalled`, and the cloud task takes it over at its next run
   without waiting 30 minutes. A 429 or other 4xx does not count. A later
   success pushes `working` again. If the local session recovers after a
   takeover began, both carry on, the cloud one on its own
-  `claude/almanac-takeover-...` branch.
+  `claude/almnc-takeover-...` branch.
 
 - **Skills without slash commands.** Every bundled skill may now be started by
   the model, the rules for when to use each are in their own file
@@ -629,41 +629,41 @@
   point at the skills (62 of 71).
 - CI runs on Windows only.
 
-- **Bundled skills and agents.** Almanac now carries its own plugins and loads
+- **Bundled skills and agents.** Almnc now carries its own plugins and loads
   them into every session with `--plugin-dir`: design planning and review,
   interface building, the Astryx design system, codebase untangling, security
   audits, and a crew of 71 sub-agents pointed at those skills. The working
   rules for Opus and Sonnet say when to use them. `bundle.enabled` set to
   `false` turns it off.
 
-- **Accepting a flagged skill.** `almanac skill accept NAME` stops the launch
+- **Accepting a flagged skill.** `almnc skill accept NAME` stops the launch
   warning for a skill or plugin whose findings you have read, for its current
   files only; any change brings the warning back. `skill audit` shows it as
   accepted with its real verdict. `skill unaccept` undoes it. `skill add` is
   unchanged. The launch check now also stops hashing inside a large folder when
-  its time is up, `almanac pack` finds its list from any folder, and removing a
+  its time is up, `almnc pack` finds its list from any folder, and removing a
   quarantine folder no longer warns on Python 3.12 and later.
 - **Working rules for each model.** Each conversation thread now gets a short
   set of working rules at the end of its system prompt, picked by the model
   the request goes out on: Opus and Sonnet get their own text plus a common
   part, Haiku gets a shorter text, other models get nothing. It is on by
-  default; `almanac config set cheatsheet.mode off` turns it off. Files with
-  the same names under `ALMANAC_HOME/cheatsheets/` replace the packaged ones.
-  New commands: `almanac cheatsheet show` and `almanac cheatsheet path`. The
+  default; `almnc config set cheatsheet.mode off` turns it off. Files with
+  the same names under `ALMNC_HOME/cheatsheets/` replace the packaged ones.
+  New commands: `almnc cheatsheet show` and `almnc cheatsheet path`. The
   text is the same on every request, so the prompt cache keeps hitting.
 - **Skill scanning.** Skills and plugins can be checked with NVIDIA's
-  SkillSpector before they are installed (`almanac skill scan`, static checks
-  only). `almanac skill add` fetches a source into a quarantine folder with
+  SkillSpector before they are installed (`almnc skill scan`, static checks
+  only). `almnc skill add` fetches a source into a quarantine folder with
   nothing run, scans the skill folders, and installs them only on SAFE.
   CAUTION needs `--accept-caution`; DO_NOT_INSTALL or a failed scan cannot be
   overridden. Plugins with hooks or MCP servers are scanned and shown, not
-  installed. At each start, Almanac warns about flagged skills and plugins and
+  installed. At each start, Almnc warns about flagged skills and plugins and
   scans new or changed ones in the background, 5 per start
-  (`skills.scan_on_launch`; `almanac skill audit` does all of them now). A
+  (`skills.scan_on_launch`; `almnc skill audit` does all of them now). A
   pinned `pack.json` lists third-party skills and plugins, installed with
-  `almanac pack install`. The scanner contacts api.osv.dev with dependency
+  `almnc pack install`. The scanner contacts api.osv.dev with dependency
   names and versions. Tested on Windows with SkillSpector 2.12.0.
-- **Model routing.** Almanac can now choose the model for you. With
+- **Model routing.** Almnc can now choose the model for you. With
   `routing.mode` set to `subagents` or `all` (it is `off` by default and then
   changes nothing), each prompt goes to Haiku (simple work), Sonnet (coding) or
   Opus (design, audits, hard bugs, work that failed). Haiku and Sonnet get a
@@ -675,8 +675,8 @@
   tier. A prompt with no sign of being easy or hard keeps your model. A
   refused routed request is sent again without the model change, and the tier
   is marked unavailable only if that one is accepted. New commands:
-  `almanac route status` and `almanac route pin`. `almanac report` and
-  `almanac status` show requests per tier, moves and tokens per model, and the
+  `almnc route status` and `almnc route pin`. `almnc report` and
+  `almnc status` show requests per tier, moves and tokens per model, and the
   request log records the model that answered.
 - **Riding out a network drop.** When the upstream cannot be reached, a model
   request is held and sent when the network returns, for up to
@@ -685,29 +685,29 @@
   that is not streamed answers with an error after at most 9 minutes. If the
   wait runs out, or the upstream then answers with an error, the stream is
   cut, so Claude Code retries and sees the real result. A client that leaves
-  while its request waits is dropped and never served later. `almanac report`
+  while its request waits is dropped and never served later. `almnc report`
   shows how many requests waited. Tested with a fake upstream, not a real
   outage.
 - **Automatic hand-off (off by default).** With `cloud.auto` on, a task in
-  progress in a repository turned on with `almanac cloud on` (`off` stops it;
+  progress in a repository turned on with `almnc cloud on` (`off` stops it;
   no other repository is touched) is pushed as a snapshot to `origin`'s
-  `almanac/handoff` branch every `cloud.heartbeat_minutes` (10): HEAD plus
+  `almnc/handoff` branch every `cloud.heartbeat_minutes` (10): HEAD plus
   uncommitted edits to tracked files (never untracked files; a changed file
   that may hold a secret stays at its committed version), the hand-off
   packet and its state. Only that branch is pushed, never tags. When the turn
-  ends it is marked idle. `almanac cloud watchdog` prints the setup and the
+  ends it is marked idle. `almnc cloud watchdog` prints the setup and the
   prompt for an hourly scheduled cloud task that takes over a snapshot whose
-  heartbeat stopped, on a `claude/almanac-takeover-` branch with a draft pull
-  request. `almanac cloud status` shows the last heartbeat and any takeover.
+  heartbeat stopped, on a `claude/almnc-takeover-` branch with a draft pull
+  request. `almnc cloud status` shows the last heartbeat and any takeover.
   The snapshot leaves your index, HEAD and branches alone, runs off the
   request path, and a failure is one log line. It puts uncommitted work on
-  GitHub; `git push origin --delete almanac/handoff` removes it. Each
+  GitHub; `git push origin --delete almnc/handoff` removes it. Each
   scheduled run uses a little plan usage even when there is nothing to do.
-- **Cloud hand-off.** `almanac cloud packet` prints a hand-off packet for a
+- **Cloud hand-off.** `almnc cloud packet` prints a hand-off packet for a
   stored conversation: the last message you typed, your earlier requests, one
   line per exchange of what was done, the latest transcript and the state of
   the repository, capped at 24,000 characters. Common secret patterns are
-  taken out; that is best effort, so read it first. `almanac cloud send`
+  taken out; that is best effort, so read it first. `almnc cloud send`
   shows the packet, asks, and starts a Claude Code cloud session from it with
   `claude --cloud`, so the work can go on while this machine is offline. The
   cloud clones the GitHub remote, so `send` lists the commits that are not
@@ -723,14 +723,14 @@
   secret or the query string. This changes no bytes sent upstream.
 - **Security: the address now carries a secret.** The proxy answers only
   requests whose path starts with a random secret, made for each proxy and
-  compared in constant time. `almanac` hands Claude Code the right address.
-  `almanac serve` prints it, so a client you start by hand needs that address
+  compared in constant time. `almnc` hands Claude Code the right address.
+  `almnc serve` prints it, so a client you start by hand needs that address
   (see "Always on" in the README). A restarted `serve` makes a new secret, so
   sessions that were sharing it must be started again; the 403 says so. The
   secret is stripped before the request goes upstream, so upstream bytes do not
   change.
-- **Security: `almanac` no longer trusts whatever answers on port 8787.** To
-  share a running `almanac serve` it must answer a random challenge with a
+- **Security: `almnc` no longer trusts whatever answers on port 8787.** To
+  share a running `almnc serve` it must answer a random challenge with a
   value computed from a key in `serve.json`. The key is separate from the
   address secret and is never sent in a request. The file is readable only by
   you and is removed when `serve` is stopped with Ctrl+C, unless another
@@ -740,7 +740,7 @@
   block that is not a string or a body too deep to parse no longer drops or
   hangs a request, including on the retry after a 400. The original body goes
   out.
-- **Security: forget really forgets.** `almanac memory forget` and the
+- **Security: forget really forgets.** `almnc memory forget` and the
   `memory.keep_days` clean-up now also delete the conversation's saved choices
   (compaction prefix, recall note, project, skill and tool decisions) and its
   usage rows, overwrite deleted text, and empty the database's write-ahead file. Forget also
@@ -750,7 +750,7 @@
   changed in the last hour is kept unless you add `--force`. The 45-day
   clean-up no longer deletes the saved choices of a conversation that is still
   being used.
-- **Security: private files on Linux and macOS.** The Almanac folder is created
+- **Security: private files on Linux and macOS.** The Almnc folder is created
   with mode 0700 and the database and logs with mode 0600. Nothing changes on
   Windows.
 - **Security: network paths are never opened.** A `//host/share` or
@@ -771,18 +771,18 @@
 - **Security: smaller fixes.** A comparison of a non-ASCII proxy token no longer
   raises. A negative `Content-Length` or chunk size is refused. An idle client
   is dropped after 16 minutes. On Windows another program can no longer bind
-  the port of a running proxy. `/almanac/health` shows only the scheme and host
+  the port of a running proxy. `/almnc/health` shows only the scheme and host
   of the upstream.
-- **Search by meaning.** The new optional extra `getalmanac[semantic]` and the
-  command `almanac semantic install` add a small embedding model that runs on
-  your machine (all-MiniLM-L6-v2, about 90 MB). With it, `almanac memory
+- **Search by meaning.** The new optional extra `getalmnc[semantic]` and the
+  command `almnc semantic install` add a small embedding model that runs on
+  your machine (all-MiniLM-L6-v2, about 90 MB). With it, `almnc memory
   search`, the `memory_search` tool and the memory note for a new conversation
   find exchanges by meaning as well as by words. The download is the only time
   a host other than the upstream is contacted, and no conversation text is
   sent. Vectors are made in the background, again after a summary is written,
   and are tagged with the model that made them. Without the packages or the
   model, or with `memory.semantic` set to `false`, search is unchanged. New
-  commands: `almanac semantic install | status | index | on | off`.
+  commands: `almnc semantic install | status | index | on | off`.
 - **Model-written summaries.** A small model (`memory.summary_model`, Haiku by
   default) now writes each stored exchange's title and a short summary in the
   background. The call uses the same upstream and the login the session already
@@ -790,8 +790,8 @@
   at most `memory.summary_daily_calls` calls a day, paused for an hour on a
   rate-limit or login error. A failed call keeps the rule-written text.
   Compaction outlines and recall use the new text. Set `memory.summary_model`
-  to `""` to turn it off. `almanac status` shows the counts.
-- **Corporate proxy.** Almanac now reaches the upstream through an `http://`
+  to `""` to turn it off. `almnc status` shows the counts.
+- **Corporate proxy.** Almnc now reaches the upstream through an `http://`
   proxy: the new `upstream_proxy` setting, else `HTTPS_PROXY` or `ALL_PROXY`,
   with `NO_PROXY` honoured. A login in the URL is sent as basic proxy
   authentication and is never stored, logged or printed. Other connections in
@@ -800,7 +800,7 @@
 - **Company certificates.** The new `upstream_ca` setting, `SSL_CERT_FILE` and
   `NODE_EXTRA_CA_CERTS` add trusted CA files for the upstream. Verification
   stays on.
-- **Doctor.** `almanac doctor` shows the proxy and its source, the extra
+- **Doctor.** `almnc doctor` shows the proxy and its source, the extra
   certificate files, and whether a connection through the proxy works.
 - **Fix: compaction recovers after an in-place edit.** When an edit to
   already-summarized messages dropped the stored summary, the old token count
@@ -818,14 +818,14 @@
   longer indexed, compacted or given memory, so it no longer shows up as a
   one-exchange conversation with no project.
 - **Fix.** With a proxy in the environment, Claude Code sent its requests for
-  Almanac's loopback address to that proxy. `localhost` and `127.0.0.1` are now
+  Almnc's loopback address to that proxy. `localhost` and `127.0.0.1` are now
   added to its `NO_PROXY`.
 
 ## 0.1.0 (2026-11-14)
 
 First release.
 
-- **Proxy.** `almanac` runs Claude Code through a loopback proxy that forwards
+- **Proxy.** `almnc` runs Claude Code through a loopback proxy that forwards
   every request with Claude Code's own login. A failed rewrite falls back to the
   original request.
 - **Startup layer.** Skill descriptions are collapsed to stubs and rarely used

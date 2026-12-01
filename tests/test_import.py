@@ -9,12 +9,12 @@ import zlib
 from unittest import mock
 from datetime import datetime, timedelta, timezone
 
-import helpers  # noqa: F401  (sets ALMANAC_HOME before getalmanac loads)
+import helpers  # noqa: F401  (sets ALMNC_HOME before getalmnc loads)
 from test_memory import make_repo
 
-from getalmanac import cli, importer, memory as memory_mod, project, request as rq
-from getalmanac.memory import Memory
-from getalmanac.store import State, Store
+from getalmnc import cli, importer, memory as memory_mod, project, request as rq
+from getalmnc.memory import Memory
+from getalmnc.store import State, Store
 
 SID = "aaaaaaaa-0000-4000-8000-000000000001"
 
@@ -65,7 +65,7 @@ class Transcript:
 
 class ImportBase(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="almanac-import-")
+        self.tmp = tempfile.mkdtemp(prefix="almnc-import-")
         self.addCleanup(self._close)
         self.repos = os.path.join(self.tmp, "GitHub")
         os.makedirs(self.repos)
@@ -73,7 +73,7 @@ class ImportBase(unittest.TestCase):
         self.b = make_repo(self.repos, "Beta", "https://github.com/me/beta.git")
         self.folder = os.path.join(self.tmp, "projects", "alpha-folder")
         os.makedirs(self.folder)
-        self.store = Store(os.path.join(self.tmp, "almanac.db"))
+        self.store = Store(os.path.join(self.tmp, "almnc.db"))
         self.state = State(self.store.path.with_name("state.db"))
         self.memory = Memory(self.store, self.state)
         self.scratch = os.path.join(self.tmp, "scratch")  # the test repos sit in the temp folder, so it is not the ignored one here
@@ -466,8 +466,8 @@ class Safety(ImportBase):
 
     def test_cli_dry_run(self):
         path = self.session().turn(stamp(2), "fix alpha", "ok", tool=("Edit", {"file_path": self.a + "/a.py"})).write()
-        os.environ["ALMANAC_HOME"], old = self.tmp, os.environ["ALMANAC_HOME"]
-        self.addCleanup(os.environ.__setitem__, "ALMANAC_HOME", old)
+        os.environ["ALMNC_HOME"], old = self.tmp, os.environ["ALMNC_HOME"]
+        self.addCleanup(os.environ.__setitem__, "ALMNC_HOME", old)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(cli.main(["memory", "import", path, "--dry-run", "--days", "30"]), 0)

@@ -1,4 +1,4 @@
-"""state.db is its own file with its own connection and lock, and old almanac.db files move their state across."""
+"""state.db is its own file with its own connection and lock, and old almnc.db files move their state across."""
 import json
 import os
 import sqlite3
@@ -7,17 +7,17 @@ import threading
 import time
 import unittest
 
-import helpers  # noqa: F401  (a scratch ALMANAC_HOME before anything else)
-from getalmanac.memory import Memory
-from getalmanac.store import STATE_DAYS, State, Store, migrate
+import helpers  # noqa: F401  (a scratch ALMNC_HOME before anything else)
+from getalmnc.memory import Memory
+from getalmnc.store import STATE_DAYS, State, Store, migrate
 
 ROWS = [("compact:a", json.dumps({"n": 1}), time.time() - 100), ("stubs:a", json.dumps({"ids": {}}), time.time() - 50),
         ("summary:day", json.dumps({"calls": 3}), time.time())]
 
 
 def legacy_file(tmp, rows=ROWS):
-    """An almanac.db as an older version left it: a state table next to the memory tables."""
-    path = os.path.join(tmp, "almanac.db")
+    """An almnc.db as an older version left it: a state table next to the memory tables."""
+    path = os.path.join(tmp, "almnc.db")
     db = sqlite3.connect(path)
     db.execute("create table state (key text primary key, value text not null, ts real not null)")
     db.execute("create table convo (id integer primary key)")
@@ -37,11 +37,11 @@ def tables(path):
 
 class Migration(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="almanac-split-")
+        self.tmp = tempfile.mkdtemp(prefix="almnc-split-")
         self.state_path = os.path.join(self.tmp, "state.db")
 
     def test_fresh_home_has_no_state_in_the_memory_file(self):
-        memory = Memory(Store(os.path.join(self.tmp, "almanac.db")))
+        memory = Memory(Store(os.path.join(self.tmp, "almnc.db")))
         self.addCleanup(memory.close)
         memory.state.put("k", 1)
         self.assertEqual(memory.state.get("k"), 1)
@@ -110,8 +110,8 @@ class Migration(unittest.TestCase):
 
 class Independence(unittest.TestCase):
     def test_a_state_write_is_not_blocked_by_the_memory_lock(self):
-        tmp = tempfile.mkdtemp(prefix="almanac-split-")
-        memory = Memory(Store(os.path.join(tmp, "almanac.db")))
+        tmp = tempfile.mkdtemp(prefix="almnc-split-")
+        memory = Memory(Store(os.path.join(tmp, "almnc.db")))
         self.addCleanup(memory.close)
         held, done = threading.Event(), threading.Event()
 
@@ -138,8 +138,8 @@ class Independence(unittest.TestCase):
         self.assertEqual(result, [1])
 
     def test_frozen_compute_may_read_memory_while_memory_code_writes_state(self):
-        tmp = tempfile.mkdtemp(prefix="almanac-split-")
-        memory = Memory(Store(os.path.join(tmp, "almanac.db")))
+        tmp = tempfile.mkdtemp(prefix="almnc-split-")
+        memory = Memory(Store(os.path.join(tmp, "almnc.db")))
         self.addCleanup(memory.close)
         inside, release = threading.Event(), threading.Event()
 
@@ -168,8 +168,8 @@ class Independence(unittest.TestCase):
 
 class Forget(unittest.TestCase):
     def test_forget_clears_the_conversation_in_both_files(self):
-        tmp = tempfile.mkdtemp(prefix="almanac-split-")
-        memory = Memory(Store(os.path.join(tmp, "almanac.db")))
+        tmp = tempfile.mkdtemp(prefix="almnc-split-")
+        memory = Memory(Store(os.path.join(tmp, "almnc.db")))
         self.addCleanup(memory.close)
         memory.index("lane-1", "s1", "", [{"role": "user", "content": "fix the cache"}],
                      {"content": [{"type": "text", "text": "done"}], "stop_reason": "end_turn", "usage": {}})

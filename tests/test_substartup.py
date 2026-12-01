@@ -5,9 +5,9 @@ import unittest
 
 from helpers import Rig
 
-from getalmanac import startup
-from getalmanac.memory import Memory
-from getalmanac.store import State, Store
+from getalmnc import startup
+from getalmnc.memory import Memory
+from getalmnc.store import State, Store
 from test_startup import SKILLS, body
 
 SUB = {"x-claude-code-agent-id": "a1", "x-claude-code-agent-type": "Explore", "x-claude-code-request-class": "subagent"}
@@ -22,7 +22,7 @@ def with_names(b, names):
 
 class Case(unittest.TestCase):
     def setUp(self):
-        store = Store(os.path.join(tempfile.mkdtemp(prefix="almanac-db-"), "a.db"))
+        store = Store(os.path.join(tempfile.mkdtemp(prefix="almnc-db-"), "a.db"))
         state = State(store.path.with_name("state.db"))
         self.rig = Rig(layers=[startup.SkillsLayer(), startup.ToolsLayer(), startup.SubTtlLayer()], store=store, state=state)
         Memory(store, state)  # the tables a real store has

@@ -1,0 +1,85 @@
+"""PreToolUse: run only the test modules that cover a change; merge through the inspector."""
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+import guardlib
+
+FULL_SUITE = "Run only the test modules that cover the change; CI runs the full suite."
+MERGE = "Merge with `almnc ci-merge PR SHA` after the reviewed commit is pushed; it waits for green CI and pins the head."
+
+
+UNREVIEWED = "Run the almnc:reviewer skill on this commit, then `almnc review-pass`, before opening the pull request."
+
+OPERATORS = {"&&", "||", ";", "|", "&"}
+PYTHON_NAMES = ("python", "python3", "py")
+
+
+def _segments(command):
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        tokens = command.split()
+    segment = []
+    for token in tokens:
+        if token in OPERATORS:
+            yield segment
+            segment = []
+        else:
+            segment.append(token)
+    yield segment
+
+
+def _runner_args(words, module):
+    if words[:1] == [module]:
+        return words[1:]
+    if len(words) >= 3 and words[0] in PYTHON_NAMES and words[1:3] == ["-m", module]:
+        return words[3:]
+    return None
+
+
+def _runs_whole_suite(words):
+    unittest_args = _runner_args(words, "unittest")
+    if unittest_args is not None:
+        paths = [word for i, word in enumerate(unittest_args)
+                 if not word.startswith("-") and (i == 0 or unittest_args[i - 1] != "-k")]
+        return not paths or paths[0] == "discover"
+    pytest_args = _runner_args(words, "pytest")
+    if pytest_args is not None:
+        return not any(not word.startswith("-") or word.split("=")[0] in ("-k", "-m") for word in pytest_args)
+    return False
+
+
+def _unreviewed(cwd):
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd or None, capture_output=True, text=True, timeout=5)
+    if head.returncode:
+        return False
+    home = Path(os.environ.get("ALMNC_HOME") or Path.home() / ".almnc")
+    return not (home / "reviews" / head.stdout.strip()).is_file()
+
+
+def check(tool_name, tool_input, payload):
+    if tool_name not in ("Bash", "PowerShell") or payload.get("agent_type"):
+        return None
+    cwd = payload.get("cwd")
+    for words in _segments(str(tool_input.get("command") or "")):
+        if words[:1] == ["rtk"]:
+            words = words[1:]
+        if words[:1] == ["cd"] and len(words) > 1:
+            cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(words[1]))
+            continue
+        if _runs_whole_suite(words):
+            return FULL_SUITE
+        if words[:3] == ["gh", "pr", "merge"]:
+            return {"ask": MERGE}
+        if words[:3] == ["gh", "pr", "create"] and _unreviewed(cwd):
+            return UNREVIEWED
+    return None
+
+
+if __name__ == "__main__":
+    sys.exit(guardlib.run(check, payload=True))

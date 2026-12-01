@@ -2,7 +2,7 @@ import io
 import unittest
 from contextlib import redirect_stdout
 
-from getalmanac import __version__, cli
+from getalmnc import __version__, cli
 
 
 class VersionTest(unittest.TestCase):

@@ -7,10 +7,10 @@ import unittest
 
 from helpers import Rig, sse
 
-from getalmanac import compact, startup
-from getalmanac.compact import CompactLayer
-from getalmanac.memory import Memory, MemoryLayer, ProjectLayer
-from getalmanac.store import State, Store
+from getalmnc import compact, startup
+from getalmnc.compact import CompactLayer
+from getalmnc.memory import Memory, MemoryLayer, ProjectLayer
+from getalmnc.store import State, Store
 
 SESSION_TEXT = "# Environment\n - Primary working directory: /nowhere/demo\n"
 TOOLS = [{"name": "Bash", "description": "run", "input_schema": {"type": "object"}}]
@@ -85,7 +85,7 @@ class PrefixTest(unittest.TestCase):
         self.assertEqual(prefix[2]["content"][0]["text"], compact.ACK)
         opening, gen, recent = prefix[0]["content"]  # the reminders, one outline generation, the recent exchanges
         self.assertEqual(opening["text"], "<system-reminder>rules v1</system-reminder>")
-        self.assertTrue(gen["text"].startswith("<system-reminder>\nAlmanac compacted this conversation"))
+        self.assertTrue(gen["text"].startswith("<system-reminder>\nAlmnc compacted this conversation"))
         self.assertIn("- [41] Question 1: how does part 1 of the importer work? -> Part 1 parses rows", gen["text"])
         self.assertIn("--- Exchange 6 [46] ---", recent["text"])
         self.assertIn("[tool Bash]", recent["text"])
@@ -101,7 +101,7 @@ class PrefixTest(unittest.TestCase):
         without = summary(compact.build_prefix(messages, len(messages) - 1, {0: 41}, budget_chars=6000, tools=False))
         self.assertIn("memory_read", with_tools)
         self.assertNotIn("memory_read", without)
-        self.assertIn("Almanac compacted this conversation", without)
+        self.assertIn("Almnc compacted this conversation", without)
         big = history(30)
         flat = compact.build_prefix(big, len(big) - 1, {}, budget_chars=3000, tools=False)
         self.assertIn("earlier exchanges not listed", summary(flat))
@@ -192,7 +192,7 @@ class LayerCase(unittest.TestCase):
     trigger = 2000
 
     def setUp(self):
-        self.store = Store(os.path.join(tempfile.mkdtemp(prefix="almanac-cmp-"), "a.db"))
+        self.store = Store(os.path.join(tempfile.mkdtemp(prefix="almnc-cmp-"), "a.db"))
         self.state = State(self.store.path.with_name("state.db"))
         self.addCleanup(self.store.close)
         self.memory = Memory(self.store, self.state)
@@ -220,7 +220,7 @@ class CompactLayerTest(LayerCase):
         # a system message is only accepted directly before an assistant message
         self.assertEqual([m["role"] for m in sent], ["user", "system", "assistant", "user"])
         self.assertEqual(sent[-1], messages[-1])  # the new message goes out exactly as typed
-        self.assertIn("Almanac compacted this conversation", summary(sent))
+        self.assertIn("Almnc compacted this conversation", summary(sent))
         self.assertLess(len(json.dumps(sent)), len(json.dumps(messages)) * 0.6)
         record = self.rig.records()[-1]["compaction"]
         self.assertEqual((record["covered"], record["fresh"]), (len(messages) - 1, True))
@@ -295,7 +295,7 @@ class CompactLayerTest(LayerCase):
 
     def test_a_refused_compaction_is_dropped_but_other_savings_stay(self):
         def respond(req):
-            if b"Almanac compacted this conversation" in req["body"]:
+            if b"Almnc compacted this conversation" in req["body"]:
                 return 400, {"content-type": "application/json"}, b'{"type":"error","error":{"type":"invalid_request_error"}}'
             return 200, {"content-type": "text/event-stream"}, sse()
 
@@ -316,7 +316,7 @@ class CompactLayerTest(LayerCase):
         self.assertEqual(len(self.rig.upstream.requests), 3)
 
     def test_a_refused_compaction_is_tried_again_after_the_conversation_grows(self):
-        from getalmanac import compact
+        from getalmnc import compact
         lane = "x"
         ctx = type("C", (), {"state": self.state, "lane": lane})()
         self.state.put(f"nocompact:{lane}", {"detail": "bad block", "at": 10})
@@ -329,7 +329,7 @@ class CompactLayerTest(LayerCase):
         refusal = [b'{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 250000 tokens > 200000 maximum"}}']
 
         def respond(req):
-            if b"Almanac compacted this conversation" in req["body"]:
+            if b"Almnc compacted this conversation" in req["body"]:
                 return 400, {"content-type": "application/json"}, refusal[0]
             return 200, {"content-type": "text/event-stream"}, sse()
 
@@ -532,7 +532,7 @@ class GenerationTest(LayerCase):
                 self.assertEqual(record["kept_chars"], len(json.dumps(state["prefix"][0]["content"][:state["nopen"]])))  # earlier bytes rewritten
                 self.assertIn("Earlier work, rolled up", texts[0])
                 self.assertIn("Question 3: from now on", texts[0])  # a standing decision survives the roll-up
-                self.assertIn("Almanac compacted this conversation", texts[0])  # the one that is now first carries the header
+                self.assertIn("Almnc compacted this conversation", texts[0])  # the one that is now first carries the header
                 self.assertLess(sum(map(len, texts)), outline * 0.75 + len(compact.HEADER))  # well under the budget after it
             else:
                 self.assertLessEqual(sum(map(len, texts)), outline + len(compact.HEADER))  # an append stays inside it
@@ -620,7 +620,7 @@ class GenerationTest(LayerCase):
         self.assertEqual((after["gens"][0]["lo"], after["gens"][0]["hi"]), (0, after["recent_from"]))
 
     def test_the_report_counts_appends_and_rollups(self):
-        from getalmanac import report
+        from getalmnc import report
         records = [{"kind": "messages", "compaction": {"fresh": True, "kind": "append", "kept_chars": 800, "prefix_chars": 1000, "synth": "ok"}},
                    {"kind": "messages", "compaction": {"fresh": True, "kind": "append", "kept_chars": 900, "prefix_chars": 1200, "synth": "status 500"}},
                    {"kind": "messages", "compaction": {"fresh": True, "kind": "rollup", "kept_chars": 10, "prefix_chars": 1000, "rollup_synth": "ok"}},
@@ -655,7 +655,7 @@ def results(messages):
 
 
 def stubbed(messages):
-    return [b["tool_use_id"] for b in results(messages) if str(b.get("content")).startswith("[Almanac removed")]
+    return [b["tool_use_id"] for b in results(messages) if str(b.get("content")).startswith("[Almnc removed")]
 
 
 class LongTurnTest(LayerCase):
@@ -778,7 +778,7 @@ class LongTurnTest(LayerCase):
         sent = self.go(messages + [{"role": "assistant", "content": [{"type": "text", "text": "Done."}]}, human("Now the next thing")])
         self.assertTrue(self.rig.records()[-1]["compaction"]["fresh"])
         self.assertIsNone(self.state.get(key))
-        self.assertNotIn("Almanac removed this tool result", json.dumps(sent))
+        self.assertNotIn("Almnc removed this tool result", json.dumps(sent))
 
     def test_without_a_rebuild_the_next_human_turn_keeps_the_same_stubs(self):
         self.rig.cfg["compaction"]["trigger_tokens"] = 10 ** 9
@@ -806,7 +806,7 @@ class LongTurnTest(LayerCase):
 
     def test_a_refused_body_goes_out_as_it_was(self):
         def respond(req):
-            if b"Almanac removed this tool result" in req["body"]:
+            if b"Almnc removed this tool result" in req["body"]:
                 return 400, {"content-type": "application/json"}, b'{"type":"error","error":{"type":"invalid_request_error","message":"bad block"}}'
             return 200, {"content-type": "text/event-stream"}, sse()
 
@@ -955,7 +955,7 @@ class ColdTest(LayerCase):
     def test_a_cold_main_thread_is_compacted_under_the_trigger(self):
         messages = history(14)
         sent, record = self.cold(messages, gap=4000)
-        self.assertIn("Almanac compacted this conversation", summary(sent))
+        self.assertIn("Almnc compacted this conversation", summary(sent))
         self.assertEqual(record["compaction"]["fresh"], True)
         self.assertGreater(record["cold"]["before"], record["cold"]["after"])
         self.assertEqual(record["cold"]["before"], compact.estimate(body(messages), None, messages, None))
@@ -1043,7 +1043,7 @@ class ColdTest(LayerCase):
     def test_a_refused_cold_compaction_is_not_counted(self):
         self.rig.upstream.respond = lambda req: (
             (400, {"content-type": "application/json"}, b'{"type":"error","error":{"type":"invalid_request_error"}}')
-            if b"Almanac compacted this conversation" in req["body"] else (200, {"content-type": "text/event-stream"}, sse()))
+            if b"Almnc compacted this conversation" in req["body"] else (200, {"content-type": "text/event-stream"}, sse()))
         messages = history(14)
         sent, record = self.cold(messages)
         self.assertEqual(sent, messages)  # the original went out

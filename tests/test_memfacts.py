@@ -4,8 +4,8 @@ from unittest import mock
 import test_import as ti
 import test_semantic as tsem
 
-from getalmanac import config, semantic, summarize
-from getalmanac.memory import FACTS
+from getalmnc import config, semantic, summarize
+from getalmnc.memory import FACTS
 
 
 class Base(ti.ImportBase):

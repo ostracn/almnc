@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from getalmanac.mcp import committed_source
+from getalmnc.mcp import committed_source
 
 
 class CommittedSourceTest(unittest.TestCase):

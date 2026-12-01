@@ -7,7 +7,7 @@ import unittest
 from test_keepalive import Case as KeepaliveCase
 from test_playbook import Home
 
-from getalmanac import cli, config, mcp, report
+from getalmnc import cli, config, mcp, report
 
 
 class Boom(Exception):

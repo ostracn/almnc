@@ -2,7 +2,7 @@ import json
 import unittest
 
 from helpers import Rig, SESSION
-from getalmanac import report
+from getalmnc import report
 
 
 def rec(ts, agent="", lane="m", model="claude-sonnet-5", usage=None, **more):

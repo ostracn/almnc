@@ -5,8 +5,8 @@ from unittest import mock
 
 from helpers import Rig
 
-from getalmanac import config, startup
-from getalmanac.strip import StripLayer
+from getalmnc import config, startup
+from getalmnc.strip import StripLayer
 
 CFG = copy.deepcopy(config.DEFAULTS)
 MEM = "mcp__plugin_claude-mem_mcp-search__"
@@ -80,7 +80,7 @@ class StripTest(unittest.TestCase):
 
 
 class BannerTest(unittest.TestCase):
-    """A plugin that stays installed but whose rules Almanac now supplies: its mode banner is cut, its skills stay listed."""
+    """A plugin that stays installed but whose rules Almnc now supplies: its mode banner is cut, its skills stay listed."""
 
     def test_a_mode_banner_and_its_rules_are_cut_from_every_kind_of_hook_text(self):
         cfg = copy.deepcopy(CFG)

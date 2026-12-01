@@ -4,10 +4,10 @@ import unittest
 
 from helpers import Rig, playbook
 from test_playbook import ASK, Home, SetProject, body, call, human, make, result, said
-from getalmanac import request as rq
-from getalmanac.memory import Memory
-from getalmanac.playbook_layer import PlaybookLayer
-from getalmanac.store import State, Store
+from getalmnc import request as rq
+from getalmnc.memory import Memory
+from getalmnc.playbook_layer import PlaybookLayer
+from getalmnc.store import State, Store
 
 OLD = "refactor the parser module so it streams"
 NEW = "now tidy the changelog wording a bit"
@@ -57,7 +57,7 @@ class NudgeTest(Home):
         self.assertEqual(nudges(self.next_turn(self.rig(), OLD, 10)), [])
 
     def test_not_when_playbook_save_was_called(self):
-        self.assertEqual(nudges(self.next_turn(self.rig(), OLD, 30, names=["mcp__almanac__playbook_save"])), [])
+        self.assertEqual(nudges(self.next_turn(self.rig(), OLD, 30, names=["mcp__almnc__playbook_save"])), [])
 
     def test_not_when_a_playbook_matched_that_turn(self):
         playbook.save(make())

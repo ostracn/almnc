@@ -4,8 +4,8 @@ import unittest
 
 from helpers import Rig, SESSION, sse
 
-from getalmanac import report
-from getalmanac.keepalive import Keepalive, ping_body, ping_tokens
+from getalmnc import report
+from getalmnc.keepalive import Keepalive, ping_body, ping_tokens
 
 TOKEN = "Bearer secret-login-do-not-store"
 USAGE = {"input_tokens": 3, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 5000, "output_tokens": 1}
@@ -252,7 +252,7 @@ class PrivacyTest(Case):
     def test_login_is_never_written_to_disk(self):
         self.real()
         self.fire()
-        files = [self.rig.log_path] + [os.path.join(d, f) for d, _, names in os.walk(os.environ["ALMANAC_HOME"]) for f in names]
+        files = [self.rig.log_path] + [os.path.join(d, f) for d, _, names in os.walk(os.environ["ALMNC_HOME"]) for f in names]
         for path in files:
             with open(path, "rb") as handle:
                 self.assertNotIn(b"secret-login-do-not-store", handle.read(), path)

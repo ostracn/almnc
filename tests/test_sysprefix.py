@@ -9,10 +9,10 @@ import tempfile
 from helpers import Rig, config
 from test_startup import body as startup_body
 
-from getalmanac import report, request as rq, startup
-from getalmanac.memory import Memory
-from getalmanac.store import Store
-from getalmanac.sysprefix import SysPrefixLayer
+from getalmnc import report, request as rq, startup
+from getalmnc.memory import Memory
+from getalmnc.store import Store
+from getalmnc.sysprefix import SysPrefixLayer
 
 MCP = "# MCP Server Instructions\n\nThe following MCP servers have provided instructions:\n\n## docs\nUse docs well.\n\n"
 ADVISOR = "# Advisor Tool\n\nYou have an advisor.\n\n"
@@ -132,7 +132,7 @@ class SysPrefixTest(unittest.TestCase):
         self.assertEqual(dump(a), dump(b))
 
     def stack(self):
-        store = Store(os.path.join(tempfile.mkdtemp(prefix="almanac-db-"), "a.db"))
+        store = Store(os.path.join(tempfile.mkdtemp(prefix="almnc-db-"), "a.db"))
         memory = Memory(store)  # the layers read usage from the library rows and conversations
         rig = Rig(layers=[startup.SkillsLayer(), startup.AgentsLayer(), startup.ToolsLayer(), SysPrefixLayer()],
                   store=store, state=memory.state, overrides={"startup.system_prefix": True})

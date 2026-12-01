@@ -13,10 +13,10 @@ from unittest import mock
 
 from helpers import mine, playbook
 
-from getalmanac import config, library
-from getalmanac.memory import Memory
-from getalmanac.project import Projects
-from getalmanac.store import Store
+from getalmnc import config, library
+from getalmnc.memory import Memory
+from getalmnc.project import Projects
+from getalmnc.store import Store
 
 PULL = ["Bash: git pull", "Bash: python build.py"]
 FORMS = ["Bash: git status", "Bash: python -m pytest", "Bash: npm run build"]  # the step form: rtk unwrapped, flags and cd dropped
@@ -73,14 +73,14 @@ def write_session(base, folder, sid, turns, cwd=CWD, extra=(), when=None):
 
 
 class Home(unittest.TestCase):
-    """A fresh ALMANAC_HOME, home folder and Claude config folder for each test."""
+    """A fresh ALMNC_HOME, home folder and Claude config folder for each test."""
 
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="almanac-mine-"))
-        self.cfg_dir, self.user_home, self.alm = self.tmp / "cfg", self.tmp / "home", self.tmp / "almanac"
+        self.tmp = Path(tempfile.mkdtemp(prefix="almnc-mine-"))
+        self.cfg_dir, self.user_home, self.alm = self.tmp / "cfg", self.tmp / "home", self.tmp / "almnc"
         for p in (self.cfg_dir, self.user_home, self.alm):
             p.mkdir()
-        patches = [mock.patch.dict(os.environ, {"ALMANAC_HOME": str(self.alm), "CLAUDE_CONFIG_DIR": str(self.cfg_dir)}),
+        patches = [mock.patch.dict(os.environ, {"ALMNC_HOME": str(self.alm), "CLAUDE_CONFIG_DIR": str(self.cfg_dir)}),
                    mock.patch("pathlib.Path.home", return_value=self.user_home)]
         for p in patches:
             p.start()
@@ -97,7 +97,7 @@ class Home(unittest.TestCase):
 class LibraryCandidateTest(Home):
     def entries(self, *rows, project="p", names=()):
         """rows: (prompt, route, uses, superseded_by); written to the store `mine` opens. names: {project key: name} to know."""
-        store = Store(self.alm / "almanac.db")
+        store = Store(self.alm / "almnc.db")
         Memory(store)  # the tables of the conversations and the library
         Projects(store)
         for key, name in dict(names).items():
@@ -144,7 +144,7 @@ class LibraryCandidateTest(Home):
         self.assertEqual(c["count"], 3)  # the one the transcripts found
 
     def test_the_step_form_of_a_found_candidate_is_compared_with_the_step_form(self):
-        store = Store(self.alm / "almanac.db")
+        store = Store(self.alm / "almnc.db")
         Memory(store)  # the tables of the conversations and the library
         store.run("insert into library (convo, seq, project, prompt, route, uses, created, updated, calls) values (1,0,'p','ship it',?,2,1,1,5)",
                   (json.dumps(FORMS),))
@@ -171,7 +171,7 @@ class LibraryCandidateTest(Home):
     def test_a_locked_database_gives_no_library_candidates(self):
         self.three_sessions()
         self.entries(("refresh the build output", PULL, 2, 0))
-        with mock.patch("getalmanac.library.candidates", side_effect=sqlite3.OperationalError("database is locked")):
+        with mock.patch("getalmnc.library.candidates", side_effect=sqlite3.OperationalError("database is locked")):
             (c,) = self.mined()
         self.assertEqual(c["count"], 3)
 
@@ -187,7 +187,7 @@ class LibraryCandidateTest(Home):
 
     def test_no_database_is_fine_and_is_not_created(self):
         self.assertEqual(self.mined(), [])
-        self.assertFalse((self.alm / "almanac.db").exists())
+        self.assertFalse((self.alm / "almnc.db").exists())
 
 
 if __name__ == "__main__":

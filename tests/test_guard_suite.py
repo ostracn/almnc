@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "src", "getalmanac", "bundle", "guard", "scripts")
+SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "src", "getalmnc", "bundle", "guard", "scripts")
 
 
 def run(tool, command, agent_type=None):
@@ -68,14 +68,14 @@ class SuiteGuard(unittest.TestCase):
         self.assertIn("ask", json.dumps(data))
 
     def test_inspect_merge_is_allowed(self):
-        code, out, _ = run("Bash", "almanac inspect-merge x#1")
+        code, out, _ = run("Bash", "almnc inspect-merge x#1")
         self.assertEqual(code, 0)
         self.assertEqual(out, "")
 
     def test_builder_bypasses_every_rule(self):
         for command in ("python -m unittest discover -s tests", "pytest", "gh pr merge 170 --merge",
-                        "almanac inspect-merge x#1"):
-            self.assertEqual(run("Bash", command, agent_type="almanac:builder")[0], 0, command)
+                        "almnc inspect-merge x#1"):
+            self.assertEqual(run("Bash", command, agent_type="almnc:builder")[0], 0, command)
 
     def test_bad_input_is_allowed(self):
         self.assertEqual(run_raw("not json")[0], 0)
@@ -103,7 +103,7 @@ class PrCreateNeedsReview(unittest.TestCase):
         payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd or self.repo)}
         if agent_type:
             payload["agent_type"] = agent_type
-        env = dict(os.environ, ALMANAC_HOME=str(self.home))
+        env = dict(os.environ, ALMNC_HOME=str(self.home))
         done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "suite_guard.py")], input=json.dumps(payload),
                               capture_output=True, text=True, env=env)
         return done.returncode, done.stderr
@@ -128,7 +128,7 @@ class PrCreateNeedsReview(unittest.TestCase):
 
     def test_only_command_position_and_main_thread_are_checked(self):
         self.assertEqual(self.create("echo gh pr create")[0], 0)
-        self.assertEqual(self.create("gh pr create", agent_type="almanac:builder")[0], 0)
+        self.assertEqual(self.create("gh pr create", agent_type="almnc:builder")[0], 0)
 
     def other_repo(self):
         other = self.home.parent / "other"

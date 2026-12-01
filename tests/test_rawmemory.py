@@ -8,10 +8,10 @@ import unittest
 from helpers import sse
 
 import test_compact as tc
-from getalmanac import compact, mcp
-from getalmanac import memory as memory_mod
-from getalmanac.memory import Memory
-from getalmanac.store import State, Store
+from getalmnc import compact, mcp
+from getalmnc import memory as memory_mod
+from getalmnc.memory import Memory
+from getalmnc.store import State, Store
 
 
 def reading(memory, **args):
@@ -30,7 +30,7 @@ FINAL = {"content": [{"type": "text", "text": "The importer fails on a bad row."
 
 class StoreCase(unittest.TestCase):
     def setUp(self):
-        self.store = Store(os.path.join(tempfile.mkdtemp(prefix="almanac-raw-"), "a.db"))
+        self.store = Store(os.path.join(tempfile.mkdtemp(prefix="almnc-raw-"), "a.db"))
         self.state = State(self.store.path.with_name("state.db"))
         self.addCleanup(self.store.close)
         self.memory = Memory(self.store, self.state)
@@ -139,7 +139,7 @@ class PagingTest(StoreCase):
         self.assertNotIn("ghp_aaaa", reading(self.memory, result="toolu_x"))
 
     def test_by_default_nothing_is_dropped_or_cut_for_size(self):
-        from getalmanac import memory as mem
+        from getalmnc import memory as mem
 
         self.assertEqual((mem.RAW_BYTES, mem.RAW_LIMIT), (0, 0))
         big = "x" * 500000 + "END"
@@ -148,7 +148,7 @@ class PagingTest(StoreCase):
         self.assertEqual(self.memory.raw("toolu_big"), big)
 
     def test_the_size_cap_in_prune_drops_the_oldest_first(self):
-        from getalmanac import memory as mem
+        from getalmnc import memory as mem
 
         old = mem.RAW_BYTES
         mem.RAW_BYTES = 20000

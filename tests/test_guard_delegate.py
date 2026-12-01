@@ -4,7 +4,7 @@ import subprocess
 import sys
 import unittest
 
-SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "src", "getalmanac", "bundle", "guard", "scripts")
+SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "src", "getalmnc", "bundle", "guard", "scripts")
 
 
 def run(tool, agent_type=None, **tool_input):
@@ -26,13 +26,13 @@ class DelegateGuard(unittest.TestCase):
             code, err = run(tool, **args)
             self.assertEqual(code, 2, tool)
             if tool == "Write":
-                self.assertIn("almanac:builder", err)
-                self.assertIn("including multi-file changes), or to almanac:architect only for debugging", err)
+                self.assertIn("almnc:builder", err)
+                self.assertIn("including multi-file changes), or to almnc:architect only for debugging", err)
 
     def test_main_thread_edit_spanning_lines_is_blocked(self):
         code, err = run("Edit", file_path="app.ts", old_string="a\nb", new_string="c")
         self.assertEqual(code, 2)
-        self.assertIn("almanac:builder", err)
+        self.assertIn("almnc:builder", err)
         self.assertEqual(run("Edit", file_path="app.ts", old_string="\na\n", new_string="\nb\nc\n")[0], 2)
 
     def test_main_thread_one_line_edit_is_allowed(self):
@@ -45,7 +45,7 @@ class DelegateGuard(unittest.TestCase):
         self.assertEqual(run("MultiEdit", file_path="app.py", edits=two)[0], 2)
 
     def test_builder_and_non_code_files_are_allowed(self):
-        self.assertEqual(run("Write", "almanac:builder", file_path="app.py", content="x = 1\n")[0], 0)
+        self.assertEqual(run("Write", "almnc:builder", file_path="app.py", content="x = 1\n")[0], 0)
         self.assertEqual(run("Write", file_path="README.md", content="# hi\n")[0], 0)
         self.assertEqual(run("Edit", file_path="notes.txt", old_string="a\nb", new_string="c")[0], 0)
 

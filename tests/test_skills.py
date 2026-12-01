@@ -9,9 +9,9 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-import helpers  # noqa: F401  (sets a temporary ALMANAC_HOME)
+import helpers  # noqa: F401  (sets a temporary ALMNC_HOME)
 
-from getalmanac import cli, skills
+from getalmnc import cli, skills
 
 # Reads verdict.txt in the scanned folder: "SAFE 5", "CAUTION 30", "DO_NOT_INSTALL 90", "ERROR" or "JUNK".
 FAKE = r'''
@@ -49,14 +49,14 @@ def make_skill(root, name, verdict=None, extra=None):
 
 class Base(unittest.TestCase):
     def setUp(self):
-        self.tmp = Path(tempfile.mkdtemp(prefix="almanac-skill-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="almnc-skill-"))
         fake = self.tmp / "fake_scanner.py"
         fake.write_text(FAKE)
         self.log = self.tmp / "calls.log"
         self.claude = self.tmp / "claude"
-        self.env = mock.patch.dict(os.environ, {"ALMANAC_SKILLSPECTOR": json.dumps([sys.executable, str(fake)]),
+        self.env = mock.patch.dict(os.environ, {"ALMNC_SKILLSPECTOR": json.dumps([sys.executable, str(fake)]),
                                                 "FAKE_LOG": str(self.log), "CLAUDE_CONFIG_DIR": str(self.claude),
-                                                "ALMANAC_HOME": str(self.tmp / "home")})
+                                                "ALMNC_HOME": str(self.tmp / "home")})
         self.env.start()
         self.addCleanup(self.env.stop)
         self.src = self.tmp / "src"
@@ -306,7 +306,7 @@ class Launch(Base):
         text, started = self.launch()
         self.assertEqual(started, [2])
         self.assertIn("s0 (skill): CAUTION, score 30/100", text)
-        self.assertIn("almanac skill scan", text)
+        self.assertIn("almnc skill scan", text)
         self.worker(5)
         self.assertEqual(self.scans(), 7)
         text, started = self.launch()
@@ -546,7 +546,7 @@ class Bundle(Base):
         self.assertIn("--replace", text)
         self.assertEqual(self.add(str(self.src), bundle=True, name="mine", accept_caution=True, replace=True)[0], 1)
         self.assertEqual(len(self.sources()), 1)  # replaced, not repeated
-        self.assertEqual(self.add(str(self.src), bundle=True, name="almanac")[0], skills.ERROR)
+        self.assertEqual(self.add(str(self.src), bundle=True, name="almnc")[0], skills.ERROR)
 
     def test_a_picked_skill_comes_without_agents_or_servers_and_the_launch_check_knows_it(self):
         self.plugin()
@@ -607,7 +607,7 @@ class Update(Base):
         rc, text, _ = self.run_update(heads)
         self.assertEqual(rc, 1, text)
         self.assertIn("a: newer (11111111 -> 99999999)", text)
-        self.assertIn("almanac skill add --bundle https://github.com/o/a.git --name a --replace", text)
+        self.assertIn("almnc skill add --bundle https://github.com/o/a.git --name a --replace", text)
         self.assertIn("--bundle https://github.com/o/b.git --name b --skill pick --replace", text)
         self.assertIn("old Changed cell): rewired", text)
         self.assertIn("c: could not check (boom)", text)
@@ -674,8 +674,8 @@ class ImportBundle(Base):
             (old / name / ".claude-plugin").mkdir()
             (old / name / ".claude-plugin" / "plugin.json").write_text('{"name": "%s"}' % name)
         (old / "stray").mkdir()
-        (old / "almanac" / ".claude-plugin").mkdir(parents=True)  # an older copy of the package's own plugin
-        (old / "almanac" / ".claude-plugin" / "plugin.json").write_text('{"name": "almanac"}')
+        (old / "almnc" / ".claude-plugin").mkdir(parents=True)  # an older copy of the package's own plugin
+        (old / "almnc" / ".claude-plugin" / "plugin.json").write_text('{"name": "almnc"}')
         (old / "SOURCES.md").write_text("rows")
         mine = self.tmp / "home" / "bundle"
         (mine / "two" / ".claude-plugin").mkdir(parents=True)
@@ -684,7 +684,7 @@ class ImportBundle(Base):
         self.assertEqual(skills.import_bundle(old, out=lines.append), 0)
         self.assertEqual(sorted(p.name for p in mine.iterdir()), ["SOURCES.md", "one", "two"])
         self.assertIn("kept two", " ".join(lines))
-        self.assertIn("skipped almanac", " ".join(lines))
+        self.assertIn("skipped Almnc", " ".join(lines))
         self.assertEqual((mine / "SOURCES.md").read_bytes(), b"rows")
         self.assertIn('"mine"', (mine / "two" / ".claude-plugin" / "plugin.json").read_text())
         self.assertTrue((mine / "one" / "skills" / "s" / "SKILL.md").is_file())
@@ -693,7 +693,7 @@ class ImportBundle(Base):
 
 
 class Pack(Base):
-    def test_the_package_ships_no_pack_and_the_one_in_the_almanac_folder_is_read(self):
+    def test_the_package_ships_no_pack_and_the_one_in_the_almnc_folder_is_read(self):
         self.assertEqual((skills.pack_file(), skills.load_pack()), (self.tmp / "home" / "pack.json", []))
         sha = "a" * 40
         (self.tmp / "home" / "pack.json").write_text(json.dumps({"entries": [

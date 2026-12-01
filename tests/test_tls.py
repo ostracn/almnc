@@ -5,7 +5,7 @@ import unittest
 
 from helpers import Rig
 
-from getalmanac import launcher, tls
+from getalmnc import launcher, tls
 
 
 def connect(port, target, token=None):
@@ -13,7 +13,7 @@ def connect(port, target, token=None):
     sock = socket.create_connection(("127.0.0.1", port), timeout=10)
     auth = ""
     if token is not None:
-        auth = "Proxy-Authorization: Basic " + base64.b64encode(f"almanac:{token}".encode()).decode() + "\r\n"
+        auth = "Proxy-Authorization: Basic " + base64.b64encode(f"almnc:{token}".encode()).decode() + "\r\n"
     sock.sendall(f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n{auth}\r\n".encode())
     head = b""
     while b"\r\n\r\n" not in head:
@@ -55,9 +55,9 @@ class HttpsModeTest(unittest.TestCase):
 
     def test_a_token_with_non_ascii_characters_is_refused_not_a_crash(self):
         import base64
-        header = "Basic " + base64.b64encode("almanac:café".encode()).decode()
+        header = "Basic " + base64.b64encode("almnc:café".encode()).decode()
         self.assertFalse(self.session.authorized(header))
-        self.assertTrue(self.session.authorized("Basic " + base64.b64encode(f"almanac:{self.session.token}".encode()).decode()))
+        self.assertTrue(self.session.authorized("Basic " + base64.b64encode(f"almnc:{self.session.token}".encode()).decode()))
 
     def test_the_upstream_host_is_decrypted_and_served_by_the_proxy(self):
         self.rig.upstream.respond = lambda req: (200, {"content-type": "application/json"}, b'{"hello":1}')
@@ -92,7 +92,7 @@ class HttpsModeTest(unittest.TestCase):
         env = launcher.https_env(self.session, 4321, parent=parent)
         self.assertNotIn("ANTHROPIC_BASE_URL", env)
         self.assertNotIn("_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL", env)
-        self.assertEqual(env["HTTPS_PROXY"], f"http://almanac:{self.session.token}@127.0.0.1:4321")
+        self.assertEqual(env["HTTPS_PROXY"], f"http://almnc:{self.session.token}@127.0.0.1:4321")
         self.assertEqual(env["NODE_EXTRA_CA_CERTS"], str(self.session.bundle))
         self.assertEqual(env["NO_PROXY"], "corp.example,localhost,127.0.0.1,::1")  # nothing may bypass for the upstream
 

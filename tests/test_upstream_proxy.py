@@ -14,8 +14,8 @@ from unittest import mock
 
 from helpers import Rig, sse
 
-from getalmanac import cli, config, launcher, tls, upstream
-from getalmanac import proxy as proxy_mod
+from getalmnc import cli, config, launcher, tls, upstream
+from getalmnc import proxy as proxy_mod
 from test_proxy import BODY
 from test_tls import connect, read_all
 
@@ -123,7 +123,7 @@ class ThroughTheProxyTest(Case):
         self.assertEqual(rig.upstream.requests[-1]["path"], "/raw")
 
     @unittest.skipUnless(tls.find_openssl(), "needs the openssl program")
-    def test_hosts_almanac_does_not_read_are_tunnelled_through_the_proxy_as_well(self):
+    def test_hosts_almnc_does_not_read_are_tunnelled_through_the_proxy_as_well(self):
         self.env(HTTPS_PROXY=self.fake.url)
         rig = Rig()
         self.addCleanup(rig.close)
@@ -163,8 +163,8 @@ class LoginTest(Case):
         rig.records()
         self.assertEqual(self.fake.seen[0][1]["proxy-authorization"], "Basic " + ENCODED)
         self.assertNotIn("proxy-authorization", rig.upstream.requests[0]["headers"])
-        env = {"ALMANAC_UPSTREAM": rig.upstream.url, "HTTPS_PROXY": f"http://{LOGIN}@127.0.0.1:{self.fake.port}"}
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, mock.patch.dict(os.environ, {"ALMANAC_HOME": home, **env}):
+        env = {"ALMNC_UPSTREAM": rig.upstream.url, "HTTPS_PROXY": f"http://{LOGIN}@127.0.0.1:{self.fake.port}"}
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home, mock.patch.dict(os.environ, {"ALMNC_HOME": home, **env}):
             (config.home() / "config.json").write_text(json.dumps({"upstream_proxy": f"http://{LOGIN}@proxy.example:3128"}))
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
@@ -176,7 +176,7 @@ class LoginTest(Case):
         for text in (shown, str(rig.proxy.hop), json.dumps(rig.proxy.health())):
             self.assertNotIn("s3cret", text)
             self.assertNotIn(ENCODED, text)
-        for root in (os.environ["ALMANAC_HOME"], os.path.dirname(rig.log_path)):
+        for root in (os.environ["ALMNC_HOME"], os.path.dirname(rig.log_path)):
             for folder, _, names in os.walk(root):
                 for name in names:
                     with open(os.path.join(folder, name), "rb") as handle:
@@ -199,7 +199,7 @@ class DoctorTest(Case):
 
     def doctor(self, **env):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
-            values = {"ALMANAC_HOME": home, "ALMANAC_UPSTREAM": self.rig_url, **env}
+            values = {"ALMNC_HOME": home, "ALMNC_UPSTREAM": self.rig_url, **env}
             with mock.patch.dict(os.environ, values), contextlib.redirect_stdout(io.StringIO()) as out:
                 code = cli._doctor([])
         return code, out.getvalue()
@@ -263,9 +263,9 @@ class LauncherTest(unittest.TestCase):
     def test_the_childs_proxy_is_never_taken_as_the_upstream_proxy(self):
         cfg = config.load()
         session = SimpleNamespace(host="api.anthropic.com", bundle="trust.pem",
-                                  proxy_url=lambda port: f"http://almanac:tok@127.0.0.1:{port}")
+                                  proxy_url=lambda port: f"http://almnc:tok@127.0.0.1:{port}")
         env = launcher.https_env(session, 4321, parent=self.PARENT)
-        self.assertEqual(env["HTTPS_PROXY"], "http://almanac:tok@127.0.0.1:4321")
+        self.assertEqual(env["HTTPS_PROXY"], "http://almnc:tok@127.0.0.1:4321")
         self.assertEqual(env["NO_PROXY"], "corp.local,.test,localhost,127.0.0.1,::1")  # as before
         self.assertEqual(upstream.find(cfg, "api.anthropic.com", self.PARENT).label, "corp.example:3128")
         self.assertIsNone(upstream.find(cfg, "api.anthropic.com", env))  # no loop back into this process
@@ -275,7 +275,7 @@ class LauncherTest(unittest.TestCase):
             self.addCleanup(rig.close)
         self.assertEqual(rig.proxy.hop.label, "corp.example:3128")
 
-    def test_the_child_in_plain_mode_reaches_almanac_directly_and_keeps_its_proxy(self):
+    def test_the_child_in_plain_mode_reaches_almnc_directly_and_keeps_its_proxy(self):
         parent = {"HTTPS_PROXY": "http://corp.example:3128", "no_proxy": "a.example", "NO_PROXY": "b.example"}
         env = launcher.child_env("http://127.0.0.1:1", parent=parent)
         self.assertEqual(env["NO_PROXY"], "a.example,b.example,localhost,127.0.0.1,::1")
