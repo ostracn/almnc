@@ -875,7 +875,7 @@ class HandoffTest(CloudCase):
         ring.get_password.return_value = None
         with mock.patch.object(cloud, "_keyring", return_value=ring):
             key = cloud.handoff_key()
-        ring.set_password.assert_called_once_with("almnc", "cloud-handoff", key)
+        ring.set_password.assert_called_once_with("almanac", "cloud-handoff", key)
         self.assertFalse((config.home() / "cloud.key").exists())
 
     def test_watchdog_prints_the_key_line_and_the_prompt_the_check(self):

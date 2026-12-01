@@ -64,7 +64,7 @@ SKEW = 300  # seconds a signed time may be ahead of the watchdog's clock
 OPEN = ("import hmac,hashlib,json,os,re,base64,subprocess as p,tempfile as f,time,calendar;k=os.environ['ALMNC_HANDOFF_KEY'];assert k;K=k.encode();"
         "h=lambda a,b:hmac.new(a,b,hashlib.sha256).digest();g=lambda *a,**w:p.check_output(('git',)+a,**w);"
         "s=json.loads(g('show','FETCH_HEAD:almnc-handoff.sealed'));n=bytes.fromhex(s['nonce']);c=base64.b64decode(s['ct']);"
-        "assert s['v']==1 and len(n)==16 and hmac.compare_digest(bytes.fromhex(s['tag']),h(h(K,b'mac'),b'almnc-sealed-v1'+n+c));"
+        "assert s['v']==1 and len(n)==16 and hmac.compare_digest(bytes.fromhex(s['tag']),h(h(K,b'mac'),b'almanac-sealed-v1'+n+c));"
         "e=h(K,b'enc');d=json.loads(bytes(a^b for a,b in zip(c,b''.join(h(e,n+i.to_bytes(8,'big')) for i in range(len(c)//32+1)))));m=d['meta'];"
         "b=m['base_commit'];assert re.fullmatch('[0-9a-f]+',b) and g('rev-parse','FETCH_HEAD^').decode().strip()==b;"
         "assert calendar.timegm(time.strptime(m['time'],'" + TIME_FORMAT + "'))<=time.time()+" + str(SKEW) + ";"
@@ -93,10 +93,10 @@ def handoff_key() -> str:
     ring = _keyring()
     if ring:
         try:
-            got = ring.get_password("almnc", "cloud-handoff")
+            got = ring.get_password("almanac", "cloud-handoff")
             if not got:
                 got = secrets.token_hex(32)
-                ring.set_password("almnc", "cloud-handoff", got)
+                ring.set_password("almanac", "cloud-handoff", got)
             return got
         except Exception:  # no usable backend (a bare Linux session): use the file
             pass
@@ -130,7 +130,7 @@ def _xor(data, stream) -> bytes:
 
 
 def _tag(key, nonce, ct) -> bytes:
-    return hmac.new(hmac.new(key, b"mac", hashlib.sha256).digest(), b"almnc-sealed-v1" + nonce + ct, hashlib.sha256).digest()
+    return hmac.new(hmac.new(key, b"mac", hashlib.sha256).digest(), b"almanac-sealed-v1" + nonce + ct, hashlib.sha256).digest()
 
 
 def seal(plain, key, nonce=None) -> str:
