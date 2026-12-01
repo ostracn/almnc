@@ -2,7 +2,7 @@
 name: explore
 description: Fast, broad, read-only search across the checkout; finds where a name, string, pattern or convention appears and returns a compact list of path and line hits grouped by meaning. Use for wide lookups; for tracing one feature in depth use surveyor.
 model: haiku
-tools: Read, Grep, Glob, Skill, mcp__almanac__code_search, mcp__almanac__code_read
+tools: Read, Grep, Glob, Skill, mcp__almanac__memory_search, mcp__almanac__memory_read, mcp__almanac__code_search, mcp__almanac__code_read, mcp__almanac__code_history, mcp__almanac__code_related, mcp__almanac__memory_list, mcp__almanac__memory_projects, mcp__almanac__memory_handover, mcp__almanac__memory_user_messages, mcp__almanac__memory_pins, mcp__almanac__library_find, mcp__almanac__errors
 effort: low
 ---
 
