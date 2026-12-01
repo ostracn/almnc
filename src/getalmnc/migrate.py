@@ -1,12 +1,17 @@
+import os
 import shutil
 import sqlite3
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
 OLD_KEY = "git:github.com/vssehdave/almanac"
 NEW_KEY = "git:github.com/vssehdave/almnc"
 NEW_NAME = "almnc"
+LOCK_NAME = ".almnc.migrate.lock"
+LOCK_WAIT_SECONDS = 10
+LOCK_POLL_SECONDS = 0.05
 OLD_DB = "almanac.db"
 NEW_DB = "almnc.db"
 
@@ -15,15 +20,42 @@ def move_legacy(home: Path) -> None:
     old = home.parent / ".almanac"
     if not old.is_dir() or home.exists():
         return
-    backup = home.parent / f".almanac.bak-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+    lock = home.parent / LOCK_NAME
+    if not _acquire(lock):
+        return
+    try:
+        if old.is_dir() and not home.exists():
+            _move(home, old)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def _acquire(lock: Path) -> bool:
+    deadline = time.monotonic() + LOCK_WAIT_SECONDS
+    while True:
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return True
+        except FileExistsError:
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(LOCK_POLL_SECONDS)
+
+
+def _move(home: Path, old: Path) -> None:
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    backup = home.parent / f".almanac.bak-{stamp}-{os.getpid()}"
     try:
         shutil.copytree(old, backup)
     except OSError as err:
         shutil.rmtree(backup, ignore_errors=True)
+        if home.exists():
+            return
         _stop(home, old, err)
     try:
         old.rename(home)
     except OSError as err:
+        shutil.rmtree(backup, ignore_errors=True)
         _stop(home, old, err)
     try:
         for suffix in ("", "-wal", "-shm"):
@@ -37,7 +69,6 @@ def move_legacy(home: Path) -> None:
 
 
 def _stop(home: Path, old: Path, err: OSError) -> None:
-    shutil.rmtree(home, ignore_errors=True)
     print(f"Almnc: could not move {old} to {home} ({err}). Stop the running almanac proxy, then run again. "
           f"Your data is still in {old}.", file=sys.stderr)
     raise SystemExit(1)
