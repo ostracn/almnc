@@ -236,6 +236,20 @@ class Safety(ImportBase):
         self.assertEqual([l["status"] for l in self.leaves()], ["noise", "done"])
         self.assertEqual([r["text"] for r in self.memory.user_messages(convo_id=1)], ["Check the parser"])
 
+    def test_a_typed_prompt_after_an_unanswered_command_is_its_own_turn(self):
+        t = self.session()
+        t._add("user", "user", "<command-name>/build</command-name>", stamp(2), promptId="p1")
+        t._add("user", "user", "Check the parser", stamp(2), promptId="p2")
+        t._add("assistant", "assistant", "Done.", stamp(2))
+        self.assertEqual(len(importer.load(t.write())["messages"]), 3)
+
+    def test_a_commands_generated_body_stays_in_its_turn(self):
+        t = self.session()
+        t._add("user", "user", "<command-name>/build</command-name>", stamp(2), promptId="p1")
+        t._add("user", "user", "Always use the plugin conventions.", stamp(2), promptId="p1")
+        t._add("assistant", "assistant", "Done.", stamp(2))
+        self.assertEqual(len(importer.load(t.write())["messages"]), 2)
+
     def test_incomplete_text_block_leaves_the_exchange_open(self):
         t = self.session()
         t._add("user", "user", "Check the parser", stamp(2))

@@ -89,14 +89,16 @@ def _local_command(content, state) -> bool:
     return False
 
 
-def _same_message(previous, current):
+def _same_message(previous, current, same_prompt=True):
     if previous["role"] != current["role"]:
         return False
     if current["role"] == "assistant":
         return True
     if rq.is_tool_result(previous) or rq.is_tool_result(current):
         return rq.is_tool_result(previous) and rq.is_tool_result(current)
-    # Keep a command's generated body attached so typed_parts can exclude it.
+    # Keep a command's generated body attached so typed_parts can exclude it; a prompt typed after it has its own promptId.
+    if not same_prompt:
+        return False
     for block in reversed(previous["content"]):
         text = (block.get("text") or "").lstrip()
         if block.get("type") == "text" and text and not text.startswith(rq.REMINDER):
@@ -110,6 +112,7 @@ def load(path) -> dict:
     Claude Code writes one line per content block; blocks of one reply (and the results of parallel tool calls)
     are joined into one message. Thinking blocks, meta lines and sidechains are dropped."""
     messages, stamps, cwds, session, start, local = [], [], [], "", "", [False]
+    prompts = []  # the promptId of each message's first line
     with open(path, encoding="utf-8", errors="replace") as handle:
         for raw in handle:
             try:
@@ -138,10 +141,12 @@ def load(path) -> dict:
                 continue
             role = body["role"]
             message = {"role": role, "content": list(content)}
-            if messages and _same_message(messages[-1], message):
+            prompt = str(line.get("promptId") or "")
+            if messages and _same_message(messages[-1], message, prompt == prompts[-1]):
                 messages[-1]["content"].extend(content)
             else:
                 messages.append(message)
+                prompts.append(prompt)
                 stamps.append(_time(line.get("timestamp")))
                 cwds.append(str(line.get("cwd") or ""))
     return {"session": session or Path(path).stem, "cwd": start, "messages": messages, "stamps": stamps, "cwds": cwds}
