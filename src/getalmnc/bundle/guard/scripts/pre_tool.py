@@ -1,6 +1,7 @@
 """Run the applicable bundled guards in one interpreter per tool call."""
 import sys
 
+import brief_guard
 import config_guard
 import delegate_guard
 import guardlib
@@ -13,7 +14,8 @@ def check(tool, args, event):
         checks = (lambda: config_guard.check(tool, args), lambda: no_verify_guard.check(tool, args),
                   lambda: suite_guard.check(tool, args, event))
     else:
-        checks = (lambda: config_guard.check(tool, args), lambda: delegate_guard.check(tool, args, event))
+        checks = (lambda: config_guard.check(tool, args), lambda: brief_guard.check(tool, args, event),
+                  lambda: delegate_guard.check(tool, args, event))
     ask = None
     for guard in checks:
         try:
