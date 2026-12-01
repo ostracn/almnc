@@ -446,6 +446,18 @@ class CodeRelatedTest(CodeSyncTest):
         self.sync()
         self.assertEqual(self.links("a.py"), ["c.py"])
 
+    def test_a_listed_file_missing_from_disk_is_a_deletion_and_logs_nothing(self):
+        self.put("a.py", "import b\n")
+        self.put("b.py", "")
+        self.git("add", "-A")
+        self.sync()
+        self.assertEqual(self.links("a.py"), ["b.py"])
+        os.remove(f"{self.repo}/a.py")
+        with mock.patch.object(codemem.report, "log_error") as log_error:
+            self.sync()
+        log_error.assert_not_called()
+        self.assertEqual(self.links("a.py"), [])
+
     def test_a_file_that_does_not_parse_has_no_links(self):
         self.put("bad.py", "def (:\n")
         self.git("add", "-A")
