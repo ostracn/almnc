@@ -19,17 +19,21 @@ def event(prompt, **extra):
 
 class PromptHookTest(unittest.TestCase):
     def test_prompt_gets_fixed_context(self):
-        code, text = run(event("fix the failing test"))
+        code, text = run(event("fix the failing test " * 20))
         self.assertEqual(code, 0)
         out = json.loads(text)["hookSpecificOutput"]
         self.assertEqual(out["hookEventName"], "UserPromptSubmit")
         self.assertIn("almanac:prompt-optimizer", out["additionalContext"])
         self.assertIn("never stop at the rewrite", out["additionalContext"])
-        self.assertEqual(text, run(event("something else"))[1])
+        self.assertEqual(text, run(event("something else " * 30))[1])
 
     def test_skipped_prompts_print_nothing(self):
         for prompt in ("/commit", "Another Claude session sent a message: hi", "done <task-notification>x</task-notification>"):
             self.assertEqual(run(event(prompt)), (0, ""))
+
+    def test_prompt_under_300_chars_prints_nothing(self):
+        self.assertEqual(run(event("x" * 299)), (0, ""))
+        self.assertNotEqual(run(event("x" * 300))[1], "")
 
     def test_subagent_event_prints_nothing(self):
         self.assertEqual(run(event("hello", agent_id="a1")), (0, ""))

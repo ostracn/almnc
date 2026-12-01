@@ -9,13 +9,14 @@ CONTEXT = (
 )
 SKIP_START = ("/", "Another Claude session sent a message")
 SKIP_CONTAINS = "<task-notification>"
+MIN_CHARS = 300
 
 
 def context_for(event):
     prompt = event.get("prompt")
     if not isinstance(prompt, str) or event.get("agent_id"):
         return None
-    if prompt.startswith(SKIP_START) or SKIP_CONTAINS in prompt:
+    if len(prompt) < MIN_CHARS or prompt.startswith(SKIP_START) or SKIP_CONTAINS in prompt:
         return None
     return CONTEXT
 
