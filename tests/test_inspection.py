@@ -126,3 +126,91 @@ class InspectTest(unittest.TestCase):
             self.assertEqual(ins.merge(self.args[:1], run), 1)
             self.assertEqual(run.call_count, 1)
             self.assertEqual(ins.merge(["review", self.args[0]], run), 2)
+
+
+class CiMergeTest(unittest.TestCase):
+    SHA = "a" * 40
+
+    def fake(self, checks, head, log=""):
+        def run(cmd, **kw):
+            if cmd[:3] == ["gh", "pr", "checks"] and "--watch" in cmd:
+                return Mock(returncode=0, stdout="")
+            if cmd[:3] == ["gh", "pr", "checks"]:
+                return Mock(returncode=0, stdout=json.dumps(checks))
+            if cmd[:3] == ["gh", "pr", "view"]:
+                return Mock(returncode=0, stdout=json.dumps({"headRefOid": head}))
+            if cmd[:3] == ["gh", "run", "view"]:
+                return Mock(returncode=0, stdout=log)
+            return Mock(returncode=0, stdout="")
+        return Mock(side_effect=run)
+
+    def call(self, run):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ins.ci_merge(["12", self.SHA], run)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_green_and_same_head_merges_pinned(self):
+        run = self.fake([{"name": "t", "bucket": "pass", "link": ""}], self.SHA)
+        code, out, _ = self.call(run)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "#12 merged at aaaaaaa")
+        self.assertEqual(run.call_args.args[0], ["gh", "pr", "merge", "12", "--merge", "--match-head-commit", self.SHA])
+
+    def test_red_check_prints_names_and_failed_lines_without_merging(self):
+        link = "https://github.com/o/r/actions/runs/99/job/1"
+        run = self.fake([{"name": "tests", "bucket": "fail", "link": link}], self.SHA, "noise\nFAIL: test_x\nERROR: boom\nok\n")
+        code, out, _ = self.call(run)
+        self.assertEqual(code, 1)
+        self.assertIn("tests", out)
+        self.assertIn("FAIL: test_x", out)
+        self.assertNotIn("noise", out)
+        self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "merge"] for c in run.call_args_list))
+
+    def test_waits_for_checks_that_are_not_registered_yet(self):
+        green = [{"name": "t", "bucket": "pass", "link": ""}]
+        replies = [[], [], green, green]
+        base = self.fake(green, self.SHA)
+
+        def run(cmd, **kw):
+            if cmd[:3] == ["gh", "pr", "checks"] and "--json" in cmd:
+                return Mock(returncode=0, stdout=json.dumps(replies.pop(0)))
+            return base(cmd, **kw)
+        with patch.object(ins.time, "sleep") as sleep:
+            code, out, _ = self.call(Mock(side_effect=run))
+        self.assertEqual(code, 0)
+        self.assertIn("merged", out)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_moved_head_does_not_merge(self):
+        run = self.fake([{"name": "t", "bucket": "pass", "link": ""}], "b" * 40)
+        code, _, err = self.call(run)
+        self.assertEqual(code, 1)
+        self.assertIn("head", err)
+        self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "merge"] for c in run.call_args_list))
+
+    def test_bad_arguments_are_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ins.ci_merge(["x", "y"], Mock()), 2)
+
+
+class ReviewPassTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, ALMANAC_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.root = Path(tmp.name)
+
+    def test_record_is_written_for_the_current_head(self):
+        run = Mock(return_value=Mock(returncode=0, stdout="c" * 40 + "\n"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ins.review_pass([], run), 0)
+        self.assertTrue((self.root / "reviews" / ("c" * 40)).is_file())
+
+    def test_git_failure_writes_nothing(self):
+        run = Mock(return_value=Mock(returncode=128, stdout=""))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ins.review_pass([], run), 1)
+        self.assertFalse((self.root / "reviews").exists())

@@ -31,10 +31,10 @@ where they differ.
 
 ## Pull requests
 
-- Open the pull request from the branch once its tests pass. The title
+- Review the local commit with `almanac:reviewer` first, then push and open the pull request from the branch once its tests pass. The title
   follows the commit subject format.
 - The description says what changed, why, and which test command was run.
-- Merge only after review and passing checks, and only when the owner asks.
+- Merge only after review and passing checks: run `almanac ci-merge PR SHA` in the background; on red, diagnose.
   Use a merge commit to preserve the branch commits.
 
 ## Conflicts

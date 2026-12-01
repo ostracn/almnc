@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import sys
 import tempfile
 from pathlib import Path
@@ -135,6 +136,66 @@ def merge(args, run=subprocess.run):
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         print(f"Cannot verify PR for shipment: {exc}", file=sys.stderr)
         return 1
+
+
+FAILED_LINE = re.compile(r"FAIL:|ERROR:|Error")
+
+
+def _failed_log_lines(run, link):
+    match = re.search(r"/runs/(\d+)", link or "")
+    if not match:
+        return []
+    log = run(["gh", "run", "view", match[1], "--log-failed"], capture_output=True, text=True).stdout
+    return [line.strip() for line in log.splitlines() if FAILED_LINE.search(line)]
+
+
+def ci_merge(args, run=subprocess.run):
+    if len(args) != 2 or not args[0].isdigit() or not re.fullmatch(r"[0-9a-f]{40}", args[1]):
+        print("usage: almanac ci-merge PR_NUMBER HEAD_SHA", file=sys.stderr)
+        return 2
+    number, sha = args
+    try:
+        def checks_now():
+            return json.loads(run(["gh", "pr", "checks", number, "--json", "name,bucket,link"],
+                                  capture_output=True, text=True).stdout or "[]")
+        for _ in range(20):
+            if checks_now():
+                break
+            time.sleep(15)
+        run(["gh", "pr", "checks", number, "--watch"], capture_output=True, text=True)
+        checks = checks_now()
+        head = json.loads(run(["gh", "pr", "view", number, "--json", "headRefOid"],
+                              capture_output=True, text=True, check=True).stdout)["headRefOid"]
+        failing = [c for c in checks if c["bucket"] != "pass"]
+        if not checks or failing:
+            for check in failing or [{"name": "no checks reported", "link": ""}]:
+                print(f"FAILED {check['name']}")
+                for line in _failed_log_lines(run, check.get("link")):
+                    print(line)
+            return 1
+        if head != sha:
+            print(f"PR head moved to {head[:7]}; not merging {sha[:7]}.", file=sys.stderr)
+            return 1
+        if run(["gh", "pr", "merge", number, "--merge", "--match-head-commit", sha]).returncode:
+            return 1
+        print(f"#{number} merged at {sha[:7]}")
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+        print(f"Cannot verify PR for shipment: {exc}", file=sys.stderr)
+        return 1
+
+
+def review_pass(args, run=subprocess.run):
+    head = run(["git", "rev-parse", "HEAD"], capture_output=True, text=True)
+    sha = head.stdout.strip()
+    if head.returncode or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        print("Cannot read the current commit.", file=sys.stderr)
+        return 1
+    folder = config.home() / "reviews"
+    folder.mkdir(exist_ok=True)
+    (folder / sha).write_text("pass", encoding="utf-8")
+    print(f"review recorded for {sha[:7]}")
+    return 0
 
 
 def mode_file(event):

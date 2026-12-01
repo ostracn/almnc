@@ -2,7 +2,9 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "src", "getalmanac", "bundle", "guard", "scripts")
 
@@ -83,6 +85,53 @@ class SuiteGuard(unittest.TestCase):
         code, out, _ = run_raw(json.dumps(payload), script="pre_tool.py")
         self.assertEqual(code, 0)
         self.assertIn("ask", json.dumps(json.loads(out)))
+
+
+class PrCreateNeedsReview(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name) / "home"
+        self.repo = Path(tmp.name) / "repo"
+        self.repo.mkdir()
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(self.repo)]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+        self.sha = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+
+    def create(self, command, cwd=None, agent_type=None):
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd or self.repo)}
+        if agent_type:
+            payload["agent_type"] = agent_type
+        env = dict(os.environ, ALMANAC_HOME=str(self.home))
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "suite_guard.py")], input=json.dumps(payload),
+                              capture_output=True, text=True, env=env)
+        return done.returncode, done.stderr
+
+    def record(self, sha):
+        (self.home / "reviews").mkdir(parents=True)
+        (self.home / "reviews" / sha).write_text("pass")
+
+    def test_unreviewed_head_blocks_pr_create(self):
+        for command in ("gh pr create --fill", "git push && gh pr create", "rtk gh pr create -t x"):
+            code, err = self.create(command)
+            self.assertEqual(code, 2, command)
+            self.assertIn("review", err)
+
+    def test_reviewed_head_allows_pr_create(self):
+        self.record(self.sha)
+        self.assertEqual(self.create("gh pr create --fill")[0], 0)
+
+    def test_a_record_for_another_head_does_not_count(self):
+        self.record("0" * 40)
+        self.assertEqual(self.create("gh pr create")[0], 2)
+
+    def test_only_command_position_and_main_thread_are_checked(self):
+        self.assertEqual(self.create("echo gh pr create")[0], 0)
+        self.assertEqual(self.create("gh pr create", agent_type="almanac:builder")[0], 0)
+
+    def test_fails_open_outside_a_repository(self):
+        self.assertEqual(self.create("gh pr create", cwd=self.home.parent)[0], 0)
 
 
 if __name__ == "__main__":
