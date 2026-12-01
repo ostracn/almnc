@@ -52,6 +52,19 @@ class InspectTest(unittest.TestCase):
         self.assertEqual(ins.saved(self.line())["report"]["verdict"], "PASS")
         self.assertIn("v3", str(ins.receipt(self.line())))
 
+    def test_a_hex_named_ref_is_not_taken_for_a_short_sha(self):
+        with patch.object(ins.subprocess, "run", return_value=Mock(stdout="c"*40)):
+            self.assertEqual(ins.full_sha("abcdef1"), "abcdef1")
+            self.assertEqual(ins.full_sha("ccccccc"), "c"*40)
+
+    def test_an_unresolved_short_dispatch_is_not_found_by_the_full_line(self):
+        with patch.object(ins, "full_sha", lambda sha: sha):
+            self.args = ["example/app#7", "a"*7, "b"*9]
+            self.report()
+            self.args = ["example/app#7", "a"*40, "b"*40]
+            with self.assertRaises((ValueError, OSError)):
+                ins.saved(self.line())
+
     def test_short_shas_are_accepted_and_saved_under_the_full_line(self):
         full = {"a"*7: "a"*40, "b"*9: "b"*40}
         with patch.object(ins, "full_sha", lambda sha: full.get(sha, sha)):

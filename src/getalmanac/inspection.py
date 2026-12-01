@@ -33,7 +33,7 @@ def full_sha(sha):
                              capture_output=True, text=True, timeout=10).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return sha
-    return out if re.fullmatch(r"[0-9a-f]{40}", out) else sha
+    return out if re.fullmatch(r"[0-9a-f]{40}", out) and out.startswith(sha) else sha
 
 
 def canonical(line):

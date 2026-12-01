@@ -231,9 +231,9 @@ class AdvisorTest(unittest.TestCase):
         body = self.strip(advisor_request(), "sub")
         self.assertEqual(body["messages"], before["messages"])
 
-    def test_main_and_fork_are_untouched(self):
+    def test_main_and_fork_lose_the_advisor_too(self):
         for thread in ("main", "fork"):
-            self.assertEqual(dump(self.strip(advisor_request(), thread)), dump(advisor_request()))
+            self.assertEqual(dump(self.strip(advisor_request(), thread)), dump(self.strip(advisor_request(), "sub")))
 
     def test_sub_request_without_advisor_is_unchanged(self):
         body = advisor_request()

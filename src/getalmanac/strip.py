@@ -81,8 +81,6 @@ def _cut_advisor(text: str) -> str:
 def _advisor(body, ctx):
     """A sub-agent cannot call the advisor: its tool and the section that describes it go, so it cannot hand its transcript
     up. Its messages stay as they are, and a cache mark stays on the block it was on."""
-    if ctx.thread != "sub":
-        return
     tools = body.get("tools")
     if isinstance(tools, list):
         body["tools"] = [t for t in tools if not (isinstance(t, dict) and str(t.get("type", "")).startswith("advisor_"))]
