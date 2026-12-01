@@ -178,6 +178,19 @@ def ci_merge(args, run=subprocess.run):
         return 1
 
 
+def review_pass(args, run=subprocess.run):
+    head = run(["git", "rev-parse", "HEAD"], capture_output=True, text=True)
+    sha = head.stdout.strip()
+    if head.returncode or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        print("Cannot read the current commit.", file=sys.stderr)
+        return 1
+    folder = config.home() / "reviews"
+    folder.mkdir(exist_ok=True)
+    (folder / sha).write_text("pass", encoding="utf-8")
+    print(f"review recorded for {sha[:7]}")
+    return 0
+
+
 def mode_file(event):
     key = hashlib.sha256(event["session_id"].encode()).hexdigest()
     return config.home() / "inspections" / "sessions" / key

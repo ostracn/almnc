@@ -1,12 +1,17 @@
 """PreToolUse: run only the test modules that cover a change; merge through the inspector."""
+import os
 import shlex
+import subprocess
 import sys
+from pathlib import Path
 
 import guardlib
 
 FULL_SUITE = "Run only the test modules that cover the change; CI runs the full suite."
 MERGE = "Run the almanac:reviewer skill before merging. Use `almanac inspect-merge` when the inspector has passed so the reviewed head and CI are checked."
 
+
+UNREVIEWED = "Run the almanac:reviewer skill on this commit, then `almanac review-pass`, before opening the pull request."
 
 OPERATORS = {"&&", "||", ";", "|", "&"}
 PYTHON_NAMES = ("python", "python3", "py")
@@ -49,6 +54,14 @@ def _runs_whole_suite(words):
     return False
 
 
+def _unreviewed(cwd):
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd or None, capture_output=True, text=True, timeout=5)
+    if head.returncode:
+        return False
+    home = Path(os.environ.get("ALMANAC_HOME") or Path.home() / ".almanac")
+    return not (home / "reviews" / head.stdout.strip()).is_file()
+
+
 def check(tool_name, tool_input, payload):
     if tool_name not in ("Bash", "PowerShell") or payload.get("agent_type"):
         return None
@@ -59,6 +72,8 @@ def check(tool_name, tool_input, payload):
             return FULL_SUITE
         if words[:3] == ["gh", "pr", "merge"]:
             return {"ask": MERGE}
+        if words[:3] == ["gh", "pr", "create"] and _unreviewed(payload.get("cwd")):
+            return UNREVIEWED
     return None
 
 

@@ -23,7 +23,7 @@ The repository's own instructions win where these differ. You are the lead: you 
 - Before a merge that changes behavior, run the real thing once with the smallest harmless input; passing tests only show the code does what you wrote.
 - A failure is the finding: trace the cause and add the test that would have caught it.
 - Never reach green by silencing a test, loosening an assertion or catching and ignoring an error. After two failed attempts, stop and rethink.
-- Reread your diff as a reviewer. Run the `almanac:reviewer` skill before every merge; run `almanac:inspector` only when the owner asks.
+- Reread your diff as a reviewer. Review the local commit (`almanac:reviewer`, `almanac review-pass`) before `gh pr create`, then `almanac ci-merge PR SHA` in background; on red, diagnose. Inspector on request.
 
 ## Report
 

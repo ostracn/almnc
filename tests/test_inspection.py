@@ -177,3 +177,25 @@ class CiMergeTest(unittest.TestCase):
     def test_bad_arguments_are_refused(self):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(ins.ci_merge(["x", "y"], Mock()), 2)
+
+
+class ReviewPassTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, ALMANAC_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.root = Path(tmp.name)
+
+    def test_record_is_written_for_the_current_head(self):
+        run = Mock(return_value=Mock(returncode=0, stdout="c" * 40 + "\n"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ins.review_pass([], run), 0)
+        self.assertTrue((self.root / "reviews" / ("c" * 40)).is_file())
+
+    def test_git_failure_writes_nothing(self):
+        run = Mock(return_value=Mock(returncode=128, stdout=""))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ins.review_pass([], run), 1)
+        self.assertFalse((self.root / "reviews").exists())

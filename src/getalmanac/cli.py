@@ -18,6 +18,7 @@ USAGE = """almanac: a local proxy for Claude Code
   almanac code-mode [args]    launch native Claude Code Mode over Almanac HTTPS
   almanac goal [condition]     launch Claude Code with its native /goal command
   almanac inspect-result TARGET BASE HEAD        read verified inspector evidence
+  almanac review-pass                            record a passing local review of HEAD
   almanac ci-merge PR SHA                        wait for CI, then merge the reviewed head
   almanac inspect-merge TARGET                   merge after checking the reviewed revisions and CI
   almanac claude [arguments]   the same, for arguments that clash with a command below
@@ -867,6 +868,12 @@ def _ci_merge(rest):
     return ci_merge(rest)
 
 
+def _review_pass(rest):
+    from .inspection import review_pass
+
+    return review_pass(rest)
+
+
 def _inspect_result(rest):
     from .inspection import result
 
@@ -885,7 +892,7 @@ def _code_mode(rest):
     return launcher.run(rest, cfg)
 
 
-COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "inspect-merge": _inspect_merge, "inspect-result": _inspect_result, "goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
+COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "review-pass": _review_pass, "inspect-merge": _inspect_merge, "inspect-result": _inspect_result, "goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "eval": _eval, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
             "playbook": _playbook, "library": _library, "code": _code, "lessons": _lessons, "review-gate": _review_gate}

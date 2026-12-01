@@ -1,10 +1,10 @@
 ---
 name: reviewer
-description: Runs a short code review of a PR diff yourself. Use it before every gh pr merge or almanac inspect-merge, even when the full inspector was declined.
+description: Runs a short code review of a local commit or PR diff yourself. Use it before every gh pr create, gh pr merge or almanac inspect-merge, even when the full inspector was declined.
 ---
 
-Run this yourself; do not spawn an agent. Read the PR's actual diff between its
-base and head, then check:
+Run this yourself; do not spawn an agent. Review the local commit before the
+push: read the actual diff between the base and HEAD, then check:
 
 - correctness of the changed logic
 - edge cases and bad input
@@ -15,6 +15,11 @@ base and head, then check:
 Report numbered findings, each with its file and line and its consequence, then a
 verdict of pass or fail. Any open finding is a fail: fix it and review the new
 diff before merging.
+
+On a pass, run `almanac review-pass`. It records HEAD; the guard blocks
+`gh pr create` until the current HEAD has that record. Then push, run
+`gh pr create`, and run `almanac ci-merge PR SHA` in the background; on red,
+diagnose.
 
 The full inspector is separate. `almanac:inspector` runs only when the owner
 asks for it, with the line `INSPECT OWNER/REPO#NUMBER BASE_SHA HEAD_SHA` first
