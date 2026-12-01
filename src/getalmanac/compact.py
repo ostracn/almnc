@@ -32,7 +32,7 @@ it has written them (see summarize.py), the rule-written ones otherwise. What it
 leaves out stays readable: each exchange's transcript is in the local memory, one tool call away.
 When the memory has a status for each exchange (see status.py) the outline is in
 sections instead: standing decisions first, then open work, then what is done
-(newest first, as many as fit); superseded and noise exchanges are only counted.
+(newest first, as many as fit); superseded, noise and stale exchanges are only counted.
 
 A request that returns after its cache has expired (a pause longer than its shortest cache_control ttl)
 pays for a full rewrite whatever is sent, so with `compaction.on_cold` it is compacted from COLD_FLOOR times
@@ -151,7 +151,7 @@ def _sections(groups, lo, hi, tag, told, statuses, room, skip_done=False, tools=
         if status == "open" and record["notes"]:
             line += f" ({_first_line(record['notes'], 160)})"
         lines[status].append(line)
-    closing = (f"{hidden} earlier exchange{'s' if hidden != 1 else ''} marked superseded or noise "
+    closing = (f"{hidden} earlier exchange{'s' if hidden != 1 else ''} marked superseded, noise or stale "
                "are not listed" + ("; they stay readable through the memory tools (memory_search, memory_read)." if tools else ".")) if hidden else ""
     heads = {"decision": "Standing decisions, oldest first:", "open": "Open work:", "done": "Done, newest first:"}
     room -= len(closing) + sum(len(heads[k]) + 1 for k in lines if lines[k])

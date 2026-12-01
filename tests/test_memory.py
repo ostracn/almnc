@@ -179,6 +179,15 @@ class IndexTest(Case):
         self.assertEqual(self.memory.counts()["exchanges"], 1)
         self.assertEqual(self.memory.search("test cache warm", project=key), [])
 
+    def test_a_same_prompt_rewind_keeps_its_library_row(self):
+        from getalmanac import library
+        key = self.memory.projects.see(self.alpha)
+        self.memory.index("lane-1", "s1", key, self.convo(), reply("Added it."))
+        library.record(self.memory, "lane-1", self.convo()[4:], 1)
+        self.assertEqual(self.store.run("select count(*) n from library where seq = 1")[0]["n"], 1)
+        self.memory.index("lane-1", "s1", key, self.convo(), reply("A different answer."))
+        self.assertEqual(self.store.run("select count(*) n from library where seq = 1")[0]["n"], 1)
+
     def test_a_conversation_resumed_under_a_new_session_is_stored_once(self):
         key = self.memory.projects.see(self.alpha)
         self.memory.index("lane-1", "s1", key, self.convo(), reply("Added it."))
@@ -276,6 +285,49 @@ class IndexTest(Case):
         self.assertEqual(self.memory.forget(project=key), 1)
         self.assertEqual(self.memory.counts(), {"convos": 0, "exchanges": 0, "topics": 0})
         self.assertEqual(self.memory.search("proxy cache"), [])
+
+
+class MigrationTest(Case):
+    def leaf(self, lane, prompt, answer, parent=0):
+        key = self.memory.projects.see(self.alpha)
+        self.memory.index(lane, lane, key, [human(prompt)], reply(answer), finished=True, parent=parent)
+        return self.store.run("select n.id from node n join convo c on c.id = n.convo where c.lane = ? and n.kind = 'leaf'", (lane,))[0]["id"]
+
+    def status(self, node):
+        return self.store.run("select status from node where id = ?", (node,))[0]["status"]
+
+    def test_version_two_migration_closes_old_leaves_once(self):
+        complete = self.leaf("l1", "Run the checks", "Done.")
+        context = self.leaf("l2", "/context", "ok")
+        decision = self.leaf("l3", "Always keep the cache warm", "Noted.", parent=0)
+        ordinary = self.leaf("l4", "Why is the proxy slow", "It rewrites the tools array.")
+        self.store.run("update convo set parent = ? where lane = 'l3'", (self.store.run("select id from convo where lane = 'l1'")[0]["id"],))
+        for node in (complete, context, ordinary):
+            self.store.run("update node set status = 'open' where id = ?", (node,))
+        self.store.run("update node set status = 'decision' where id = ?", (decision,))
+        self.store.run("pragma user_version = 1")
+        self.store.run("delete from meta")
+        self.memory = Memory(self.store, self.state)
+        self.assertEqual([self.status(n) for n in (complete, context, decision, ordinary)], ["done", "noise", "done", "open"])
+        self.assertEqual(self.store.run("select value from meta where key = 'memory_version'")[0][0], "2")
+        self.assertEqual(self.store.run("pragma user_version")[0][0], 1)
+        self.store.run("update node set status = 'open' where id = ?", (complete,))
+        self.memory = Memory(self.store, self.state)
+        self.assertEqual(self.status(complete), "open")
+
+    def test_a_store_already_at_user_version_two_is_taken_as_migrated(self):
+        node = self.leaf("l1", "Run the checks", "Done.")
+        self.store.run("update node set status = 'open' where id = ?", (node,))
+        self.store.run("delete from meta")
+        self.store.run("pragma user_version = 2")
+        self.memory = Memory(self.store, self.state)
+        self.assertEqual(self.status(node), "open")
+        self.assertEqual(self.store.run("select value from meta where key = 'memory_version'")[0][0], "2")
+        self.store.run("pragma user_version = 3")
+        self.store.run("delete from meta")
+        self.store.run("pragma user_version = 1")
+        self.memory = Memory(self.store, self.state)
+        self.assertEqual(self.status(node), "done")
 
 
 class RecallTest(Case):
@@ -1063,11 +1115,32 @@ class StatusTest(Case):
         found = self.tag(("Why does the upload always fail on the second try?", done), final="Fix it then")
         self.assertEqual(found[0], "done")
 
+    def test_an_unqualified_completion_is_done_but_a_partial_answer_remains_open(self):
+        self.assertEqual(self.tag(final="Run the check", last="Done."), {0: "done"})
+        self.assertEqual(self.tag(final="Run the check", last="Done except for the integration tests."), {0: "open"})
+        self.assertEqual(self.tag(final="/context", last=""), {0: "noise"})
+
+    def test_agent_briefs_do_not_set_owner_decisions(self):
+        key = self.memory.projects.see(self.alpha)
+        self.memory.index("parent", "s", key, [human("Investigate")], reply("Looking."))
+        parent = self.memory.convo_of("parent")["id"]
+        self.memory.index("child", "s", key, [human("Always read parser.py first")], reply("Read it."), parent=parent)
+        self.assertEqual(self.memory.statuses("child"), {0: "done"})
+
+    def test_completion_has_the_same_status_with_live_thinking_blocks(self):
+        key = self.memory.projects.see(self.alpha)
+        answer = reply("Verified.")
+        answer["content"].insert(0, {"type": "thinking", "thinking": ""})
+        self.memory.index("live", "s", key, [human("Run the check")], answer)
+        self.assertEqual(self.memory.statuses("live"), {0: "done"})
+
     def test_open_work_far_behind_the_newest_is_no_longer_open(self):
         asked = [said("Which of the two layouts do you want?")]
         found = self.tag(*[("Sketch the settings page layout", asked)] * 18, final="Carry on with the form")
         self.assertEqual(found[0], "done")  # more than OPEN_KEEP exchanges back
         self.assertEqual(found[17], "open")
+        self.assertEqual(self.memory.status_counts()["open"], list(found.values()).count("open"))
+        self.assertEqual(self.memory.read(self.memory.leaves("lane")[0])["status"], "done")
 
     def test_each_rule(self):
         done = [said("Added the retry helper.")]
@@ -1078,7 +1151,7 @@ class StatusTest(Case):
             ("<command-name>/clear</command-name>", done),
             ("Rename the module", [said("Which name do you want?")]),
             final="Add a cache to the proxy")
-        self.assertEqual([found[n] for n in range(6)], ["done", "decision", "noise", "noise", "open", "open"])
+        self.assertEqual([found[n] for n in range(6)], ["done", "decision", "noise", "noise", "open", "done"])
 
     def test_precedence(self):
         tool = [said("Looking", ("Read", {"file_path": self.alpha + "/src/a.py"})), result(), said("Read it.")]
@@ -1101,7 +1174,7 @@ class StatusTest(Case):
         later = first + [human("Now add a cache"), said("Added the cache."), human("that did not work, try again")]
         self.memory.index("lane", "s", key, later, reply("Trying again."))
         self.assertEqual(self.memory.statuses("lane"), {0: "done", 1: "superseded", 2: "open"})
-        self.assertEqual(self.memory.status_counts(), {"open": 1, "done": 1, "decision": 0, "superseded": 1, "noise": 0})
+        self.assertEqual(self.memory.status_counts(), {"open": 1, "done": 1, "decision": 0, "superseded": 1, "noise": 0, "stale": 0})
 
     def test_the_banner_summarizes_the_project_and_is_empty_for_an_unknown_one(self):
         self.tag(("always use tabs", [said("Done.")]), ("add a retry helper", [said("Added it.")]), final="ok")
@@ -1133,6 +1206,65 @@ class StatusTest(Case):
         self.assertEqual(titles, {"sub": "Fix the retry loop in fetch", "empty": "add a cache"})
         Memory(self.store, self.memory.state)  # a second pass changes nothing
         self.assertEqual({r["lane"]: r["title"] for r in self.store.run("select lane, title from convo")}, titles)
+
+    def stale_setup(self, newer=0, subagents=0, elsewhere=0):
+        key = self.memory.projects.see(self.alpha)
+        other = self.memory.projects.see(self.beta)
+        self.memory.index("open-lane", "s0", key, [human("Run the check")], reply("Done except for the integration tests."))
+        first = self.memory.convo_of("open-lane")["id"]
+        start = self.store.run("select started from convo where lane = 'open-lane'")[0]["started"]
+        plan = [(key, 0)] * newer + [(key, first)] * subagents + [(other, 0)] * elsewhere
+        for i, (project, parent) in enumerate(plan):
+            lane = f"newer-{i}"
+            self.memory.index(lane, lane, project, [human(f"Ask about item {i}")], reply("Done."), parent=parent)
+            self.store.run("update convo set started = ? where lane = ?", (start + i + 1, lane))
+
+    def test_stale_open_work_is_shown_stale_after_seven_newer_main_conversations(self):
+        self.stale_setup(newer=7)
+        leaf = self.memory.leaves("open-lane")[0]
+        self.assertEqual(self.memory.read(leaf)["status"], "stale")
+        counts = self.memory.status_counts()
+        self.assertEqual(counts["stale"], 1)
+        self.assertEqual(counts["open"], 0)
+        self.assertEqual(self.store.run("select status from node where id = ?", (leaf,))[0]["status"], "open")
+
+    def test_stale_open_work_with_exactly_six_newer_conversations_stays_open(self):
+        self.stale_setup(newer=6)
+        leaf = self.memory.leaves("open-lane")[0]
+        self.assertEqual(self.memory.read(leaf)["status"], "open")
+        self.assertEqual(self.memory.status_counts()["stale"], 0)
+
+    def test_stale_subagent_conversations_do_not_count_toward_the_six(self):
+        self.stale_setup(newer=4, subagents=3)
+        leaf = self.memory.leaves("open-lane")[0]
+        self.assertEqual(self.memory.read(leaf)["status"], "open")
+        self.assertEqual(self.memory.status_counts()["stale"], 0)
+
+    def test_stale_conversations_in_another_project_do_not_count(self):
+        self.stale_setup(elsewhere=7)
+        leaf = self.memory.leaves("open-lane")[0]
+        self.assertEqual(self.memory.read(leaf)["status"], "open")
+        self.assertEqual(self.memory.status_counts()["stale"], 0)
+
+    def test_open_work_behind_eighteen_newer_exchanges_stays_done_with_six_newer_conversations(self):
+        asked = [said("Which of the two layouts do you want?")]
+        found = self.tag(*[("Sketch the settings page layout", asked)] * 18, final="Carry on with the form")
+        self.assertEqual(found[0], "done")
+        key = self.memory.projects.see(self.alpha)
+        start = self.store.run("select started from convo where lane = 'lane'")[0]["started"]
+        for i in range(6):
+            lane = f"newer-{i}"
+            self.memory.index(lane, lane, key, [human(f"Ask about item {i}")], reply("Done."))
+            self.store.run("update convo set started = ? where lane = ?", (start + i + 1, lane))
+        self.assertEqual(self.memory.statuses("lane")[0], "done")
+
+    def test_a_model_summary_cannot_store_stale(self):
+        key = self.memory.projects.see(self.alpha)
+        self.memory.index("lane-s", "s", key, [human("Run the check")], reply("Done except for the integration tests."))
+        leaf = self.memory.leaves("lane-s")[0]
+        self.assertEqual(self.store.run("select status from node where id = ?", (leaf,))[0]["status"], "open")
+        self.memory.set_summary(leaf, "Integration check", "", status="stale")
+        self.assertEqual(self.store.run("select status from node where id = ?", (leaf,))[0]["status"], "open")
 
 
 class CliTest(unittest.TestCase):

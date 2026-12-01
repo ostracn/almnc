@@ -18,8 +18,10 @@ import time
 from . import request as rq
 
 STATUSES = ("open", "done", "decision", "superseded", "noise")
+SHOWN = STATUSES + ("stale",)  # what a reader is shown: 'stale' is read-time only, so the model can never store it
 OLD_DAYS = 14  # work this old is never listed as open: nobody is still waiting on it
 OPEN_KEEP = 15  # an exchange this far behind the newest is no longer listed as open: nobody closes them by hand
+STALE_CONVOS = 6  # an open exchange with more newer main-thread conversations in its project is shown as stale, never stored as one
 # The one place the wording of a standing rule lives. Matched on the text the person wrote by hand, lower-cased.
 DECISION = re.compile(
     r"\b(from now on|going forward|always|never|remember that|no longer|instead of|i only need|keep it at"
@@ -31,6 +33,7 @@ FINISHED = re.compile(rf"\b{_DONE}\b", re.I)
 UNFINISHED = re.compile(rf"\b(?:not|no|never|\w+n[’']t)\W+(?:\w+\W+){{0,2}}?{_DONE}\b"
                         r"|\b(?:unmerged|unfixed|unverified|unresolved|uncommitted|failing|failed|pending)\b", re.I)
 STALE_DAYS = 3  # open work this old, in a conversation that went on to finish other work, is shown as done
+COMPLETE_REPLY = re.compile(r"(?:done|completed|fixed|merged|shipped|resolved|verified)[.!]?", re.I)
 
 
 def finished(text: str) -> bool:
@@ -60,8 +63,12 @@ def rule(group, following=None, newest=False) -> str:
         return "decision"
     if following and routing.failed(following):
         return "superseded"
-    if not typed or (routing.CONTINUE.match(mine) and not _tools(group)):
+    if not typed or ((routing.CONTINUE.match(mine) or mine == "/context") and not _tools(group)):
         return "noise"
+    if newest and group[-1].get("role") == "assistant":
+        blocks = [b for b in rq.blocks(group[-1]) if b.get("type") not in ("thinking", "redacted_thinking")]
+        if len(blocks) == 1 and blocks[0].get("type") == "text" and COMPLETE_REPLY.fullmatch((blocks[0].get("text") or "").strip()):
+            return "done"
     return "open" if newest or _ends_on_question(group) else "done"
 
 

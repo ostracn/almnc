@@ -226,6 +226,99 @@ class ProjectPerExchange(ImportBase):
 
 
 class Safety(ImportBase):
+    def test_command_body_and_reminders_are_not_owner_prompts(self):
+        t = self.session()
+        for content in ("<command-name>/build</command-name>", "<system-reminder>setup</system-reminder>",
+                        "Always use the plugin conventions.", "Check the parser"):
+            t._add("user", "user", content, stamp(2))
+        t._add("assistant", "assistant", "Done.", stamp(2))
+        self.run_import(t.write())
+        self.assertEqual([l["status"] for l in self.leaves()], ["noise", "done"])
+        self.assertEqual([r["text"] for r in self.memory.user_messages(convo_id=1)], ["Check the parser"])
+
+    def test_a_typed_prompt_after_an_unanswered_command_is_its_own_turn(self):
+        t = self.session()
+        t._add("user", "user", "<command-name>/build</command-name>", stamp(2), promptId="p1")
+        t._add("user", "user", "Check the parser", stamp(2), promptId="p2")
+        t._add("assistant", "assistant", "Done.", stamp(2))
+        self.assertEqual(len(importer.load(t.write())["messages"]), 3)
+
+    def test_a_commands_generated_body_stays_in_its_turn(self):
+        t = self.session()
+        t._add("user", "user", "<command-name>/build</command-name>", stamp(2), promptId="p1")
+        t._add("user", "user", "Always use the plugin conventions.", stamp(2), promptId="p1")
+        t._add("assistant", "assistant", "Done.", stamp(2))
+        self.assertEqual(len(importer.load(t.write())["messages"]), 2)
+
+    def test_incomplete_text_block_leaves_the_exchange_open(self):
+        t = self.session()
+        t._add("user", "user", "Check the parser", stamp(2))
+        t._add("assistant", "assistant", [{"type": "text"}], stamp(2))
+        self.run_import(t.write())
+        self.assertEqual([l["status"] for l in self.leaves()], ["open"])
+
+    def test_repeated_prompt_after_live_prefix_is_preserved(self):
+        t = self.session()
+        for i in range(2):
+            t.turn(stamp(2, i), "Check again", "Done.")
+        path = t.write()
+        first = importer.load(path)["messages"][:2]
+        self.memory.index("proxy", SID, self.key(self.a), first, finished=True)
+        self.run_import(path)
+        self.assertEqual([(l["lane"], l["seq"]) for l in self.leaves()],
+                         [(f"import:{SID}:0", 1), ("proxy", 0)])
+        self.assertEqual(self.run_import(path)["exchanges"], 0)
+
+    def test_live_lane_starting_mid_transcript_matches_once_and_in_order(self):
+        t = self.session()
+        for i, prompt in enumerate(["Earlier", "Check", "Confirm", "Check"]):
+            t.turn(stamp(2, i), prompt, "Done.")
+        path = t.write()
+        self.memory.index("live", SID, self.key(self.a), importer.load(path)["messages"][2:6], finished=True)
+        self.run_import(path)
+        self.assertEqual([l["seq"] for l in self.leaves() if l["lane"].startswith("import:")], [0, 3])
+
+    def test_replaying_long_session_keeps_leaf_ids_and_summaries(self):
+        with mock.patch.object(memory_mod, "BACKFILL", 3):
+            t = self.session()
+            for i in range(7):
+                t.turn(stamp(2, i), f"Check {i}", "Done.")
+            path = t.write()
+            self.run_import(path)
+            before = self.memory.leaves(f"import:{SID}:0")
+            self.memory.set_summary(before[5], "Verified", "The check passed.")
+            self.assertEqual(self.run_import(path)["exchanges"], 0)
+            self.assertEqual(self.memory.leaves(f"import:{SID}:0"), before)
+            self.assertEqual(self.memory.read(before[5])["summary"], "The check passed.")
+
+    def test_an_import_longer_than_the_backfill_stores_every_seq_in_order(self):
+        with mock.patch.object(memory_mod, "BACKFILL", 3):
+            t = self.session()
+            for i in range(7):
+                t.turn(stamp(2, i), f"Check {i}", "Done.")
+            self.run_import(t.write())
+            leaves = self.memory.leaves(f"import:{SID}:0")
+            self.assertEqual(sorted(leaves), list(range(7)))
+            self.assertEqual([self.memory.read(leaves[n])["title"] for n in range(7)], [f"Check {n}" for n in range(7)])
+
+    def test_tool_results_do_not_swallow_the_following_user_prompt(self):
+        t = self.session()
+        ts = stamp(2)
+        t._add("user", "user", "Investigate the parser", ts)
+        t._add("assistant", "assistant", [{"type": "tool_use", "id": "t", "name": "Read", "input": {}}], ts)
+        t._add("user", "user", [{"type": "tool_result", "tool_use_id": "t", "content": "ok"}], ts)
+        t.turn(stamp(1), "Use the new format", "Done.")
+        self.run_import(t.write())
+        self.assertEqual(self.memory.user_messages(convo_id=1)[-1]["text"], "Use the new format")
+        self.assertEqual(len(self.leaves()), 2)
+
+    def test_identical_exchanges_in_separate_transcripts_keep_both_session_ids(self):
+        for sid in ("first", "second"):
+            path = self.session(session=sid).turn(stamp(2), "Run the check", "Done.").write()
+            self.run_import(path)
+        sessions = [r["session"] for r in self.store.run("select session from convo order by session")]
+        self.assertEqual(sessions, ["first", "second"])
+
     def test_reimport_stores_nothing_new(self):
         t = (self.session()
              .turn(stamp(2, 0), "fix alpha", "ok", tool=("Edit", {"file_path": self.a + "/a.py"}))
@@ -338,14 +431,14 @@ class Safety(ImportBase):
         self._live_copies(path)
         self.memory.index("import:" + SID + ":0", SID, self.key(self.a), importer.load(path)["messages"], finished=True)
         self.assertEqual(len(self.leaves()), 8)
-        self.assertEqual(self.memory.drop_import_dupes(), (2, 0))
-        self.assertEqual(self.memory.drop_import_dupes(), (0, 0))  # again: nothing to do
+        self.assertEqual(self.memory.drop_import_dupes(SID, "import:" + SID + ":0", {0, 1}), (2, 0))
+        self.assertEqual(self.memory.drop_import_dupes(SID, "import:" + SID + ":0", {0, 1}), (0, 0))
         rows = self.leaves()
         self.assertEqual([(l["lane"], l["seq"]) for l in rows if l["lane"].startswith("import:")], [("import:" + SID + ":0", 2), ("import:" + SID + ":0", 3)])
         self.assertEqual(len([l for l in rows if l["lane"].startswith("live")]), 4)
         self.assertEqual(self.store.run("select turns from convo where lane like 'import:%'")[0]["turns"], 2)
         self.memory.index("import:" + SID + ":1", SID, self.key(self.a), importer.load(path)["messages"][:4], finished=True)
-        self.memory.drop_import_dupes()  # a copy with nothing of its own left goes whole
+        self.memory.drop_import_dupes(SID, "import:" + SID + ":1", {0, 1})
         self.assertEqual(self.store.run("select count(*) n from convo where lane = ?", ("import:" + SID + ":1",))[0]["n"], 0)
 
     def test_a_session_still_being_written_is_left_alone(self):

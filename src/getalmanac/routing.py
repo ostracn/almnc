@@ -377,7 +377,7 @@ class RoutingLayer:
     def _ask(self, ctx, cfg, text):
         """(tier, why) from one small-model call, or None. Shares the pause and daily cap of the summary calls."""
         store = ctx.state
-        if summarize.paused_until(store) or not summarize.reserve(store, ctx.cfg["memory"]["summary_daily_calls"]):
+        if summarize.paused_until(store) or not summarize.reserve(store, ctx.cfg["memory"]["daily_calls"]):
             return None
         body = {"model": cfg["models"]["small"], "max_tokens": 120,
                 "system": summarize._identity(ctx.orig) + [{"type": "text", "text": ASK}],

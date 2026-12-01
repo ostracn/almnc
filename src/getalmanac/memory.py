@@ -30,7 +30,7 @@ from .match import STOP, tokens
 from . import goals
 from .project import Projects, describe, tool_paths
 from .store import STATE_FILE, State
-from .status import OPEN_KEEP, STALE_DAYS, STATUSES, aged, combine, finished, rule
+from .status import COMPLETE_REPLY, OPEN_KEEP, SHOWN, STALE_CONVOS, STALE_DAYS, STATUSES, aged, combine, finished, rule
 
 SCHEMA = """
 create table if not exists convo (
@@ -70,8 +70,15 @@ create table if not exists raw (
     primary key (lane, tool_use_id)
 );
 create index if not exists raw_ts on raw (ts);
+create table if not exists meta (key text primary key, value text not null);
 """
 TOPIC_BAR = 0.22  # cosine above which an exchange joins an existing topic
+# Apply the context window at read time so rewinding a lane can reveal still-open work.
+SHOWN_STATUS = f"""case when n.status = 'open' and (select count(*) from convo c2 join convo c1 on c1.id = n.convo
+    where c2.project = c1.project and c2.parent = 0 and c2.started > c1.started) > {STALE_CONVOS} then 'stale'
+    when n.status = 'open' and exists (
+    select 1 from node newer where newer.convo = n.convo and newer.kind = 'leaf'
+    and newer.seq > n.seq + {OPEN_KEEP}) then 'done' else n.status end"""
 DETAIL_LIMIT = 30000  # most characters of one exchange's full transcript kept for reading back
 RESULT_CHARS = 1500  # a tool result longer than this is cut in the transcript, and kept whole in `raw`
 RAW_LIMIT = 0  # most characters of one tool result kept whole; 0 keeps it all (the owner wants everything kept locally)
@@ -294,6 +301,23 @@ class Memory:
                     store.run(f"alter table convo add column {column} {ddl}")
                     if column == "review":  # sub-agent work stored before reviews existed is unreviewed too
                         store.run("update convo set review = 'pending' where parent != 0")
+            store.run("create index if not exists convo_project_started on convo (project, parent, started)")
+            row = store.run("select value from meta where key = 'memory_version'")
+            if int(row[0][0] if row else store.run("pragma user_version")[0][0]) < 2:  # a store from before the meta row kept it in user_version
+                with store.db:
+                    store.run("begin immediate")
+                    store.run("update node set status='done' where kind='leaf' and status='decision' "
+                              "and convo in (select id from convo where parent != 0)")
+                    for row in store.run("select id, text from node where kind='leaf' and status='open' "
+                                         "and mstatus='' and mark!='partial'"):
+                        answer = row["text"].partition("\n\nAnswer: ")[2]
+                        if asked(row["text"]).strip().lower() == "/context" and "\n\nTools: " not in answer:
+                            store.run("update node set status='noise' where id=?", (row["id"],))
+                        elif COMPLETE_REPLY.fullmatch(answer.strip()):
+                            store.run("update node set status='done' where id=?", (row["id"],))
+                    store.run("insert or replace into meta values ('memory_version', '2')")
+            elif not row:
+                store.run("insert into meta values ('memory_version', '2')")
         from . import library  # imports this module, so not at the top
         with store.lock:
             library.setup(store)
@@ -302,7 +326,6 @@ class Memory:
         self.projects = Projects(store)
         self.kept = 0  # open conversations the last forget() left alone
         self.stamps = None  # while importing: the time of each exchange, so stored dates are the transcript's
-        self.drop_import_dupes()  # a store written before the importer skipped exchanges the proxy already kept
         self._retitle()
 
     # ---- writing -------------------------------------------------------------
@@ -326,16 +349,17 @@ class Memory:
             self._drop_facts(node_id)
             self.store.run("delete from node where id = ?", (node_id,))
 
-    def drop_import_dupes(self, session=None) -> tuple:
-        """Delete the exchanges an import stored (lane `import:...`) that the proxy had already stored for the same
-        session on another lane (same mark), then the imported conversations left empty. A live conversation is never
-        touched. Returns (exchanges removed, conversations removed)."""
+    def drop_import_dupes(self, session, lane, duplicates) -> tuple:
+        """Remove imported copies at positions aligned against this session's live exchanges."""
+        if not duplicates:
+            return 0, 0
         with self.store.lock:
             sql = ("select n.id, n.convo, n.parent, n.seq from node n join convo c on c.id = n.convo "
-                   "where n.kind = 'leaf' and n.mark not in ('', 'partial') and c.lane like 'import:%' and exists "
+                   "where c.session = ? and c.lane = ? and c.lane like 'import:%' and n.kind = 'leaf' "
+                   "and n.mark not in ('', 'partial') and exists "
                    "(select 1 from node m where m.kind = 'leaf' and m.mark = n.mark and m.convo in "
-                   "(select d.id from convo d where d.session = c.session and d.lane not like 'import:%'))")
-            rows = self.store.run(sql + (" and c.session = ?" if session else ""), (session,) if session else ())
+                   "(select d.id from convo d where d.session = c.session and d.parent = 0 and d.lane not like 'import:%'))")
+            rows = [row for row in self.store.run(sql, (session, lane)) if row["seq"] in duplicates]
             if not rows:
                 return 0, 0
             from . import library
@@ -419,8 +443,9 @@ class Memory:
     def _finished(self, convo_id, followed, status):
         """An imported conversation is over: only its last exchange may stay open, so old work is never listed as to-do.
         A sub-agent's exchange is never open: it is the parent's finished research, not work waiting for the person."""
-        if status == "open" and self.store.run("select 1 from convo where id = ? and (parent != 0 or (? and lane like 'import:%'))",
-                                               (convo_id, 1 if followed else 0)):
+        if status in ("decision", "open") and self.store.run(
+                "select 1 from convo where id = ? and (parent != 0 or (? and lane like 'import:%'))",
+                (convo_id, followed and status == "open")):
             return "done"
         return status
 
@@ -500,7 +525,7 @@ class Memory:
         first = exchange(group(0))["mark"]
         found = []
         for row in self.store.run("select c.id from convo c join node n on n.convo = c.id and n.kind = 'leaf' "
-                                  "and n.seq = 0 where c.lane != ? and n.mark = ?", (lane, first)):
+                                  "and n.seq = 0 where c.parent = 0 and c.lane != ? and n.mark = ?", (lane, first)):
             marks = [r["mark"] for r in self.store.run(
                 "select mark from node where convo = ? and kind = 'leaf' order by seq", (row["id"],))]
             if len(marks) <= done and all(mark == exchange(group(seq))["mark"] for seq, mark in enumerate(marks)):
@@ -619,7 +644,7 @@ class Memory:
 
         done = len(turns) if finished else len(turns) - 1
         with self.store.lock:
-            if carried and done and not self.store.run("select 1 from convo where lane = ?", (lane,)):
+            if carried and done and assign is None and not parent and not self.store.run("select 1 from convo where lane = ?", (lane,)):
                 self._resumed(lane, session, group, done)
             convo = self._convo(lane, session, project, _first_line(clean(rq.human_text(messages[turns[0]]))), parent, agent_type)
             stale = [r["id"] for r in self.store.run(
@@ -630,7 +655,7 @@ class Memory:
             from . import library
             library.drop_from(self.store, convo["id"], len(turns))
             written, last_project = 0, project
-            start_at = max(0, min(convo["turns"], len(turns)) - 1, len(turns) - BACKFILL)
+            start_at = 0 if assign is not None else max(0, len(turns) - BACKFILL, min(convo["turns"], len(turns)) - 1)
             previous = self.store.run("select project from node where convo = ? and kind = 'leaf' and seq < ? "
                                       "order by seq desc limit 1", (convo["id"], start_at))
             if previous:
@@ -646,6 +671,8 @@ class Memory:
                     continue
                 if old:
                     self._drop_nodes([old[0]["id"]])
+                    if assign is not None:  # transcript replay rebuilds the tool history for this position
+                        library.drop_from_seq(self.store, convo["id"], seq)
                     touched.add(old[0]["parent"])
                 leaf, topic = self._store_leaf(convo, last_project, seq, record, group(seq))
                 touched.add(topic)
@@ -925,25 +952,24 @@ class Memory:
 
     def digest(self, lane: str, brief: bool = False, upto=None) -> str:
         """One line per stored exchange of a conversation, for the model that summarizes it: number, status, title, summary.
-        `brief` keeps the summary only on open exchanges, so a long conversation fits whole in the re-check's input.
+        `brief` keeps the summary only on open and stale exchanges, so a long conversation fits whole in the re-check's input.
         `upto` stops before that exchange number, so a later one indexed meanwhile is not shown."""
         return "\n".join(line for _, line in self.digest_lines(lane, brief, upto))
 
     def digest_lines(self, lane: str, brief: bool = False, upto=None) -> list:
         """The digest as (exchange index from 0, line) pairs."""
         return [(r["seq"], f"{r['seq'] + 1}. [{r['status']}] {r['title']}"
-                 + (f": {r['summary']}" if r["summary"] and (not brief or r["status"] == "open") else ""))
-                for r in self.store.run("select n.seq, n.status, n.title, n.summary from node n join convo c on c.id = n.convo "
+                 + (f": {r['summary']}" if r["summary"] and (not brief or r["status"] in ("open", "stale")) else ""))
+                for r in self.store.run(f"select n.seq, {SHOWN_STATUS} as status, n.title, n.summary from node n join convo c on c.id = n.convo "
                                         "where c.lane = ? and n.kind = 'leaf' and n.seq < ? order by n.seq",
                                         (lane, 1 << 62 if upto is None else upto))]
 
     def exchanges(self, convo_id: int) -> list:
         """A conversation's stored exchanges in order: id, number (from 1), time, status, what the person asked, summary."""
         out = []
-        for r in self.store.run("select n.id, n.seq, n.ts, n.status, n.title, n.text, n.summary, c.lane from node n join convo c "
-                                "on c.id = n.convo where n.convo = ? and n.kind = 'leaf' order by n.seq", (convo_id,)):
-            shown = self.statuses(r["lane"]).get(r["seq"], r["status"])
-            out.append({"id": r["id"], "number": r["seq"] + 1, "ts": r["ts"], "status": shown, "summary": r["summary"], "title": r["title"],
+        for r in self.store.run(f"select n.id, n.seq, n.ts, {SHOWN_STATUS} as status, n.title, n.text, n.summary "
+                                "from node n where n.convo = ? and n.kind = 'leaf' order by n.seq", (convo_id,)):
+            out.append({"id": r["id"], "number": r["seq"] + 1, "ts": r["ts"], "status": r["status"], "summary": r["summary"], "title": r["title"],
                         "asked": asked(r["text"]), "said": said(r["text"])})
         return out
 
@@ -987,23 +1013,23 @@ class Memory:
 
     def statuses(self, lane: str) -> dict:
         """seq -> status for the exchanges of one conversation."""
-        found = {r["seq"]: r["status"] for r in self.store.run(
-            "select n.seq, n.status from node n join convo c on c.id = n.convo where c.lane = ? and n.kind = 'leaf'", (lane,))}
-        stale = max(found, default=0) - OPEN_KEEP
-        return {seq: "done" if status == "open" and seq < stale else status for seq, status in found.items()}
+        return {r["seq"]: r["status"] for r in self.store.run(
+            f"select n.seq, {SHOWN_STATUS} as status from node n join convo c on c.id = n.convo where c.lane = ? and n.kind = 'leaf'", (lane,))}
 
     def status_counts(self) -> dict:
         """status -> how many stored exchanges have it (every status, zero included)."""
-        found = {r["status"]: r["n"] for r in self.store.run("select status, count(*) n from node where kind = 'leaf' group by status")}
-        return {name: found.get(name, 0) for name in STATUSES}
+        found = {r["status"]: r["n"] for r in self.store.run(
+            f"select {SHOWN_STATUS} as status, count(*) n from node n where n.kind = 'leaf' group by 1")}
+        return {name: found.get(name, 0) for name in SHOWN}
 
     def read(self, node_id: int):
         """One node with what is under it: a topic's exchanges, or an exchange's full text."""
-        rows = self.store.run("select n.*, c.title ctitle, c.started from node n join convo c on c.id = n.convo "
+        rows = self.store.run(f"select n.*, {SHOWN_STATUS} as shown, c.title ctitle, c.started from node n join convo c on c.id = n.convo "
                               "where n.id = ?", (node_id,))
         if not rows:
             return None
         node = dict(rows[0])
+        node["status"] = node.pop("shown")
         node.pop("vec", None)
         node["children"] = [dict(r) for r in self.store.run(
             "select id, seq, title from node where parent = ? order by seq", (node_id,))]
@@ -1199,7 +1225,7 @@ class Memory:
             out, rows = [], 0
             for c in convos:
                 mine = [r for r in kept if r[4] == c["id"]]
-                show = [r for r in mine if r[2] in ("open", "decision")]
+                show = [r for r in mine if r[2] in ("open", "decision", "stale")]
                 if only_open:
                     show = show[:max(0, only_open - rows)]
                     rows += len(show)
@@ -1208,12 +1234,12 @@ class Memory:
                 last = mine[0]
                 settled = next((r[3] for r in mine if r[2] == "done"), "")  # no model summary: the newest finished exchange says where it got to (a decision is listed under the line)
                 name = brief((c["summary"] if c["sumturns"] else settled) or clean(c["title"]) or last[3], 90)  # the title is the first prompt: a late fallback
-                outcome = f" -> {last[3]}" if last[2] not in ("open", "decision") and last[3] != name else ""
-                counts = f" ({len(mine)} exchange{'s' * (len(mine) != 1)}, {sum(r[2] not in ('open', 'decision') for r in mine)} done)" if not only_open else ""
+                outcome = f" -> {last[3]}" if last[2] not in ("open", "decision", "stale") and last[3] != name else ""
+                counts = f" ({len(mine)} exchange{'s' * (len(mine) != 1)}, {sum(r[2] not in ('open', 'decision', 'stale') for r in mine)} done)" if not only_open else ""
                 icon = ""
                 for r in show:  # a row that repeats the title is shown on the conversation's line, not under it
                     if r[3].lower()[:80] == name.lower()[:80]:
-                        show, icon = [x for x in show if x is not r], {"decision": "⚖ ", "open": "○ "}[r[2]]
+                        show, icon = [x for x in show if x is not r], {"decision": "⚖ ", "open": "○ ", "stale": "◌ "}[r[2]]
                         break
                 out += [[last[0], last[1], "head", icon + name + outcome + counts, c["id"]], *show]
             return out
@@ -1280,7 +1306,7 @@ class Memory:
         first and its decisions and open rows follow, indented."""
         out, day = [heading] if heading else [], ""
         if legend:
-            out.append("Legend: ⚖ decision  ○ open  ✓ done  • other   (number = memory_read id)")
+            out.append("Legend: ⚖ decision  ○ open  ◌ stale  ✓ done  • other   (number = memory_read id)")
         groups = {}
         for r in rows:
             groups.setdefault(r[4], []).append(r)
@@ -1292,7 +1318,7 @@ class Memory:
                 out.append("### " + day)
             out.append(f"{head[0]} {time.strftime('%H:%M', t)} {head[3]}")
             for i, ts, status, text, _ in sorted(group[1:], key=lambda r: (r[1], r[0])):
-                icon = {"decision": "⚖", "open": "○", "done": "✓"}.get(status, "•")
+                icon = {"decision": "⚖", "open": "○", "stale": "◌", "done": "✓"}.get(status, "•")
                 out.append(f"  {i} {time.strftime('%H:%M', time.localtime(ts))} {icon} {text}")
         return "\n".join(out)
 

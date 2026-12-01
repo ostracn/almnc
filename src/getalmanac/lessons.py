@@ -67,7 +67,7 @@ def distil(memory, ctx, orig, convo_id):
     for agent_type, group in by_type.items():
         if accounts.cooling_until(ctx.headers.get("authorization", "")[7:].strip()) or summarize.paused_until(ctx.state):
             return
-        if not summarize.reserve(ctx.state, cfg["summary_daily_calls"]):
+        if not summarize.reserve(ctx.state, cfg["daily_calls"]):
             return
         memory.store.many("update convo set lessoned = 1 where id = ?", [(r["id"],) for r in group])
         prompt = (f"Agent type: {agent_type}\nCurrent lessons: {json.dumps(load(ctx.state, agent_type))}\nNew verdicts:\n"

@@ -124,6 +124,34 @@ def confirmed_reads(event):
     return paths
 
 
+def file_lesson(note, changed):
+    from .store import Store
+
+    path = config.home() / "almanac.db"
+    if not path.is_file() or not changed:
+        return
+    store = Store(path)
+    try:
+        marks = ",".join("?" * len(changed))
+        rows = store.run("select c.id, c.agent_type, count(*) n from codeedit e join convo c on c.id = e.convo "
+                         "where c.parent != 0 and c.agent_type != '' and e.rel in (" + marks + ") group by c.id", tuple(changed))
+        totals, best = {}, {}
+        for row in rows:
+            kind = row["agent_type"]
+            totals[kind] = totals.get(kind, 0) + row["n"]
+            if kind not in best or (row["n"], row["id"]) > best[kind]:
+                best[kind] = (row["n"], row["id"])
+        if not totals:
+            return
+        top = max(totals.values())
+        leaders = [kind for kind in totals if totals[kind] == top]
+        if len(leaders) == 1:
+            store.run("update convo set review = 'reviewed', review_note = ?, lessoned = 0 "
+                      "where id = ? and coalesce(review, '') != 'reviewed'", (note[:500], best[leaders[0]][1]))
+    finally:
+        store.close()
+
+
 def record(event, line, text):
     request(line)
     report = json.loads(text)
@@ -146,6 +174,14 @@ def record(event, line, text):
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
         json.dump(data, f)
     os.replace(f.name, path)
+    if report["verdict"] == "FAIL":
+        base, head = line.split()[2:4]
+        try:
+            changed = subprocess.run(["git", "diff", "--name-only", base, head], cwd=event.get("cwd"),
+                                     capture_output=True, text=True).stdout.split()
+            file_lesson(evidence["findings"], changed)
+        except Exception as exc:
+            print(f"lessons not filed: {exc}", file=sys.stderr)
 
 
 def result(args):
@@ -294,6 +330,11 @@ def red_check(args, run=subprocess.run, cwd=None):
         git("checkout", "HEAD", "--", *sources)
     if result.returncode == 0:
         print("no test failed without the fix")
+        try:
+            file_lesson("A test added for the change passed without the fix, so it did not test the change. Changed tests: "
+                        + ", ".join(modules), changed)
+        except Exception as exc:
+            print(f"lessons not filed: {exc}", file=sys.stderr)
         return 1
     for line in result.stderr.splitlines():
         if line.startswith(("FAIL:", "ERROR:")):

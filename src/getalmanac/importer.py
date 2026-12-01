@@ -24,6 +24,7 @@ import tempfile
 import time
 from collections import Counter
 from datetime import datetime
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import config, request as rq
@@ -88,12 +89,30 @@ def _local_command(content, state) -> bool:
     return False
 
 
+def _same_message(previous, current, same_prompt=True):
+    if previous["role"] != current["role"]:
+        return False
+    if current["role"] == "assistant":
+        return True
+    if rq.is_tool_result(previous) or rq.is_tool_result(current):
+        return rq.is_tool_result(previous) and rq.is_tool_result(current)
+    # Keep a command's generated body attached so typed_parts can exclude it; a prompt typed after it has its own promptId.
+    if not same_prompt:
+        return False
+    for block in reversed(previous["content"]):
+        text = (block.get("text") or "").lstrip()
+        if block.get("type") == "text" and text and not text.startswith(rq.REMINDER):
+            return text.startswith(rq.COMMAND)
+    return False
+
+
 def load(path) -> dict:
     """One transcript as the messages the API saw: session, start folder, messages, and per message its time and folder.
 
     Claude Code writes one line per content block; blocks of one reply (and the results of parallel tool calls)
     are joined into one message. Thinking blocks, meta lines and sidechains are dropped."""
     messages, stamps, cwds, session, start, local = [], [], [], "", "", [False]
+    prompts = []  # the promptId of each message's first line
     with open(path, encoding="utf-8", errors="replace") as handle:
         for raw in handle:
             try:
@@ -121,10 +140,13 @@ def load(path) -> dict:
             if not content:
                 continue
             role = body["role"]
-            if messages and messages[-1]["role"] == role:
+            message = {"role": role, "content": list(content)}
+            prompt = str(line.get("promptId") or "")
+            if messages and _same_message(messages[-1], message, prompt == prompts[-1]):
                 messages[-1]["content"].extend(content)
             else:
-                messages.append({"role": role, "content": list(content)})
+                messages.append(message)
+                prompts.append(prompt)
                 stamps.append(_time(line.get("timestamp")))
                 cwds.append(str(line.get("cwd") or ""))
     return {"session": session or Path(path).stem, "cwd": start, "messages": messages, "stamps": stamps, "cwds": cwds}
@@ -236,14 +258,8 @@ def plan(loaded) -> list:
 
 
 def _store_run(memory, lane, session, key, messages, stamps):
-    """Index one run. A run longer than memory.BACKFILL is fed in growing pieces, since one call stores only the newest."""
-    from . import memory as memory_mod
-    turns = rq.human_turns(messages)
-    written = 0
-    cut = memory_mod.BACKFILL - 1
-    for end in range(cut, len(turns), cut) if len(turns) > memory_mod.BACKFILL else ():
-        written += memory.index(lane, session, key, messages[:turns[end]], finished=True, assign=lambda g, p: key, stamps=stamps)
-    written += memory.index(lane, session, key, messages, finished=True, assign=lambda g, p: key, stamps=stamps)
+    """Index the complete run. A truncated prefix would look like a rewind on reimport."""
+    written = memory.index(lane, session, key, messages, finished=True, assign=lambda g, p: key, stamps=stamps)
     _record_library(memory, lane, messages)
     return written
 
@@ -273,18 +289,23 @@ def _restatus_last(memory, lane, messages, following, newest):
             memory.store.run("update node set status = ? where id = ?", (status, rows[0]["id"]))
 
 
-def _held(memory, lanes, messages, turns) -> bool:
-    """Whether one stored conversation (not this session's own lanes) already holds every exchange of the session.
-    A conversation that shares only a prefix with it does not count: the rest would be lost."""
+def _covered(memory, session, messages, turns) -> set:
+    """Transcript positions captured by a main proxy lane. A resumed lane may begin partway through the file."""
     from .memory import exchange
+    lanes = {}
+    for row in memory.store.run("select c.id, n.mark from convo c join node n on n.convo = c.id "
+                                "where c.session = ? and c.parent = 0 and c.lane not like 'import:%' "
+                                "and n.kind = 'leaf' order by c.id, n.seq", (session,)):
+        lanes.setdefault(row["id"], []).append(row["mark"])
+    if not lanes:
+        return set()
     ends = [turns[i + 1] if i + 1 < len(turns) else len(messages) for i in range(len(turns))]
     marks = [exchange(messages[t:e])["mark"] for t, e in zip(turns, ends)]
-    for row in memory.store.run("select c.id, c.lane from convo c join node n on n.convo = c.id and n.kind = 'leaf' "
-                                "and n.seq = 0 where n.mark = ?", (marks[0],)):
-        have = {r["mark"] for r in memory.store.run("select mark from node where convo = ? and kind = 'leaf'", (row["id"],))}
-        if row["lane"] not in lanes and set(marks) <= have:
-            return True
-    return False
+    covered = set()
+    for live in lanes.values():
+        for start, _, length in SequenceMatcher(None, marks, live, autojunk=False).get_matching_blocks():
+            covered.update(range(start, start + length))
+    return covered
 
 
 def _import(memory, files, days, idle, now, only=None) -> dict:
@@ -316,8 +337,10 @@ def _import(memory, files, days, idle, now, only=None) -> dict:
             start = turns[run["first"]]
             end = turns[run["last"] + 1] if run["last"] + 1 < len(turns) else len(messages)
             pieces.append((f"import:{session}:{n}", run["root"], messages[start:end], [item["stamps"][turns[i]] for i in range(run["first"], run["last"] + 1)]))
-        if _held(memory, [lane for lane, *_ in pieces], messages, turns):
-            report["skipped"]["already stored"] += 1  # the proxy (or an earlier import) kept all of it already
+        covered = _covered(memory, session, messages, turns)
+        if len(covered) == len(turns) and not memory.store.run(
+                "select 1 from convo where session=? and lane like 'import:%' limit 1", (session,)):
+            report["skipped"]["already stored"] += 1
             continue
         for n, (lane, root, msgs, stamps) in enumerate(pieces):
             if only is not None and (not root or memory.projects.resolve(describe(root)[0]) not in only):
@@ -326,7 +349,9 @@ def _import(memory, files, days, idle, now, only=None) -> dict:
             new = not memory.store.run("select 1 from convo where lane = ?", (lane,))
             key = memory.projects.see(root, touch=False) if root else ""
             written = _store_run(memory, lane, session, key, msgs, stamps)
-            written -= memory.drop_import_dupes(session)[0]  # exchanges the proxy already kept of this session
+            first, last = runs[n]["first"], runs[n]["last"]
+            duplicates = {seq - first for seq in range(first, last + 1) if seq in covered}
+            written -= memory.drop_import_dupes(session, lane, duplicates)[0]
             following = rq.human_text(pieces[n + 1][2][0]) if n + 1 < len(pieces) else None
             _restatus_last(memory, lane, msgs, following, newest=n + 1 == len(pieces))
             if written:

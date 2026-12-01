@@ -137,7 +137,7 @@ class OutlineByStatusTest(unittest.TestCase):
         statuses = {0: "decision", 1: "superseded", 2: "noise", 3: "open", 4: "done", 5: "done", 6: "decision"}
         text = self.outline(statuses, budget=6000)
         marks = ["Standing decisions, oldest first:", "Open work:", "Done, newest first:",
-                 "2 earlier exchanges marked superseded or noise are not listed", "The most recent exchanges before this point, in full:"]
+                 "2 earlier exchanges marked superseded, noise or stale are not listed", "The most recent exchanges before this point, in full:"]
         at = [text.index(m) for m in marks]
         self.assertEqual(at, sorted(at))
         decisions, rest = text.split("Open work:")[0], text.split("Open work:")[1]
@@ -147,6 +147,12 @@ class OutlineByStatusTest(unittest.TestCase):
         for hidden in ("Question 2:", "Question 3:"):
             self.assertNotIn(f"] {hidden}", text)
         self.assertIn("through the memory tools", text)
+
+    def test_a_stale_exchange_is_not_listed_and_is_counted_with_the_hidden_ones(self):
+        statuses = {0: "decision", 1: "superseded", 2: "noise", 3: "stale", 4: "done", 5: "done", 6: "decision"}
+        text = self.outline(statuses, budget=6000)
+        self.assertNotIn("] Question 4:", text)
+        self.assertIn("3 earlier exchanges marked superseded, noise or stale are not listed", text)
 
     def test_open_work_keeps_the_longer_summary_and_done_is_cut(self):
         long = "The retry cap is five and the backoff doubles each time. " * 8

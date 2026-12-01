@@ -234,7 +234,7 @@ class SummaryTest(Case):
         self.assertTrue(summarize.paused_until(self.state))
 
     def test_the_daily_cap_holds(self):
-        self.start(**{"memory.summary_daily_calls": 2})
+        self.start(**{"memory.daily_calls": 2})
         for n in range(4):
             self.ask(f"Question {n} about the retry helper")
         self.assertEqual(len(self.calls), 2)

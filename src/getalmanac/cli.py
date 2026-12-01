@@ -295,7 +295,7 @@ def _memory(rest):
     load.add_argument("--dry-run", action="store_true", help="store nothing; print what would be stored")
     refine = sub.add_parser("summarize")
     refine.add_argument("--project")
-    refine.add_argument("--limit", type=int, help="most calls (default: what is left of memory.summary_daily_calls today)")
+    refine.add_argument("--limit", type=int, help="most calls (default: what is left of memory.daily_calls today)")
     refine.add_argument("--dry-run", action="store_true", help="make no calls; print how many exchanges would be summarized")
     refine.add_argument("--facts", action="store_true", help="instead, add searchable facts to exchanges that were summarized before facts existed")
     refine.add_argument("--backfill", action="store_true", help="instead, summarize conversations that have no model summary and close the open work later exchanges finished")
