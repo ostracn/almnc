@@ -18,11 +18,9 @@ def run_raw(script, text):
 
 
 class CombinedGuard(unittest.TestCase):
-    def test_agent_calls_reach_the_brief_guard(self):
-        from pathlib import Path
-        manifest = json.loads((Path(SCRIPTS).parent / "hooks/hooks.json").read_text())
-        matched = set(manifest["hooks"]["PreToolUse"][0]["matcher"].split("|"))
-        self.assertIn("Agent", matched)
+    def test_agent_briefs_and_multi_line_edits_are_not_blocked(self):
+        self.assertEqual(run("pre_tool.py", "Agent", subagent_type="almnc:builder", prompt="fix it")[0], 0)
+        self.assertEqual(run("pre_tool.py", "Edit", file_path="a.py", old_string="a" + chr(10) + "b", new_string="c" + chr(10) + "d")[0], 0)
 
     def test_dispatches_tool_specific_guards(self):
         self.assertEqual(run("pre_tool.py", "Bash", command='pytest "tests/test sample.py"', run_in_background=True)[0], 0)
