@@ -310,6 +310,19 @@ class CompactLayerTest(LayerCase):
         record = self.rig.records()[-1]["compaction"]
         self.assertEqual((record["covered"], record["fresh"]), (len(messages) - 1, False))
 
+    def test_a_tail_must_grow_a_full_target_before_a_fresh_pass(self):
+        self.rig.upstream.respond = lambda req: (200, {"content-type": "text/event-stream"},
+                                                 sse(usage={"input_tokens": self.trigger * 3}))
+        messages = history(8)
+        self.send(messages)
+        self.rig.records()
+        grown = messages + [{"role": "assistant", "content": [{"type": "text", "text": "a" * 2600}]}, human("and then?")]
+        self.send(grown)
+        self.assertFalse(self.rig.records()[-1]["compaction"]["fresh"])
+        more = grown + [{"role": "assistant", "content": [{"type": "text", "text": "b" * 2000}]}, human("and more?")]
+        self.send(more)
+        self.assertTrue(self.rig.records()[-1]["compaction"]["fresh"])
+
     def test_a_refused_compaction_is_dropped_but_other_savings_stay(self):
         def respond(req):
             if b"Almnc compacted this conversation" in req["body"]:
