@@ -167,6 +167,21 @@ class CiMergeTest(unittest.TestCase):
         self.assertNotIn("noise", out)
         self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "merge"] for c in run.call_args_list))
 
+    def test_waits_for_checks_that_are_not_registered_yet(self):
+        green = [{"name": "t", "bucket": "pass", "link": ""}]
+        replies = [[], [], green, green]
+        base = self.fake(green, self.SHA)
+
+        def run(cmd, **kw):
+            if cmd[:3] == ["gh", "pr", "checks"] and "--json" in cmd:
+                return Mock(returncode=0, stdout=json.dumps(replies.pop(0)))
+            return base(cmd, **kw)
+        with patch.object(ins.time, "sleep") as sleep:
+            code, out, _ = self.call(Mock(side_effect=run))
+        self.assertEqual(code, 0)
+        self.assertIn("merged", out)
+        self.assertEqual(sleep.call_count, 2)
+
     def test_moved_head_does_not_merge(self):
         run = self.fake([{"name": "t", "bucket": "pass", "link": ""}], "b" * 40)
         code, _, err = self.call(run)

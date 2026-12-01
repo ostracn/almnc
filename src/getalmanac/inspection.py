@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import sys
 import tempfile
 from pathlib import Path
@@ -154,9 +155,15 @@ def ci_merge(args, run=subprocess.run):
         return 2
     number, sha = args
     try:
+        def checks_now():
+            return json.loads(run(["gh", "pr", "checks", number, "--json", "name,bucket,link"],
+                                  capture_output=True, text=True).stdout or "[]")
+        for _ in range(20):
+            if checks_now():
+                break
+            time.sleep(15)
         run(["gh", "pr", "checks", number, "--watch"], capture_output=True, text=True)
-        checks = json.loads(run(["gh", "pr", "checks", number, "--json", "name,bucket,link"],
-                                capture_output=True, text=True).stdout)
+        checks = checks_now()
         head = json.loads(run(["gh", "pr", "view", number, "--json", "headRefOid"],
                               capture_output=True, text=True, check=True).stdout)["headRefOid"]
         failing = [c for c in checks if c["bucket"] != "pass"]
