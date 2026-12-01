@@ -97,13 +97,14 @@ class PrefixTest(unittest.TestCase):
         self.assertNotIn("thinking", json.dumps(prefix))
 
     def test_the_recent_verbatim_section_takes_half_of_what_it_had(self):
+        self.assertEqual(DEFAULTS["compaction"]["outline_share"], 0.35)
         target = 60000
         messages = []
         for n in range(1, 13):
             messages += [human(f"Question {n} " + "x" * 1900), {"role": "assistant", "content": [{"type": "text", "text": "y" * 1900}]}]
         messages.append(human("And now?"))
         prefix = compact.build_prefix(messages, len(messages) - 1, {}, budget_chars=target,
-                                      outline_chars=int(target * DEFAULTS["compaction"]["outline_share"]))
+                                      outline_chars=int(target * 0.35))
         recent = prefix[0]["content"][-1]["text"]
         self.assertIn(compact.RECENT, recent)
         self.assertLessEqual(len(recent), (target - int(target * 0.35)) // 2)
@@ -941,6 +942,32 @@ class LongTurnTest(LayerCase):
         self.rig.messages(body(copy.deepcopy(long_turn(31))), extra=extra)
         second = json.loads(self.rig.upstream.requests[-1]["body"])["messages"]
         self.assertEqual(json.dumps(second[:len(first)]), json.dumps(first))  # the same bytes on the next request
+
+    def stub_run(self, extra, **cfg):
+        self.rig.cfg["routing"]["windows"]["m"] = 1000000
+        self.rig.cfg["compaction"].update(agent_outline=False, **cfg)
+        shapes, after_pass = [], []
+        for n in range(1, 41):
+            self.rig.messages(body(copy.deepcopy(long_turn(n, size=9000))), extra=extra)
+            shapes.append(tuple(stubbed(json.loads(self.rig.upstream.requests[-1]["body"])["messages"])))
+            kept = self.state.get(f"stubs:{self.rig.records()[-1]['lane']}") or {}
+            if len(shapes) > 1 and shapes[-1] != shapes[-2]:
+                after_pass.append(kept["est"]["tokens"])
+        return shapes, after_pass
+
+    def test_a_sub_agent_stub_pass_trims_to_half_the_limit_and_runs_about_half_as_often(self):
+        shapes, after_pass = self.stub_run({"x-claude-code-agent-id": "a1"}, stub_tokens=10 ** 6, sub_stub_tokens=40000)
+        changes = sum(1 for a, b in zip(shapes, shapes[1:]) if a != b)
+        self.assertTrue(after_pass)
+        self.assertLessEqual(changes, 4, changes)
+        self.assertLessEqual(max(after_pass), 24000, after_pass)
+
+    def test_the_main_thread_keeps_its_relief_band_below_sub_stub_tokens(self):
+        shapes, after_pass = self.stub_run({}, stub_tokens=40000, sub_stub_tokens=40000)
+        self.assertEqual(compact.RELIEF_TO, 0.75)
+        self.assertTrue(after_pass)
+        self.assertGreater(min(after_pass), 24000, after_pass)
+        self.assertLessEqual(max(after_pass), 40000 * 0.75, after_pass)
 
     def test_a_long_sub_agent_gets_an_outline_and_keeps_it(self):
         self.rig.cfg["routing"]["windows"]["m"] = 1000000

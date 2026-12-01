@@ -258,7 +258,7 @@ def build_prefix(messages, covered, ids, budget_chars, told=None, statuses=None,
         blocks, gens, lo = [], [], 0
 
     # Newest first: write whole exchanges until the recent share of the budget is used.
-    recent_budget = budget_chars * 2 // 3 if legacy else budget_chars - outline_chars
+    recent_budget = budget_chars * 2 // 3 if legacy else (budget_chars - outline_chars) // 2
     full, used = [], 0
     for seq in range(len(groups) - 1, lo - 1, -1):
         text = transcript(groups[seq][1], limit=max(4000, budget_chars // 3))
