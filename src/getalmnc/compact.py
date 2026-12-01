@@ -80,6 +80,8 @@ STUB_RAW = ("[Almnc removed this tool result ({n} characters). "
             "Read it back with the almnc memory_read tool: {{\"result\": \"{id}\"}}]")
 NO_TEXT = "(this result held no text, for example only an image, so nothing was kept)"
 CLEARED_TEXT = "[Old tool result content cleared]"
+SUMMARY_TASK = "Your task is to create a detailed summary of the conversation"
+SUMMARY_HINT = "Earlier tool results and their details can be read back with memory_read by id, or found with memory_search."
 MIN_STUB = 2000  # characters: a smaller tool result is not worth a stub
 FLOOR_KEEP = 4  # a long turn never keeps fewer than this many of its newest results
 RELIEF_TO = 0.75  # a pass frees room down to this share of the limit, so the next request needs no second pass
@@ -453,7 +455,8 @@ class CompactLayer:
         stubbed = self._age(body, ctx, cfg, out) + self._relieve(body, ctx, cfg, out, at_human_turn)
         if stubbed:
             ctx.stats.setdefault("compaction", {})["stubbed"] = stubbed  # under this mark a refused body is retried without it
-        if state or stubbed:
+        hinted = self._hint(out)
+        if state or stubbed or hinted:
             body["messages"] = out
             if not ctx.agent and "compaction" in ctx.stats:
                 ctx.stats["compaction"]["hashes"] = block_hashes(body)
@@ -656,6 +659,16 @@ class CompactLayer:
     @staticmethod
     def _wording(ctx, kept, ids) -> str:
         return kept.get("tpl") or (STUB if ids else STUB_RAW if ctx.cfg["memory"]["enabled"] and ctx.cfg["memory"].get("tools", True) else STUB)  # memory_read only when its server is loaded
+
+    @staticmethod
+    def _hint(out) -> bool:
+        last = out[-1] if out else None
+        if not isinstance(last, dict) or last.get("role") != "user":
+            return False
+        if SUMMARY_TASK not in "\n".join(b.get("text", "") for b in rq.blocks(last)):
+            return False
+        out[-1] = dict(last, content=rq.blocks(last) + [{"type": "text", "text": SUMMARY_HINT}])
+        return True
 
     def _age(self, body, ctx, cfg, out) -> int:
         over, after = float(cfg.get("stub_over_tokens") or 0) * CHARS_PER_TOKEN, int(cfg.get("stub_after_calls") or 0)
