@@ -2,7 +2,9 @@ import contextlib
 import io
 import json
 import os
+import sqlite3
 import subprocess
+import threading
 import unittest
 from datetime import datetime
 from unittest import mock
@@ -185,6 +187,46 @@ class CodeSyncTest(Case):
 
     def rows(self, name):
         return codemem.history(self.store, f"{self.repo}/{name}")
+
+    def start_in_repo(self):
+        before = os.getcwd()
+        os.chdir(self.repo)
+        self.addCleanup(os.chdir, before)
+        return codemem.start_sync({"code": {"sync_on_start": True}}, self.store)
+
+    def test_start_sync_links_the_edit_and_logs_no_error(self):
+        self.commit("a.py", "a = 1\n", "2026-01-01T09:00:00+00:00", "start")
+        self.record("e1", "a.py", "a = 1", "a = 2", "2026-01-01T10:00:00+00:00")
+        self.commit("a.py", "a = 2\n", "2026-01-01T11:00:00+00:00", "use two")
+        with mock.patch.object(codemem.report, "log_error") as log_error:
+            self.start_in_repo().join(timeout=30)
+        log_error.assert_not_called()
+        self.assertTrue(self.store.run("select commit_id from codeedit where tool_use_id = 'e1'")[0][0])
+
+    def test_start_sync_logs_no_error_when_the_store_closes_under_it(self):
+        self.commit("a.py", "a = 1\n", "2026-01-01T09:00:00+00:00", "start")
+        self.record("e1", "a.py", "a = 1", "a = 2", "2026-01-01T10:00:00+00:00")
+        reached, release = threading.Event(), threading.Event()
+        real = project.describe
+
+        def slow(path):
+            reached.set()
+            release.wait(30)
+            return real(path)
+        with mock.patch.object(project, "describe", slow), mock.patch.object(codemem.report, "log_error") as log_error:
+            thread = self.start_in_repo()
+            self.assertTrue(reached.wait(30))
+            self.store.close()
+            release.set()
+            thread.join(timeout=30)
+        log_error.assert_not_called()
+
+    def test_start_sync_still_logs_other_database_errors(self):
+        self.commit("a.py", "a = 1\n", "2026-01-01T09:00:00+00:00", "start")
+        error = sqlite3.ProgrammingError("Incorrect number of bindings supplied.")
+        with mock.patch.object(codemem, "sync", side_effect=error), mock.patch.object(codemem.report, "log_error") as log_error:
+            self.start_in_repo().join(timeout=30)
+        log_error.assert_called_once_with("codemem:sync", error)
 
     def test_edit_links_to_the_first_commit_after_it_and_an_unmatched_commit_is_outside(self):
         self.commit("a.py", "a = 1\n", "2026-01-01T09:00:00+00:00", "start")
