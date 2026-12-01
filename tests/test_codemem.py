@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import sqlite3
 import subprocess
 import threading
 import unittest
@@ -219,6 +220,13 @@ class CodeSyncTest(Case):
             release.set()
             thread.join(timeout=30)
         log_error.assert_not_called()
+
+    def test_start_sync_still_logs_other_database_errors(self):
+        self.commit("a.py", "a = 1\n", "2026-01-01T09:00:00+00:00", "start")
+        error = sqlite3.ProgrammingError("Incorrect number of bindings supplied.")
+        with mock.patch.object(codemem, "sync", side_effect=error), mock.patch.object(codemem.report, "log_error") as log_error:
+            self.start_in_repo().join(timeout=30)
+        log_error.assert_called_once_with("codemem:sync", error)
 
     def test_edit_links_to_the_first_commit_after_it_and_an_unmatched_commit_is_outside(self):
         self.commit("a.py", "a = 1\n", "2026-01-01T09:00:00+00:00", "start")
