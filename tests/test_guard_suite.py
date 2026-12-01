@@ -39,6 +39,28 @@ class SuiteGuard(unittest.TestCase):
                         "python -m unittest -v -k name"):
             self.assertEqual(run("Bash", command)[0], 2, command)
 
+    def test_env_prefixes_and_wrappers_do_not_hide_the_full_suite(self):
+        for command in ("PYTHONPATH=src python -m unittest discover -s tests",
+                        "PYTHONPATH=src timeout 580 python -m unittest discover",
+                        "env PYTHONPATH=src python -m pytest",
+                        "cd x && PYTHONPATH=src python -m unittest discover",
+                        "timeout -s KILL 9 env -u X A=1 rtk bypass python -m unittest"):
+            code, _, err = run("Bash", command)
+            self.assertEqual(code, 2, command)
+            self.assertIn("CI", err)
+
+    def test_full_suite_is_blocked_in_sub_agents(self):
+        for command in ("python -m unittest discover", "pytest -q", "PYTHONPATH=src python -m unittest"):
+            code, _, err = run("Bash", command, agent_type="almnc:builder")
+            self.assertEqual(code, 2, command)
+            self.assertIn("CI", err)
+
+    def test_targeted_tests_stay_allowed_in_sub_agents_and_main_thread(self):
+        for agent in (None, "almnc:builder"):
+            self.assertEqual(run("Bash", "PYTHONPATH=src python -m unittest tests.test_cloud", agent_type=agent)[0], 0)
+        code, out, _ = run("Bash", "gh pr merge 1", agent_type="almnc:builder")
+        self.assertEqual((code, out), (0, ""))
+
     def test_unittest_k_with_a_module_is_allowed(self):
         self.assertEqual(run("Bash", "python -m unittest test_x -k name")[0], 0)
 
@@ -73,8 +95,7 @@ class SuiteGuard(unittest.TestCase):
         self.assertEqual(out, "")
 
     def test_builder_bypasses_every_rule(self):
-        for command in ("python -m unittest discover -s tests", "pytest", "gh pr merge 170 --merge",
-                        "almnc inspect-merge x#1"):
+        for command in ("gh pr merge 170 --merge", "almnc inspect-merge x#1"):
             self.assertEqual(run("Bash", command, agent_type="almnc:builder")[0], 0, command)
 
     def test_bad_input_is_allowed(self):

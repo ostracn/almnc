@@ -1,5 +1,6 @@
 """PreToolUse: run only the test modules that cover a change; merge through the inspector."""
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -34,6 +35,38 @@ def _segments(command):
     yield segment
 
 
+ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+# Options that take a separate value argument (e.g. `env -u NAME`, `timeout -s KILL`).
+ENV_VALUE_FLAGS = {"-u", "-C", "-S"}
+TIMEOUT_VALUE_FLAGS = {"-s", "-k"}
+
+
+def _strip_wrappers(words):
+    """Drop leading NAME=value words and wrapper commands (env, timeout, rtk [bypass]), repeatedly."""
+    while words:
+        head = words[0]
+        if ASSIGNMENT.match(head):
+            words = words[1:]
+        elif head == "rtk":
+            words = words[1:]
+            if words[:1] == ["bypass"]:
+                words = words[1:]
+        elif head == "env":
+            words = words[1:]
+            while words and (ASSIGNMENT.match(words[0]) or words[0].startswith("-")):
+                takes_value = words[0] in ENV_VALUE_FLAGS
+                words = words[2:] if takes_value else words[1:]
+        elif head == "timeout":
+            words = words[1:]
+            while words and words[0].startswith("-"):
+                takes_value = words[0] in TIMEOUT_VALUE_FLAGS
+                words = words[2:] if takes_value else words[1:]
+            words = words[1:]  # the duration
+        else:
+            break
+    return words
+
+
 def _runner_args(words, module):
     if words[:1] == [module]:
         return words[1:]
@@ -63,17 +96,19 @@ def _unreviewed(cwd):
 
 
 def check(tool_name, tool_input, payload):
-    if tool_name not in ("Bash", "PowerShell") or payload.get("agent_type"):
+    if tool_name not in ("Bash", "PowerShell"):
         return None
+    main_thread = not payload.get("agent_type")
     cwd = payload.get("cwd")
     for words in _segments(str(tool_input.get("command") or "")):
-        if words[:1] == ["rtk"]:
-            words = words[1:]
+        words = _strip_wrappers(words)
         if words[:1] == ["cd"] and len(words) > 1:
             cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(words[1]))
             continue
         if _runs_whole_suite(words):
             return FULL_SUITE
+        if not main_thread:
+            continue
         if words[:3] == ["gh", "pr", "merge"]:
             return {"ask": MERGE}
         if words[:3] == ["gh", "pr", "create"] and _unreviewed(cwd):
