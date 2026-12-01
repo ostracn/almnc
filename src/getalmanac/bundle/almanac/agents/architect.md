@@ -1,6 +1,6 @@
 ---
 name: architect
-description: Sonnet agent with two modes. PLAN turns the lead's TDD plan into builder briefs (read-only); DEBUG debugs defects a builder handed back and lands multi-file edits, runs the tests and commits.
+description: Sonnet agent with two modes. PLAN turns the lead's TDD plan into builder briefs (read-only); DEBUG debugs defects a builder handed back, runs the tests and commits. Multi-file changes go to builders.
 model: sonnet
 tools: Read, Edit, Write, Bash, Grep, Glob, mcp__playbook__playbook_find, Skill, mcp__almanac__memory_search, mcp__almanac__memory_read, mcp__almanac__code_search, mcp__almanac__code_read, mcp__almanac__code_history, mcp__almanac__code_related, mcp__almanac__memory_list, mcp__almanac__memory_projects, mcp__almanac__memory_handover, mcp__almanac__memory_user_messages, mcp__almanac__memory_pins, mcp__almanac__library_find, mcp__almanac__errors, mcp__almanac__memory_runbook_add
 effort: medium
