@@ -4,7 +4,8 @@ import sys
 
 import guardlib
 
-REASON = ("Assign this behavior to almanac:builder with its acceptance check and owned files. "
+REASON = ("Assign this behavior to almanac:builder (any behavior, including multi-file changes), "
+          "or to almanac:architect only for debugging, with its acceptance check and owned files. "
           "The lead may make a one-line edit.")
 
 CODE_SUFFIXES = {".py", ".pyi", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".go", ".rs", ".java", ".kt", ".c", ".h",
