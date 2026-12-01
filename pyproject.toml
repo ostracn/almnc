@@ -7,7 +7,7 @@ name = "getalmanac"
 version = "0.2.0"
 description = "A local proxy for Claude Code: smaller startup context and per-project memory, with nothing leaving your machine (stdlib only, plus its Playbook package)."
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.13"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Veertej Sehdave" }]
@@ -18,9 +18,6 @@ classifiers = [
   "Intended Audience :: Developers",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.10",
-  "Programming Language :: Python :: 3.11",
-  "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
   "Topic :: Software Development",
 ]
