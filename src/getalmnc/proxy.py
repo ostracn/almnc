@@ -715,7 +715,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 sent = self._rewarm(proxy, ctx, raw, sent, used)
                 self._gate(proxy, ctx, sent, auth)
                 resp = self._send(sent, identity=ctx is not None, authorization=auth)
-                if ctx and sent is not raw and (resp.status == 400 or (resp.status in ROUTE_REFUSED and ("route" in ctx.stats or "beta" in ctx.stats))):
+                if ctx and sent is not raw and (resp.status == 400 or (resp.status in ROUTE_REFUSED and "route" in ctx.stats)):
                     detail = resp.read()[:400].decode("utf-8", "replace")
                     routed = ctx.stats.get("route")  # kept: the loop below removes it from the stats
                     ctx.stats["fallback"] = detail
@@ -730,16 +730,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                             pass
                     retry, resent = raw, False
                     # The changes most likely to be refused go first, one at a time, so the other savings stay.
-                    for mark in ("beta", "route", "compaction"):
+                    for mark in ("route", "compaction"):
                         if mark not in ctx.stats or proxy.state is None:
                             continue
                         if mark == "compaction":
                             ctx.stats.pop("cold", None)  # the compacted body is the one refused: nothing was saved
-                        if mark == "beta":  # only the effort message: routing says the effort in output_config instead
-                            ctx.beta = ""
-                            self._beta("")
-                            _tell(proxy, "unbeta", ctx)
-                        elif mark == "route":
+                        if mark == "route":
                             ctx.beta = ""
                             self._beta("")
                             _tell(proxy, "refused", ctx, resp.status, detail)
@@ -865,7 +861,7 @@ def build(cfg=None) -> Proxy:
     from .routing import RoutingLayer
     from .startup import AgentsLayer, ForceAgentsLayer, SkillsLayer, SubTtlLayer, ToolsLayer
     from .strip import StripLayer
-    from . import semantic
+    from . import migrate, semantic
     from .store import Store
     from .summarize import SummaryLayer
     from .sysprefix import SysPrefixLayer
@@ -874,6 +870,7 @@ def build(cfg=None) -> Proxy:
     cfg = cfg or config.load()
     store = Store(config.home() / "almnc.db")
     memory = Memory(store)  # opens state.db beside it
+    migrate.rename_agent_prefix(memory)
     memory.prune(cfg["memory"]["keep_days"])
     from . import codemem
     codemem.start_sync(cfg, store)
