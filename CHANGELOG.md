@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Almnc hands compaction to Claude Code.** Claude Code now compacts on its own:
+  `almnc` caps its window at 333K tokens, and sub-agents compact near 100K. Almnc
+  still stubs an old tool result over `compaction.stub_over_tokens` (1,000 tokens)
+  once `compaction.stub_after_calls` (3) later tool calls exist, with a pointer to
+  read it back with `memory_read`; a "[Old tool result content cleared]" marker
+  whose result was saved is stubbed the same way, with its saved size. Its own
+  summary and stub passes are gone, with `compaction.trigger_tokens`,
+  `outline_share`, `window_share`, `stub_tokens`, `agent_stub_tokens`,
+  `sub_stub_tokens`, `agent_outline`, `keep_results` and `own_the_context`; values
+  left in `config.json` are ignored.
 - **A thread's model is chosen once.** Routing picks a thread's model on the
   first request it sees of it (the rules, a sub-agent's `Difficulty:` line or its
   model floor), stores it, and never changes it: not for a later turn that reads as

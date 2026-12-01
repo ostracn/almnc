@@ -91,7 +91,7 @@ DEFAULTS = {
     "compaction": {
         "enabled": True,
         "target_tokens": 40000,  # most tokens the summary that replaces it may take
-        "on_cold": True,  # a request that returns after the cache has expired is compacted from 1.5 times target_tokens, since the prefix is rewritten anyway
+        "on_cold": True,  # only the routing recompact check reads this: a request that returns after the cache has expired
         "stub_over_tokens": 1000,
         "stub_after_calls": 3,
     },

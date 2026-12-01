@@ -129,7 +129,7 @@ class CompactLayer:
                     continue
                 if _cleared(block.get("content")) and not self.memory.has_raw(ctx.lane, uid):
                     continue
-                n = len(text)
+                n = len(self.memory.raw(uid) or "") if _cleared(block.get("content")) else len(text)
                 if "{id}" in tpl and ctx.cfg["memory"]["enabled"] and not self.memory.has_raw(ctx.lane, uid):
                     self.memory.save_raw(ctx.lane, uid, text or NO_TEXT, cleaned=True)
                 ids[uid] = n

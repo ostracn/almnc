@@ -120,6 +120,15 @@ class ClearedMarkerTest(QuietCase):
         sent = self.go_saved(self.messages((0,)), extra=SUB)
         self.assertIn('memory_read tool: {"result": "u0"}', sent_results(sent)[0]["content"])
 
+    def test_the_stub_names_the_saved_size_not_the_marker_length(self):
+        lanes, has_raw = [], self.memory.has_raw
+        self.memory.has_raw = lambda lane, uid: (lanes.append(lane), has_raw(lane, uid))[1]
+        self.go(self.messages((0,)))
+        self.memory.has_raw = has_raw
+        self.memory.save_raw(lanes[0], "u0", "x" * 9000, cleaned=True)
+        sent = self.go(self.messages((0,)))
+        self.assertIn("(9000 characters)", sent_results(sent)[0]["content"])
+
     def test_a_marker_with_no_saved_raw_is_left_alone_and_nothing_is_saved(self):
         sent = self.go(self.messages((0,)))
         self.assertEqual(sent_results(sent)[0]["content"], CLEARED)
