@@ -47,7 +47,7 @@ class EvalTest(unittest.TestCase):
                           ("on", False), ("off", False), ("on", True)])
         self.assertEqual([c["lean"] for c in self.calls[:3]], [False, True, True])
         self.assertTrue(all(c["routing"] == "off" and c["model"] == "m1" for c in self.calls))
-        self.assertIn("opus.md", self.calls[1]["files"])
+        self.assertIn("agent.md", self.calls[1]["files"])
         self.assertEqual([c["cwd"].name for c in self.calls[::3]], ["fix_test", "find_def", "refactor"])
         data = json.loads(self.out.read_text())
         self.assertEqual(len(data["runs"]), 9)

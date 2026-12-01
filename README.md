@@ -686,17 +686,16 @@ change (`startup.lean_rules`, on by default): scope the job first, take the firs
 works (skip it, reuse, the platform, an installed dependency, the least new code), add no
 abstraction or setting nobody asked for, finish every caller and test the change touches, test new
 logic, and end with a line on what was left out and any risk. They are added as the first part of the
-text below, so the sub-agent sheets carry them too, and the overlap was taken out of `common.md`.
+text of a sub-agent's sheet; the main thread's `lead.md` already carries them.
 `startup.lean_level` picks `lite`, `full` or `ultra`; `startup.lean_rules_text` or your own `lean.md`
 replaces the wording. The text is the same bytes on every request, so it costs one cache write
 per session and nothing after.
 
 Every conversation thread gets a short set of working rules added to the end
 of its system prompt. The text depends on the model the request is sent with,
-after routing. The main thread and its forks get the model's full sheet: Opus
-gets `opus.md` and then `common.md`, Sonnet gets `sonnet.md` and then
-`common.md`, Haiku gets `haiku.md` alone (a fork shares its parent's cached
-prefix, so it gets the same text). A sub-agent does one job and never hands
+after routing. The main thread and its forks get one shared sheet, `lead.md`
+(about 500 words), plus the skills rules, whatever the model (a fork shares
+its parent's cached prefix, so it gets the same text). A sub-agent does one job and never hands
 over, merges or briefs anyone, so it gets only `agent.md` (about 200 words),
 plus the skills rules unless the model is Haiku. Any other model gets nothing. Requests without tools (titles, quota checks) and
 Almanac's own background calls are left alone.
@@ -707,14 +706,14 @@ breakpoint is added or moved. If a routed request is refused and sent again on
 the original model, the retry carries that model's rules.
 
 ```bash
-almanac cheatsheet show haiku    # the exact text added, and its size in tokens
+almanac cheatsheet show opus     # the exact text added, and its size in tokens
 almanac cheatsheet show agent    # what a sub-agent gets instead
 almanac cheatsheet path          # where your own copies go
 almanac config set cheatsheet.mode off
 ```
 
-To change the text, put a file with the same name (`opus.md`, `sonnet.md`,
-`haiku.md`, `common.md` or `agent.md`) in the folder `almanac cheatsheet path` prints. It
+To change the text, put a file with the same name (`lead.md`, `skills.md`,
+`lean.md` or `agent.md`) in the folder `almanac cheatsheet path` prints. It
 replaces the packaged one from the next run.
 
 **Lessons per agent type** (`lessons.enabled`, on by default). Every new `memory_review`
@@ -810,21 +809,17 @@ Builders use Read, Edit and Write, plus memory_search and memory_read. The lead 
 
 ### Independent PR inspection
 
-The lead dispatches an Opus inspector for an explicit review request or a final
-PR involving permissions, migrations, possible data loss or cross-component behavior.
-Routine PRs use CI. Intermediate commits and builder reports do not launch reviewers.
-
-| Mode | Required work |
-| --- | --- |
-| `review` | Assess behavior, assertions, risks and findings. Return the report. |
-| `ship` | Add commit and CI evidence. The lead ships the reviewed head after green CI and authorization. |
-| `two-pass` | Require a second inspector to challenge the first passing report before shipment. |
-| `ci` | Diagnose the failing check from its logs and identify the next check. |
-| `issue` | Check reproduction, scope, acceptance criteria and gaps. |
+The lead dispatches an Opus inspector when the owner types `/inspector [target]`,
+which runs one full PR review: behavior, tests, risks, findings, commits and CI
+for the exact base and head. The lead always runs the short `almanac:reviewer` skill before a merge. Routine PRs use CI. Intermediate commits and
+builder reports do not launch reviewers. A failing check is diagnosed with
+`almanac:ci-diagnose` and an issue is triaged with `almanac:issue-triage`;
+both are read-only and need no receipt.
 
 The inspector reads the packet and source. Almanac checks its report against
-the original dispatch and stores it locally. Code reviews can be reused for
-the same repository, PR, mode, base and head. CI and issue diagnoses run fresh.
+the original dispatch and stores it locally. A passing review is reused for
+the same repository, PR, base and head. `almanac inspect-merge OWNER/REPO#NUMBER`
+merges only when that review passes for the current head and all checks pass.
 
 ## Playbooks
 
@@ -1518,7 +1513,9 @@ almanac config set upstream_proxy http://proxy.example.com:3128
 | `startup.lean_level` | `"full"` | `lite` (build what was asked, name the smaller option), `full`, or `ultra` (also question the request) |
 | `startup.lean_rules_text` | `""` | Your own wording instead of the packaged rules |
 | `profile.off_skills` | `["logbook"]` | User skills switched off |
-| `skills.always_full` | `[]` | Skills never collapsed |
+| `skills.always_full` | `[]` | Skill names or plugin prefixes ending in `:` never collapsed or dropped; `on_demand` still wins |
+| `skills.skill_window` | `3` | A skill stays in the listing only if one of the last this-many conversations of the same kind used it; `0` lists every skill |
+| `skills.on_demand` | `[]` | Skill names or plugin prefixes (`"interfaces:"`) never listed and never counted as used; they show in full when a message matches |
 | `startup.agent_chars` | `60` | Characters kept for a listed agent type (`0` leaves the agent list alone) |
 | `startup.sub_skill_chars` | `0` | Description characters kept per listed skill in a sub-agent thread (`0`: names only; the full text shows on a match) |
 | `startup.sub_cold` | `["Agent", "Task"]` | Tools also deferred in sub-agent threads |

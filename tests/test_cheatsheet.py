@@ -59,16 +59,12 @@ class Fresh(unittest.TestCase):
 
 
 class TextTest(Fresh):
-    def test_each_family_gets_its_own_text(self):
-        rest = "\n\n" + cheatsheet.read("common") + "\n\n" + cheatsheet.read("skills")
-        self.assertEqual(cheatsheet.text_for(LARGE), cheatsheet.read("opus") + rest)
-        self.assertEqual(cheatsheet.text_for(MEDIUM), cheatsheet.read("sonnet") + rest)
-        fable = cheatsheet.read("fable") + "\n\n" + cheatsheet.read("skills")  # its own method stays; only the skills are added
-        self.assertEqual(cheatsheet.text_for("claude-fable-1"), fable)
-        self.assertEqual(cheatsheet.text_for("claude-mythos-2"), fable)
-        self.assertEqual(cheatsheet.text_for(SMALL), cheatsheet.read("haiku"))
-        self.assertTrue(cheatsheet.read("haiku").startswith("# How to work here (Haiku)"))
-        self.assertEqual(cheatsheet.text_for("Claude-OPUS-4-1"), cheatsheet.text_for(LARGE))
+    def test_every_family_gets_the_one_lead_sheet(self):
+        want = cheatsheet.read("lead") + "\n\n" + cheatsheet.read("skills")
+        for model in (LARGE, MEDIUM, SMALL, "claude-fable-1", "claude-mythos-2", "Claude-OPUS-4-1"):
+            self.assertEqual(cheatsheet.text_for(model), want)
+        self.assertNotIn("## Lean changes", want)
+        self.assertLessEqual(len(cheatsheet.read("lead").split()), 520)
 
     def test_every_sheet_points_at_the_code_tools(self):
         for model in (LARGE, MEDIUM, SMALL, "claude-fable-1"):
@@ -83,11 +79,12 @@ class TextTest(Fresh):
     def test_the_users_copy_wins(self):
         home = tempfile.mkdtemp(prefix="almanac-sheet-")
         os.makedirs(os.path.join(home, "cheatsheets"))
-        with open(os.path.join(home, "cheatsheets", "haiku.md"), "w", encoding="utf-8") as handle:
+        with open(os.path.join(home, "cheatsheets", "lead.md"), "w", encoding="utf-8") as handle:
             handle.write("My own rules.\n")
         with mock.patch.dict(os.environ, {"ALMANAC_HOME": home}):
-            self.assertEqual(cheatsheet.text_for(SMALL), "My own rules.")
-            self.assertIn("(Sonnet)", cheatsheet.text_for(MEDIUM))  # files without a copy stay packaged
+            self.assertEqual(cheatsheet.text_for(SMALL), "My own rules.\n\n" + cheatsheet.read("skills"))
+            self.assertEqual(cheatsheet.text_for(MEDIUM), cheatsheet.text_for(SMALL))
+            self.assertIn("almanac:adopt", cheatsheet.skills())  # files without a copy stay packaged
 
 
 class LayerTest(Fresh):
@@ -133,8 +130,7 @@ class LayerTest(Fresh):
             self.assertEqual(text, "Main prompt.\n\n" + agent + "\n\n" + skills)
         text = run(SMALL, klass="subagent", agent="a1")["system"][-1]["text"]
         self.assertEqual(text, "Main prompt.\n\n" + agent)
-        self.assertNotIn(cheatsheet.read("opus"), json.dumps(run(LARGE, klass="subagent", agent="a1")))
-        self.assertNotIn("(Opus)", json.dumps(run(LARGE, klass="subagent", agent="a1")))
+        self.assertNotIn(cheatsheet.read("lead"), json.dumps(run(LARGE, klass="subagent", agent="a1")))
         self.assertEqual(run("some-model", klass="subagent", agent="a1")["system"], claude_system())
 
     def test_the_users_agent_copy_is_used(self):
@@ -145,7 +141,7 @@ class LayerTest(Fresh):
         with mock.patch.dict(os.environ, {"ALMANAC_HOME": home}):
             self.assertEqual(cheatsheet.text_for(SMALL, True), "Be brief.")
             self.assertEqual(cheatsheet.text_for(LARGE, True), "Be brief.\n\n" + cheatsheet.skills(sub=True))
-            self.assertIn("(Opus)", cheatsheet.text_for(LARGE))  # the full sheet is untouched
+            self.assertIn(cheatsheet.read("lead"), cheatsheet.text_for(LARGE))  # the full sheet is untouched
 
     def test_mode_off(self):
         self.assertEqual(run(LARGE, mode="off")["system"], claude_system())
@@ -199,7 +195,7 @@ class NoteTest(Fresh):
     def test_the_note_carries_the_marker_and_the_lead_rule_answers_it(self):
         self.assertIn("HANDOVER: continue with a fresh general-purpose agent", NOTE)
         self.assertIn("almanac:handover", NOTE)
-        rules = (Path(cheatsheet.__file__).parent / "cheatsheets" / "opus.md").read_text(encoding="utf-8")
+        rules = (Path(cheatsheet.__file__).parent / "cheatsheets" / "lead.md").read_text(encoding="utf-8")
         self.assertIn("HANDOVER: continue with a fresh <type>", rules)
         self.assertIn("do not resume the old agent", rules)
 
@@ -216,32 +212,33 @@ class LeanTest(Fresh):
     def sheet(self, model, **kw):
         return run(model, **{"lean": True, **kw})["system"][-1]["text"]
 
-    def test_main_thread_sub_agent_and_fork_all_get_the_rules_first(self):
+    def test_the_main_thread_has_the_lead_sheet_only_and_a_sub_agent_gets_the_lean_rules_first(self):
         lean = cheatsheet.lean_text(ctx(lean=True).cfg)
         self.assertIn("Lean changes", lean)
         for model in (LARGE, MEDIUM, SMALL):
-            self.assertEqual(self.sheet(model), "Main prompt.\n\n" + lean + "\n\n" + cheatsheet.text_for(model))
+            self.assertEqual(self.sheet(model), "Main prompt.\n\n" + cheatsheet.text_for(model))
+            self.assertNotIn("## Lean changes", self.sheet(model))
             self.assertEqual(self.sheet(model, klass="subagent", agent="a1"),
                              "Main prompt.\n\n" + lean + "\n\n" + cheatsheet.text_for(model, True))
             self.assertEqual(self.sheet(model, klass="subagent", agent="a1", agent_type="fork"), self.sheet(model))
 
     def test_every_model_gets_it_and_a_request_without_tools_does_not(self):
         lean = cheatsheet.lean_text(ctx(lean=True).cfg)
-        self.assertTrue(self.sheet("some-model").endswith(lean))
-        self.assertTrue(self.sheet(LARGE, mode="off").endswith(lean))
+        self.assertTrue(self.sheet("some-model", klass="subagent", agent="a1").endswith(lean))
+        self.assertTrue(self.sheet(LARGE, mode="off", klass="subagent", agent="a1").endswith(lean))
         self.assertEqual(run(MEDIUM, tools=[], lean=True)["system"], claude_system())
 
     def test_the_cache_marks_stay_and_the_bytes_never_change_between_requests(self):
-        first, second = run(LARGE, lean=True), run(LARGE, lean=True)
+        first, second = (run(LARGE, lean=True, klass="subagent", agent="a1") for _ in range(2))
         self.assertEqual(json.dumps(first), json.dumps(second))
         self.assertEqual(cache_marks(first), cache_marks(claude_system()))
         once = copy.deepcopy(first)
-        transform(first, ctx(lean=True))
+        transform(first, ctx(klass="subagent", agent="a1", lean=True))
         self.assertEqual(first, once)
 
     def test_off_and_a_text_of_your_own(self):
         self.assertEqual(run(LARGE, lean=False, mode="off")["system"], claude_system())
-        self.assertEqual(self.sheet("some-model", lean_rules_text="Keep it small."), "Main prompt.\n\nKeep it small.")
+        self.assertEqual(self.sheet("some-model", klass="subagent", agent="a1", lean_rules_text="Keep it small."), "Main prompt.\n\nKeep it small.")
 
     def test_levels(self):
         full = cheatsheet.lean_text(ctx(lean=True).cfg)
@@ -250,13 +247,6 @@ class LeanTest(Fresh):
         self.assertTrue(lite.startswith(full) and "Level: lite" in lite)
         self.assertTrue(ultra.startswith(full) and "question the request" in ultra)
         self.assertEqual(cheatsheet.lean_text(ctx(lean=True, lean_level="nonsense").cfg), full)
-
-    def test_the_rules_say_things_once(self):
-        lean, common = cheatsheet.read("lean"), cheatsheet.read("common")
-        for line in common.splitlines():
-            if len(line) > 40:
-                self.assertNotIn(line.strip(), lean)
-        self.assertNotIn("smallest change that solves", common)
 
 
 class ProxyTest(Fresh):

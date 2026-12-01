@@ -294,6 +294,7 @@ class CompactLayerTest(LayerCase):
             return 200, {"content-type": "text/event-stream"}, sse()
 
         self.rig.upstream.respond = respond
+        self.rig.cfg["skills"]["skill_window"] = 0
         messages = history(8)
         messages[1]["content"][0]["text"] += ("\n" + startup.SKILL_MARK + "\n\n- deck: "
                                               + "Make a slide deck from an outline. " * 12 + "\n\nToday's date is 2026-01-01.")
