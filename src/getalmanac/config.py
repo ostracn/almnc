@@ -25,9 +25,8 @@ DEFAULTS = {
         "enabled": True,
         "stub_chars": 60,  # characters of description kept for a collapsed skill, cut at a word; 0 lists names only (the full text shows when a message matches)
         "max_full": 6,  # most skills shown in full per message on a match
-        "always_full": [],  # skill names never collapsed
+        "always_full": [],  # skill names or plugin prefixes ("almanac:") never collapsed or dropped; on_demand wins
         "skill_window": 3,  # a skill stays listed only if one of the last this-many conversations of the same kind used it; 0 keeps every skill listed
-        "new_project": [],  # skill names or plugin prefixes listed when the project has no conversation of this kind yet; with always_full, all that is listed then
         "on_demand": [],  # skill names or plugin prefixes ("interfaces:") never listed and never counted as used; they load when a message matches
         "scan_on_launch": True,  # scan new or changed skills and plugins with SkillSpector in the background (skills.py)
     },

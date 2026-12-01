@@ -218,20 +218,20 @@ class SkillDropTest(LayerCase):
         self.used("skill", "slides", 3, 4)
         self.assertIn("charts", self.sent_listing())
 
-    def test_no_history_lists_only_new_project_and_always_full(self):
-        self.rig.cfg["skills"]["new_project"] = ["charts"]
+    def test_no_history_lists_only_always_full(self):
         self.rig.cfg["skills"]["always_full"] = ["tiny"]
-        self.assertEqual(sorted(self.sent_listing()), ["charts", "tiny"])
+        self.assertEqual(list(self.sent_listing()), ["tiny"])
 
-    def test_history_ends_the_new_project_rule(self):
-        self.rig.cfg["skills"]["new_project"] = ["charts"]
+    def test_always_full_prefix_keeps_a_skill_with_no_use(self):
+        self.rig.cfg["skills"]["always_full"] = ["review:"]
         self.used("skill", "slides", 1)
-        self.assertEqual(list(self.sent_listing()), ["slides"])
+        sent = self.sent_listing()
+        self.assertEqual(sent["review:deep"], SKILLS["review:deep"])
 
-    def test_on_demand_beats_new_project(self):
-        self.rig.cfg["skills"]["new_project"] = ["charts", "slides"]
-        self.rig.cfg["skills"]["on_demand"] = ["charts"]
-        self.assertEqual(list(self.sent_listing()), ["slides"])
+    def test_on_demand_beats_always_full(self):
+        self.rig.cfg["skills"]["always_full"] = ["review:", "tiny"]
+        self.rig.cfg["skills"]["on_demand"] = ["review:deep"]
+        self.assertNotIn("review:deep", self.sent_listing())
 
     def test_on_demand_is_dropped_even_when_used(self):
         self.rig.cfg["skills"]["on_demand"] = ["charts", "review:"]

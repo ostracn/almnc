@@ -31,6 +31,11 @@
             "type": "command",
             "command": "\"${ALMANAC_PYTHON:-python}\" -m getalmanac.inspection",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "\"${ALMANAC_PYTHON:-python}\" -m getalmanac.prompt_hook",
+            "timeout": 10
           }
         ]
       }

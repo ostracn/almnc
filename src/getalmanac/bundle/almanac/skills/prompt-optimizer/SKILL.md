@@ -1,6 +1,6 @@
 ---
 name: prompt-optimizer
-description: Rewrite a draft prompt with intent, scope and missing context filled in; use when the owner asks to improve a prompt, not to run the task.
+description: Runs on every owner prompt to sharpen it (intent, scope, missing context in a few lines) before the task is done, not instead of it; also rewrites a draft prompt on request.
 ---
 
 # Prompt Optimizer

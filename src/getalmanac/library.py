@@ -358,12 +358,6 @@ def _kind_scope(agent_type) -> tuple:
     return "not exists (select 1 from convo c where c.id = l.convo and c.parent != 0)", ()
 
 
-def has_history(store, project, agent_type=None) -> bool:
-    """Whether the project has any conversation of this kind (main, or one sub-agent type) in the library."""
-    scope, extra = _kind_scope(agent_type)
-    return bool(store.run(f"select 1 from library l where l.project = ? and {scope} limit 1", (project, *extra)))
-
-
 def recently_used(store, kind, project, convos=30, agent_type=None) -> dict:
     """name -> how many of the project's last `convos` conversations used it. `kind` is "tool", "skill" or "agent".
     Main conversations count for the main thread; with `agent_type`, only that type's sub-agent conversations count."""

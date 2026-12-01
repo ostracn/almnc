@@ -116,7 +116,7 @@ class _ListingLayer:
         """(stub characters, most entries shown in full per message), or None when the layer is off."""
         raise NotImplementedError
 
-    def always_full(self, ctx) -> set:
+    def always_full(self, ctx, names) -> set:
         """Names the settings always show in full."""
         return set()
 
@@ -170,7 +170,7 @@ class _ListingLayer:
         first = rq.human_text(messages[turns[0]]) if turns else ""
 
         def decide():
-            keep = self.always_full(ctx) | set(_daily(ctx, self.KEY, lambda: self.pinned(ctx)))
+            keep = self.always_full(ctx, catalog) | set(_daily(ctx, self.KEY, lambda: self.pinned(ctx)))
             return sorted(keep & set(catalog))
 
         full = set(_frozen(ctx, self.KEY, decide))
@@ -212,6 +212,10 @@ class _ListingLayer:
         ctx.stats[self.KEY] = {"listed": len(entries), "full": len(shown), "first_full": first_full, "saved_chars": saved}
 
 
+def _listed(names, entries) -> list:
+    return [n for n in names if any(n == e or (e.endswith(":") and n.startswith(e)) for e in entries)]
+
+
 class SkillsLayer(_ListingLayer):
     MARK, NOTE, KEY, KIND = SKILL_MARK, SKILL_NOTE, "skills", "skill"
     HEADER = "Full descriptions of skills that may be relevant to this message:"
@@ -222,24 +226,17 @@ class SkillsLayer(_ListingLayer):
         chars = ctx.cfg["startup"]["sub_skill_chars"] if ctx.thread == "sub" else cfg["stub_chars"]  # a sub-agent seldom needs a skill: names only, the text loads on a match
         return (chars, cfg["max_full"]) if cfg["enabled"] else None
 
-    def always_full(self, ctx) -> set:
-        return set(ctx.cfg["skills"]["always_full"])
+    def always_full(self, ctx, names) -> set:
+        return set(_listed(names, ctx.cfg["skills"]["always_full"]))
 
     def dropped(self, ctx, names, full) -> list:
-        """Skills left out of the listing: on-demand ones, and those unused in the last `skill_window` conversations of this kind. With no conversation of this kind yet, only `new_project` and `always_full` stay.
+        """Skills left out of the listing: on-demand ones, and those unused in the last `skill_window` conversations of this kind.
         They stay callable by name and show in full when a message matches."""
         cfg = ctx.cfg["skills"]
-
-        def listed(entries):
-            return [n for n in names if any(n == e or (e.endswith(":") and n.startswith(e)) for e in entries)]
-
-        on_demand = listed(cfg["on_demand"])
+        on_demand = _listed(names, cfg["on_demand"])
         if cfg["skill_window"] <= 0 or ctx.state is None:
             return sorted(on_demand)
         from . import library  # library imports the layer that imports this module
-        if not library.has_history(ctx.memory_store, _project(ctx), _sub_type(ctx)):
-            keep = set(listed(cfg["new_project"])) | self.always_full(ctx)
-            return sorted(set(on_demand) | {n for n in names if n not in keep})
         used = _daily(ctx, "skills-used", lambda: sorted(library.recently_used(
             ctx.memory_store, "skill", _project(ctx), cfg["skill_window"], _sub_type(ctx))))
         return sorted(set(on_demand) | {n for n in names if n not in used and n not in full})
