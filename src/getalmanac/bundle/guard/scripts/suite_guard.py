@@ -8,7 +8,7 @@ from pathlib import Path
 import guardlib
 
 FULL_SUITE = "Run only the test modules that cover the change; CI runs the full suite."
-MERGE = "Run the almanac:reviewer skill before merging. Use `almanac inspect-merge` when the inspector has passed so the reviewed head and CI are checked."
+MERGE = "Merge with `almanac ci-merge PR SHA` after the reviewed commit is pushed; it waits for green CI and pins the head."
 
 
 UNREVIEWED = "Run the almanac:reviewer skill on this commit, then `almanac review-pass`, before opening the pull request."
