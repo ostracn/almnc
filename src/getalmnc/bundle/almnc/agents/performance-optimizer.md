@@ -1,6 +1,6 @@
 ---
 name: performance-optimizer
-description: Finds and fixes one Python performance problem, such as slow code, slow tests or high token and prompt-cache cost; use when something is measurably slow.
+description: Sonnet agent. Finds and fixes one Python performance problem, such as slow code, slow tests or high token and prompt-cache cost; use when something is measurably slow.
 model: sonnet
 tools: Read, Grep, Glob, Bash, Edit, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_search, mcp__almnc__code_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors, mcp__almnc__memory_runbook_add
 effort: medium

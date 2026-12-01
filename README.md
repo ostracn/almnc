@@ -719,7 +719,7 @@ whole bundle off, the package plugin too.
 
 ### Guard
 
-Guard runs one dispatcher for shell and edit events. Protected quality-config edits and recognized destructive commands request confirmation. Git hook and signing bypasses are blocked. The main chat can make one-line code edits; larger code edits go to the assigned implementation role. Builder briefs use ordinary language and targeted test paths are unrestricted. Use `almnc config set guard.enabled false` to disable this plugin.
+Guard runs one dispatcher for shell and edit events. Protected quality-config edits and recognized destructive commands request confirmation. Git hook and signing bypasses are blocked. Targeted test paths are unrestricted. Use `almnc config set guard.enabled false` to disable this plugin.
 
 ### Native Code Mode
 
