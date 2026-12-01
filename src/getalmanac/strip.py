@@ -9,6 +9,7 @@ import re
 from . import request as rq
 from .profile import off_names
 from .startup import AGENT_MARK, SKILL_MARK, parse_listing
+from .sysprefix import _cuts
 
 PLACEHOLDER = "."  # what a message holds when everything in it was cut: a message is never dropped
 _HOOK = re.compile(r"(?:\w+:)?\w+ hook (?:additional context|success): ")
@@ -66,8 +67,48 @@ def _cut_instructions(text: str, names) -> str:
     return text
 
 
+def _cut_advisor(text: str) -> str:
+    """The text without its `# Advisor Tool` sections."""
+    out, last = [], 0
+    for label, start, end in _cuts(text):
+        if label == "advisor notes":
+            out.append(text[last:start])
+            last = end
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _advisor(body, ctx):
+    """A sub-agent cannot call the advisor: its tool and the section that describes it go, so it cannot hand its transcript
+    up. Its messages stay as they are, and a cache mark stays on the block it was on."""
+    if ctx.thread != "sub":
+        return
+    tools = body.get("tools")
+    if isinstance(tools, list):
+        body["tools"] = [t for t in tools if not (isinstance(t, dict) and str(t.get("type", "")).startswith("advisor_"))]
+    system = body.get("system")
+    if isinstance(system, str) and _cut_advisor(system) != system:
+        body["system"] = _cut_advisor(system) or PLACEHOLDER
+    elif isinstance(system, list):
+        kept = []
+        for block in system:
+            if isinstance(block, dict) and isinstance(block.get("text"), str):
+                was = block["text"]
+                cut = _cut_advisor(was)
+                if cut != was:
+                    if cut.strip():
+                        block["text"] = cut
+                    elif "cache_control" in block:
+                        block["text"] = PLACEHOLDER
+                    else:
+                        continue
+            kept.append(block)
+        body["system"] = kept
+
+
 class StripLayer:
     def transform(self, body, ctx):
+        _advisor(body, ctx)
         if not ctx.cfg["profile"]["enabled"]:
             return
         names = off_names(ctx.cfg)

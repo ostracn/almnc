@@ -186,5 +186,75 @@ class ThroughTheProxyTest(unittest.TestCase):
         self.assertIn("council", json.dumps(rig.sent()))
 
 
+ADVISOR_SECTION = "# Advisor Tool\n\nYou have an advisor.\n\n"
+ADVISOR_TOOL = {"type": "advisor_20260301", "name": "advisor", "model": "claude-opus-5-5", "defer_loading": True}
+CC_1H = {"type": "ephemeral", "ttl": "1h"}
+
+
+def advisor_request():
+    return {"model": "m",
+            "system": [{"type": "text", "text": "You are Claude.\n\nRules.\n\n"},
+                       {"type": "text", "text": ADVISOR_SECTION + "# Environment\n - cwd: /r", "cache_control": CC_1H}],
+            "tools": [{"name": "Bash", "input_schema": {}}, dict(ADVISOR_TOOL), {"name": "Read", "input_schema": {}, "cache_control": CC_1H}],
+            "messages": [{"role": "user", "content": [{"type": "text", "text": "# Advisor Tool\n\nquoted by the user"}]},
+                         {"role": "assistant", "content": [{"type": "tool_use", "id": "1", "name": "advisor", "input": {}}]},
+                         {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "1", "content": "advice"}]}]}
+
+
+def marks(body):
+    out = [(i, b["cache_control"]) for i, b in enumerate(body["system"]) if "cache_control" in b]
+    out += [("tool", i, t["cache_control"]) for i, t in enumerate(body["tools"]) if "cache_control" in t]
+    return out
+
+
+class AdvisorTest(unittest.TestCase):
+    def strip(self, body, thread):
+        StripLayer().transform(body, mock.Mock(cfg=CFG, thread=thread))
+        return body
+
+    def test_sub_request_loses_the_advisor_tool_and_section(self):
+        body = self.strip(advisor_request(), "sub")
+        self.assertEqual([t["name"] for t in body["tools"]], ["Bash", "Read"])
+        self.assertNotIn("advisor_", json.dumps(body["tools"]))
+        self.assertNotIn("# Advisor Tool", body["system"][1]["text"])
+        self.assertEqual(body["system"][1]["text"], "# Environment\n - cwd: /r")
+
+    def test_sub_request_keeps_other_system_text_and_cache_positions(self):
+        before = advisor_request()
+        body = self.strip(advisor_request(), "sub")
+        self.assertEqual(body["system"][0], before["system"][0])
+        self.assertEqual(body["system"][1]["cache_control"], CC_1H)
+        self.assertEqual(marks(body), [(1, CC_1H), ("tool", 1, CC_1H)])
+
+    def test_sub_request_leaves_messages_alone(self):
+        before = advisor_request()
+        body = self.strip(advisor_request(), "sub")
+        self.assertEqual(body["messages"], before["messages"])
+
+    def test_main_and_fork_are_untouched(self):
+        for thread in ("main", "fork"):
+            self.assertEqual(dump(self.strip(advisor_request(), thread)), dump(advisor_request()))
+
+    def test_sub_request_without_advisor_is_unchanged(self):
+        body = advisor_request()
+        body["tools"] = [t for t in body["tools"] if "advisor_" not in t.get("type", "")]
+        body["system"] = body["system"][:1] + [{"type": "text", "text": "# Environment\n - cwd: /r", "cache_control": CC_1H}]
+        self.assertEqual(dump(self.strip(copy.deepcopy(body), "sub")), dump(body))
+
+    def test_same_input_gives_the_same_bytes(self):
+        self.assertEqual(dump(self.strip(advisor_request(), "sub")), dump(self.strip(advisor_request(), "sub")))
+
+    def test_advisor_section_as_a_plain_string_system_is_cut(self):
+        body = {"model": "m", "system": ADVISOR_SECTION + "# Environment\n - cwd: /r",
+                "tools": [dict(ADVISOR_TOOL)], "messages": []}
+        self.strip(body, "sub")
+        self.assertEqual(body["system"], "# Environment\n - cwd: /r")
+        self.assertEqual(body["tools"], [])
+
+
+def dump(x):
+    return json.dumps(x, sort_keys=True)
+
+
 if __name__ == "__main__":
     unittest.main()
