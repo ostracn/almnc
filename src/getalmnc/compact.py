@@ -88,8 +88,7 @@ class CompactLayer:
             ctx.stats["compaction"] = {"stubbed": stubbed}
             if not ctx.agent:
                 ctx.stats["compaction"]["hashes"] = block_hashes(body)
-        if not ctx.agent:
-            self._hint(messages)
+        self._hint(messages)
 
     @staticmethod
     def _wording(ctx, kept, ids) -> str:
@@ -127,6 +126,8 @@ class CompactLayer:
                     continue
                 text = result_text(block)
                 if not _cleared(block.get("content")) and (later[i] < after or len(text) <= over):
+                    continue
+                if _cleared(block.get("content")) and not self.memory.has_raw(ctx.lane, uid):
                     continue
                 n = len(text)
                 if "{id}" in tpl and ctx.cfg["memory"]["enabled"] and not self.memory.has_raw(ctx.lane, uid):

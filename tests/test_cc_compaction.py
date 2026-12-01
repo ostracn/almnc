@@ -89,8 +89,17 @@ class ClearedMarkerTest(QuietCase):
     def messages(self, cleared=(0,), n=2):
         return base.long_turn(n, special={i: {"content": CLEARED} for i in cleared})
 
+    def go_saved(self, messages, extra=None):
+        lanes, has_raw = [], self.memory.has_raw
+        self.memory.has_raw = lambda lane, uid: (lanes.append(lane), has_raw(lane, uid))[1]
+        self.go(messages, extra=extra)
+        self.memory.has_raw = has_raw
+        for block in sent_results(messages) if lanes else []:
+            self.memory.save_raw(lanes[0], block["tool_use_id"], "the real result of " + block["tool_use_id"])
+        return self.go(messages, extra=extra)
+
     def test_the_marker_becomes_the_memory_read_stub_for_its_own_id(self):
-        sent = self.go(self.messages((0, 1)))
+        sent = self.go_saved(self.messages((0, 1)))
         for i in (0, 1):
             content = sent_results(sent)[i]["content"]
             self.assertTrue(content.startswith("[Almnc removed"))
@@ -98,8 +107,8 @@ class ClearedMarkerTest(QuietCase):
             self.assertNotEqual(content, CLEARED)
 
     def test_the_same_bytes_go_out_on_every_request(self):
-        first = self.go(self.messages((0,), 2))
-        second = self.go(self.messages((0,), 3))
+        first = self.go_saved(self.messages((0,), 2))
+        second = self.go_saved(self.messages((0,), 3))
         self.assertEqual(json.dumps(sent_results(first)[0]), json.dumps(sent_results(second)[0]))
 
     def test_only_an_exact_marker_is_rewritten(self):
@@ -108,8 +117,13 @@ class ClearedMarkerTest(QuietCase):
         self.assertEqual(json.dumps(sent_results(sent)), json.dumps(sent_results(messages)))
 
     def test_a_sub_agent_gets_the_same_rewrite(self):
-        sent = self.go(self.messages((0,)), extra=SUB)
+        sent = self.go_saved(self.messages((0,)), extra=SUB)
         self.assertIn('memory_read tool: {"result": "u0"}', sent_results(sent)[0]["content"])
+
+    def test_a_marker_with_no_saved_raw_is_left_alone_and_nothing_is_saved(self):
+        sent = self.go(self.messages((0,)))
+        self.assertEqual(sent_results(sent)[0]["content"], CLEARED)
+        self.assertIsNone(self.memory.raw("u0"))
 
 
 class SummaryHintTest(QuietCase):
@@ -127,6 +141,10 @@ class SummaryHintTest(QuietCase):
 
     def test_an_ordinary_request_gets_no_hint(self):
         self.assertNotIn("memory_search", self.last_text(self.rig_send("Please fix the importer")))
+
+    def test_a_sub_agent_summary_request_gets_the_hint_too(self):
+        text = self.last_text(self.go(base.history(2, last=SUMMARY_PROMPT), extra=SUB))
+        self.assertEqual(text.count("memory_search"), 1)
 
     def rig_send(self, last):
         return self.go(base.history(2, last=last))
