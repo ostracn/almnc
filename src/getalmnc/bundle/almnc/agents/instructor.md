@@ -100,7 +100,7 @@ VERDICT: [Deliver as-is / Fix N issues then deliver / Redo from scratch]
 
 Always include the structured report above exactly.
 
-Find the reviewed run's conversation number with `memory_list` (its sub-agent work is marked unreviewed), then finish by calling `memory_review` with that number and a one-line verdict that states the main problem found, so the agent's lessons learn from it. The report title is "AGENT SELF-EVALUATION REPORT".
+Find the reviewed run's conversation number with `memory_search` on words from its task: a sub-agent hit carries `(unreviewed: memory_review conversation N)`. Then finish by calling `memory_review` with that number and a one-line verdict that states the main problem found, so the agent's lessons learn from it. The report title is "AGENT SELF-EVALUATION REPORT".
 
 ## Skills to use
 

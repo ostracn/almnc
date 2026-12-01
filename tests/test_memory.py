@@ -838,7 +838,7 @@ class SubagentTest(Case):
         self.rig.records()
         child = self.store.run("select id from convo where parent = ?", (self.parent,))[0]["id"]
         self.state.merge(f"main:{SESSION}", answered="claude-sonnet-5")
-        self.assertEqual(self.memory.gate(SESSION), "")  # a model whose review would not count is never held
+        self.assertEqual(self.memory.gate(SESSION), "")  # a non-Opus main thread is never held
         with mock.patch.dict(cheatsheet.ALIASES, {"zenith": "opus"}):  # the one rule for "is this Opus" knows aliases
             self.state.merge(f"main:{SESSION}", answered="zenith-1")
             self.assertIn(f"{child}:", self.memory.gate(SESSION))
