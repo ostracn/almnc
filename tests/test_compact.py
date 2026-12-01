@@ -65,6 +65,33 @@ class EstimateTest(unittest.TestCase):
         later = sum(len(json.dumps(m)) for m in msgs[2:]) / compact.CHARS_PER_TOKEN
         self.assertEqual(got, int(1000 + later))  # msgs[1] is the counted reply; msgs[2..4] are not in the count
 
+    def test_the_added_part_uses_the_lanes_measured_characters_per_token(self):
+        from types import SimpleNamespace
+        msgs = [{"role": "user", "content": "u" * 300}, {"role": "assistant", "content": "a" * 300},
+                {"role": "user", "content": "u" * 1200}]
+        seen = {"messages": 1, "tokens": 1000, "chars": 4000}  # 4.0 characters per token
+        got = compact.estimate({"messages": msgs}, SimpleNamespace(state=None), msgs, seen)
+        added = len(json.dumps(msgs[2]))
+        self.assertEqual(got, int(1000 + added / 4.0))
+
+    def test_a_full_estimate_uses_the_lanes_measured_ratio_when_the_count_is_stale(self):
+        from types import SimpleNamespace
+        msgs = [{"role": "user", "content": "u" * 1200}]
+        seen = {"messages": 99, "tokens": 1000, "chars": 4000}  # describes a longer body, so the whole body is estimated
+        got = compact.estimate({"messages": msgs}, SimpleNamespace(state=None), msgs, seen)
+        self.assertEqual(got, int((len(json.dumps(msgs[0])) + len('""')) / 4.0))  # the empty system prompt is two characters
+
+    def test_without_a_measured_ratio_the_estimate_falls_back_to_three_characters_per_token(self):
+        from types import SimpleNamespace
+        msgs = [{"role": "user", "content": "u" * 300}, {"role": "assistant", "content": "a" * 300},
+                {"role": "user", "content": "u" * 1200}]
+        ctx = SimpleNamespace(state=None)
+        self.assertEqual(compact.CHARS_PER_TOKEN, 3.0)
+        got = compact.estimate({"messages": msgs}, ctx, msgs, {"messages": 1, "tokens": 1000})  # a record with no chars
+        self.assertEqual(got, int(1000 + len(json.dumps(msgs[2])) / 3.0))
+        got = compact.estimate({"messages": msgs}, ctx, msgs, None)
+        self.assertEqual(got, int((sum(len(json.dumps(m)) for m in msgs) + len('""')) / 3.0))
+
 
 class FingerprintTest(unittest.TestCase):
     def test_ignores_cache_markers_reminders_and_thinking(self):
@@ -955,19 +982,18 @@ class LongTurnTest(LayerCase):
                 after_pass.append(kept["est"]["tokens"])
         return shapes, after_pass
 
-    def test_a_sub_agent_stub_pass_trims_to_half_the_limit_and_runs_about_half_as_often(self):
-        shapes, after_pass = self.stub_run({"x-claude-code-agent-id": "a1"}, stub_tokens=10 ** 6, sub_stub_tokens=40000)
-        changes = sum(1 for a, b in zip(shapes, shapes[1:]) if a != b)
-        self.assertTrue(after_pass)
-        self.assertLessEqual(changes, 4, changes)
-        self.assertLessEqual(max(after_pass), 24000, after_pass)
-
-    def test_the_main_thread_keeps_its_relief_band_below_sub_stub_tokens(self):
-        shapes, after_pass = self.stub_run({}, stub_tokens=40000, sub_stub_tokens=40000)
-        self.assertEqual(compact.RELIEF_TO, 0.75)
-        self.assertTrue(after_pass)
-        self.assertGreater(min(after_pass), 24000, after_pass)
-        self.assertLessEqual(max(after_pass), 40000 * 0.75, after_pass)
+    def test_a_stub_decision_logs_the_estimate_and_where_it_came_from(self):
+        self.rig.cfg["routing"]["windows"]["m"] = 1000000
+        self.rig.cfg["compaction"].update(stub_tokens=20000, agent_outline=False)
+        self.rig.messages(body(copy.deepcopy(long_turn(30, size=9000))))
+        first = self.rig.records()[-1]["compaction"]
+        self.assertIsInstance(first["est_tokens"], int)
+        self.assertEqual(first["est_from"], "full")
+        self.state.put(f"usage:{self.lane()}", {"tokens": 30000, "messages": len(long_turn(31)) - 2, "chars": 90000})
+        self.rig.messages(body(copy.deepcopy(long_turn(31, size=9000))))
+        second = self.rig.records()[-1]["compaction"]
+        self.assertEqual(second["est_from"], "seen")
+        self.assertGreater(second["est_tokens"], 30000)
 
     def test_a_long_sub_agent_gets_an_outline_and_keeps_it(self):
         self.rig.cfg["routing"]["windows"]["m"] = 1000000

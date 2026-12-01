@@ -56,6 +56,7 @@ from . import request as rq
 from . import report, sse, summarize
 from .memory import QUOTED, _first_line, clean, exchange, result_text, transcript
 
+MIN_RATIO, MAX_RATIO = 2.0, 6.0
 CHARS_PER_TOKEN = 3.0  # conservative: real text runs a little over 3 characters a token
 HEAD = ("Almnc compacted this conversation to keep it inside the context window. The messages before this "
         "point were replaced by the summary below, which was condensed from the exchanges and can miss detail. ")
@@ -347,19 +348,25 @@ def block_hashes(body) -> list:
     return hashes
 
 
+def _chars(body, messages) -> int:
+    size = len(json.dumps(body.get("system") or "", ensure_ascii=False))
+    size += sum(len(json.dumps(t)) for t in body.get("tools") or [] if isinstance(t, dict) and not t.get("defer_loading"))
+    return size + sum(len(json.dumps(m, ensure_ascii=False)) for m in messages)
+
+
 def estimate(body, ctx, messages, seen=False) -> int:
     """Input tokens this request would take, from the last reply's exact count when there is one (or from `seen`)."""
     if seen is False:
         seen = ctx.state.get(f"usage:{ctx.lane}")
+    ratio = CHARS_PER_TOKEN
+    if seen and seen.get("chars") and seen.get("tokens") and MIN_RATIO <= seen["chars"] / seen["tokens"] <= MAX_RATIO:
+        ratio = seen["chars"] / seen["tokens"]
     if seen and 0 < seen["messages"] <= len(body["messages"]):
         start = seen["messages"]
         added = sum(len(json.dumps(m, ensure_ascii=False)) for i, m in enumerate(body["messages"][start:], start)
                     if not (i == start and m.get("role") == "assistant"))  # only that request's own reply is in the count; a late count leaves later replies out
-        return int(seen["tokens"] + added / CHARS_PER_TOKEN)
-    size = len(json.dumps(body.get("system") or "", ensure_ascii=False))
-    size += sum(len(json.dumps(t)) for t in body.get("tools") or [] if isinstance(t, dict) and not t.get("defer_loading"))
-    size += sum(len(json.dumps(m, ensure_ascii=False)) for m in messages)
-    return int(size / CHARS_PER_TOKEN)
+        return int(seen["tokens"] + added / ratio)
+    return int(_chars(body, messages) / ratio)
 
 
 def _results(messages) -> list:
@@ -609,6 +616,7 @@ class CompactLayer:
             counts = [c for c in (ctx.state.get(f"usage:{ctx.lane}"), kept.get("est")) if c and 0 < c["messages"] <= len(body["messages"])]
             seen = max(counts, key=lambda c: c["messages"], default=None)
             tokens = estimate(body, ctx, out, seen)
+            ctx.stats.setdefault("compaction", {}).update(est_tokens=int(tokens), est_from="seen" if seen and 0 < seen["messages"] <= len(body["messages"]) else "full")
             if tokens < limit:
                 return len(same)
             est = kept.get("est")  # stubbing more rewrites cached bytes: wait for the growth a pass frees
@@ -682,4 +690,4 @@ class CompactLayer:
             return
         usage = reply.get("usage") or {}
         ctx.state.put(f"usage:{ctx.lane}", {"tokens": sse.input_tokens(usage) + int(usage.get("output_tokens") or 0),
-                                             "messages": len(orig["messages"])})
+                                             "messages": len(orig["messages"]), "chars": _chars(orig, orig["messages"])})
