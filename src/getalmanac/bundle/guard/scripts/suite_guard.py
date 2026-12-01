@@ -65,14 +65,18 @@ def _unreviewed(cwd):
 def check(tool_name, tool_input, payload):
     if tool_name not in ("Bash", "PowerShell") or payload.get("agent_type"):
         return None
+    cwd = payload.get("cwd")
     for words in _segments(str(tool_input.get("command") or "")):
         if words[:1] == ["rtk"]:
             words = words[1:]
+        if words[:1] == ["cd"] and len(words) > 1:
+            cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(words[1]))
+            continue
         if _runs_whole_suite(words):
             return FULL_SUITE
         if words[:3] == ["gh", "pr", "merge"]:
             return {"ask": MERGE}
-        if words[:3] == ["gh", "pr", "create"] and _unreviewed(payload.get("cwd")):
+        if words[:3] == ["gh", "pr", "create"] and _unreviewed(cwd):
             return UNREVIEWED
     return None
 

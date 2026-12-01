@@ -130,6 +130,30 @@ class PrCreateNeedsReview(unittest.TestCase):
         self.assertEqual(self.create("echo gh pr create")[0], 0)
         self.assertEqual(self.create("gh pr create", agent_type="almanac:builder")[0], 0)
 
+    def other_repo(self):
+        other = self.home.parent / "other"
+        other.mkdir()
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(other)]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "y"], check=True)
+        return other
+
+    def test_cd_into_a_reviewed_worktree_allows_pr_create(self):
+        self.record(self.sha)
+        other = self.other_repo()
+        command = f'cd "{self.repo.as_posix()}" && gh pr create --fill'
+        self.assertEqual(self.create(command, cwd=other)[0], 0)
+
+    def test_cd_into_an_unreviewed_worktree_blocks_pr_create(self):
+        self.record(self.sha)
+        other = self.other_repo()
+        command = f'cd "{other.as_posix()}" && gh pr create --fill'
+        self.assertEqual(self.create(command)[0], 2)
+
+    def test_heredoc_body_is_not_a_command(self):
+        command = "python - <<'EOF'\nx = 'cd a && gh pr create'\nEOF"
+        self.assertEqual(self.create(command)[0], 0)
+
     def test_fails_open_outside_a_repository(self):
         self.assertEqual(self.create("gh pr create", cwd=self.home.parent)[0], 0)
 
