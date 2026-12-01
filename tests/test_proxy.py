@@ -229,10 +229,13 @@ class LauncherTest(unittest.TestCase):
         self.assertNotIn("ANTHROPIC_API_KEY", env)
         self.assertNotIn("ANTHROPIC_AUTH_TOKEN", env)
 
-    def test_claude_codes_own_compaction_is_triggered_at_half_the_window(self):
+    def test_claude_codes_compaction_window_is_capped_near_300k(self):
         env = launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x"})
-        self.assertEqual(env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"], "50")
+        self.assertEqual(env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "333000")
+        self.assertNotIn("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", env)
         self.assertNotIn("DISABLE_AUTO_COMPACT", env)
+        own = launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000"})
+        self.assertEqual(own["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "500000")
 
     def test_code_mode_requests_native_tools_over_https(self):
         with mock.patch.object(launcher, "run", return_value=0) as launch:
