@@ -7,7 +7,7 @@ Claude Code saved for the other sessions, a little after the proxy starts and th
      ($CLAUDE_CONFIG_DIR, else ~/.claude), at most `memory.auto_import_days` old and not written to
      for an hour (a session still being written is left for the next round), for projects the store already
      holds conversations of (it never fills an empty store, and a forgotten project stays forgotten);
-  2. the summary pass (summarize.refine, with that same login, within memory.summary_daily_calls) for those exchanges;
+  2. the summary pass (summarize.refine, with that same login, within memory.daily_calls) for those exchanges;
   3. a vector for every exchange and fact that lacks one, with the local model (no model call, no API tokens).
 
 Only that one config folder is read, never another account's. A scratch or eval ALMANAC_HOME never imports

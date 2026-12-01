@@ -249,7 +249,7 @@ class Refine(ti.ImportBase):
         self.assertIn("2", out)
 
     def test_an_explicit_limit_may_pass_the_daily_cap(self):
-        self.cfg["memory"]["summary_daily_calls"] = 1
+        self.cfg["memory"]["daily_calls"] = 1
         self.stored(n=3)
         report, _ = self.refine()
         self.assertEqual(report["summarized"], 1)  # the default stops at the cap
@@ -257,7 +257,7 @@ class Refine(ti.ImportBase):
         self.assertEqual(report["summarized"], 2)
 
     def test_the_default_refine_and_backfill_stop_when_another_connection_took_the_last_slot(self):
-        self.cfg["memory"]["summary_daily_calls"] = 1
+        self.cfg["memory"]["daily_calls"] = 1
         self.stored(n=3)
         real = summarize.today
 

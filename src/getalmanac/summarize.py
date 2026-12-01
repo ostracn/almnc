@@ -207,7 +207,7 @@ def outline_lines(ctx, orig, kind, text, timeout=SYNTH_TIMEOUT):
         return [], "cooling"
     if paused_until(store):
         return [], "paused"
-    if not reserve(store, cfg["summary_daily_calls"]):
+    if not reserve(store, cfg["daily_calls"]):
         return [], "cap"
     if len(text) > SYNTH_INPUT:
         text = text[: SYNTH_INPUT // 3] + "\n... (middle not shown) ...\n" + text[-(2 * SYNTH_INPUT // 3):]
@@ -327,7 +327,7 @@ class SummaryLayer:
             return
         if paused_until(store):
             return
-        if not reserve(store, cfg["summary_daily_calls"] if cap else None):
+        if not reserve(store, cfg["daily_calls"] if cap else None):
             return False  # the daily cap is full (None for every other early return)
         text = self.memory.digest(ctx.lane, upto=rows[0]["turns"])
         if len(text) > INPUT_CHARS:
@@ -392,7 +392,7 @@ class SummaryLayer:
         rows = self.memory.store.run("select id from node where kind = 'leaf' and convo = (select id from convo where lane = ?) "
                          "and summary = '' and tries < ? order by ts desc, id desc limit ?", (ctx.lane, MAX_TRIES, PER_JOB))
         for row in rows:
-            if paused_until(store) or not reserve(store, cfg["summary_daily_calls"]):
+            if paused_until(store) or not reserve(store, cfg["daily_calls"]):
                 break
             self.memory.store.run("update node set tries = tries + 1 where id = ?", (row["id"],))
             if not self._ask(ctx, orig, row["id"], cfg["summary_model"]):
@@ -407,7 +407,7 @@ class SummaryLayer:
         """Write the one-line purpose of the project's files that Claude changed and that have none, or a stale one."""
         store = ctx.state
         for path, text in codemem.stale(self.memory.store, ctx.project, PURPOSE_JOB):
-            if paused_until(store) or not reserve(store, cfg["summary_daily_calls"]):
+            if paused_until(store) or not reserve(store, cfg["daily_calls"]):
                 return
             body = {"model": cfg["summary_model"], "max_tokens": 200, "thinking": {"type": "disabled"},
                     "system": _identity(orig) + [{"type": "text", "text": PURPOSE_INSTRUCTION}],
@@ -486,7 +486,7 @@ class _Ask:
 
 def refine(memory, cfg, project=None, limit=None, dry_run=False, say=print, facts=False) -> dict:
     """Give imported exchanges (lane `import:%`) with no model summary one, newest first, using the login Almanac runs with
-    (CLAUDE_CONFIG_DIR when set, else ~/.claude). `limit` defaults to what is left of today's summary_daily_calls and
+    (CLAUDE_CONFIG_DIR when set, else ~/.claude). `limit` defaults to what is left of today's daily_calls and
     may exceed it when given. Stops, keeping the exchange's try, when the API answers 401/403/429/529 or a pause is set.
     With `facts`, the exchanges that have a summary but were never asked for facts are the ones done: only their facts
     are stored. `say` receives the progress lines."""
@@ -505,7 +505,7 @@ def refine(memory, cfg, project=None, limit=None, dry_run=False, say=print, fact
         ids = [r["id"] for r in store.run(sql, (MAX_TRIES, project) if project else (MAX_TRIES,))]
     explicit = limit is not None
     if not explicit:
-        limit = max(0, cfg["memory"]["summary_daily_calls"] - today(state)["calls"])
+        limit = max(0, cfg["memory"]["daily_calls"] - today(state)["calls"])
     ids = ids[:limit]
     report["pending"] = len(ids)
     say(f"{len(ids)} {'exchange(s) to add facts to' if facts else 'imported exchange(s) to summarize'} with {model}")
@@ -530,7 +530,7 @@ def refine(memory, cfg, project=None, limit=None, dry_run=False, say=print, fact
     layer, ctx = SummaryLayer(memory), _Ask(state, upstream, tok, cfg)
     orig = {"system": IDENTITY}
     for n, node_id in enumerate(ids, 1):
-        if not reserve(state, None if explicit else cfg["memory"]["summary_daily_calls"]):  # an explicit --limit may pass the cap
+        if not reserve(state, None if explicit else cfg["memory"]["daily_calls"]):  # an explicit --limit may pass the cap
             report["stopped"] = "the daily call cap is reached"
             break
         if not facts:
@@ -579,7 +579,7 @@ def backfill(memory, cfg, project=None, limit=None, dry_run=False, say=print) ->
     rows = [dict(r) for r in store.run(sql, (project,) if project else ())]
     explicit = limit is not None
     if not explicit:
-        limit = max(0, cfg["memory"]["summary_daily_calls"] - today(state)["calls"])
+        limit = max(0, cfg["memory"]["daily_calls"] - today(state)["calls"])
     rows = rows[:limit]
     report["pending"] = len(rows)
     again = sum(r["recheck"] for r in rows)
@@ -606,7 +606,7 @@ def backfill(memory, cfg, project=None, limit=None, dry_run=False, say=print) ->
     for row in rows:
         job = Idle(_Ask(state, upstream, tok, cfg, row["lane"]), {"system": IDENTITY})
         if row["recheck"]:
-            if not reserve(state, None if explicit else cfg["memory"]["summary_daily_calls"]):
+            if not reserve(state, None if explicit else cfg["memory"]["daily_calls"]):
                 report["stopped"] = "the daily call cap is reached"
                 break
             report["rechecked" if layer._recheck(job, row["id"]) else "failed"] += 1

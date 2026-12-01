@@ -71,7 +71,7 @@ DEFAULTS = {
         "tools": True,  # give Claude Code the memory_search / memory_read tools
         "keep_days": 365,  # conversations untouched for longer are deleted; 0 keeps everything
         "summary_model": "claude-haiku-5-5",  # writes each exchange's title and summary in the background; "" keeps rule-written text
-        "summary_daily_calls": 300,  # most summary calls per day
+        "daily_calls": 600,  # most summary calls per day
         "always_load": False,  # list the memory tools in every session start instead of behind ToolSearch (adds their schemas, about 1,000 tokens)
         "auto_import": False,  # off: importing is manual (`almanac import`); on: while the proxy runs, import new Claude Code transcripts of stored projects, once an hour, then summarize them and make their vectors (autoimport.py)
         "auto_import_days": 14,  # transcripts older than this are not imported

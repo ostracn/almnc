@@ -272,7 +272,7 @@ replaces the title and adds a one to three sentence summary of what was done,
 what was decided or found, and which files were touched. The call goes to the
 same upstream as your session, with the login your session already uses. It
 costs a little of your allowance: a few hundred tokens per exchange, at most
-`memory.summary_daily_calls` calls a day. Nothing goes to any other host. If a
+`memory.daily_calls` calls a day. Nothing goes to any other host. If a
 call fails, the rule-written text stays, and each exchange is tried at most
 three times, and each failed call leaves one line in the request log (status and
 reason, no text). A 401, 403, 429 or 529 reply pauses summary calls for an hour. A
@@ -465,7 +465,7 @@ request has one of Claude Code's four to spare). Each generation has its own
 sections and, when `memory.summary_model` is set, a short note from the small
 model that joins the decisions and open items of its exchanges and marks the
 ones a later exchange reversed. That is one call per generation, inside
-`memory.summary_daily_calls`, made as the compaction is built; if it fails or is
+`memory.daily_calls`, made as the compaction is built; if it fails or is
 off the generation is the rule-written outline, and a generation is never edited
 after it has been sent. When the generations together pass
 `compaction.outline_share` of `compaction.target_tokens`, the oldest are merged
@@ -566,7 +566,7 @@ one that says the last answer was wrong. Fast-mode requests (`speed`) are never 
 `"model"`, the turns the rules are unsure about are settled by one small-model
 call. It adds a short wait (each network step gives up after 2 seconds) to that turn and uses a little of
 your allowance. It shares the daily cap on small-model calls with the summaries
-(`memory.summary_daily_calls`) and is not turned off by `memory.summary_model`.
+(`memory.daily_calls`) and is not turned off by `memory.summary_model`.
 If the call fails, the rules decide.
 
 **A failure raises effort, never the model.** A failure is any of: `escalate_after`
@@ -1465,7 +1465,7 @@ almanac config set upstream_proxy http://proxy.example.com:3128
 | `almanac memory search WORDS` | Search stored conversations (`--project NAME`, `--all`) |
 | `almanac memory show ID` | Read one stored exchange or topic |
 | `almanac memory recent` | The latest conversations, by project |
-| `almanac memory summarize` | Ask the summary model (`memory.summary_model`) for a title, summary and status for imported exchanges that have none, newest first. Uses the login Almanac runs with (`$CLAUDE_CONFIG_DIR`, else `~/.claude`), sent to api.anthropic.com only. `--project NAME`, `--limit N` (default: what is left of `memory.summary_daily_calls` today; an explicit number may pass it), `--dry-run`, `--facts` (add searchable facts to exchanges summarized before facts existed). Stops when the API answers 401, 403, 429 or 529 |
+| `almanac memory summarize` | Ask the summary model (`memory.summary_model`) for a title, summary and status for imported exchanges that have none, newest first. Uses the login Almanac runs with (`$CLAUDE_CONFIG_DIR`, else `~/.claude`), sent to api.anthropic.com only. `--project NAME`, `--limit N` (default: what is left of `memory.daily_calls` today; an explicit number may pass it), `--dry-run`, `--facts` (add searchable facts to exchanges summarized before facts existed). Stops when the API answers 401, 403, 429 or 529 |
 | `almanac memory import PATH...` | Store past Claude Code transcripts (a folder name under `~/.claude/projects`, a folder or a `.jsonl`), grouped by the project each exchange worked on. `--days N`, `--dry-run` |
 | `almanac memory forget` | Delete conversations and their saved choices (`--project NAME`, `--conversation ID`, `--all`). Keeps any changed in the last hour unless you add `--force` |
 | `almanac cloud packet` | Print the hand-off packet for a cloud session (`--conversation ID`). Sends nothing |
@@ -1531,7 +1531,7 @@ almanac config set upstream_proxy http://proxy.example.com:3128
 | `memory.tools` | `true` | Give Claude Code the memory tools |
 | `memory.keep_days` | `365` | Delete conversations untouched this long (`0` keeps all) |
 | `memory.summary_model` | `claude-haiku-5-5` | Model that writes exchange summaries in the background (`""` turns it off) |
-| `memory.summary_daily_calls` | `300` | Most summary calls per day |
+| `memory.daily_calls` | `600` | Most summary calls per day |
 | `memory.auto_import` | `false` | Off: run `almanac import` after using plain Claude Code. On: while the proxy runs, import new Claude Code transcripts (from the login Almanac runs with: `$CLAUDE_CONFIG_DIR`, else `~/.claude`) of projects already stored, once an hour; then summarize them and make their vectors |
 | `memory.auto_import_days` | `14` | Transcripts older than this many days are not imported |
 | `memory.always_load` | `false` | List the memory tools in every session start (adds their schemas) instead of loading them through ToolSearch |

@@ -60,7 +60,7 @@ class ConvoSummaryTest(ts.Case):
 
     def test_the_daily_cap_and_the_pause_hold(self):
         with mock.patch.object(summarize, "IDLE_SECONDS", 0.1):
-            self.start(**{"memory.summary_daily_calls": 3})
+            self.start(**{"memory.daily_calls": 3})
             self.ask("Add a retry helper to the fetch module", earlier=2)  # three exchange calls use the cap
             before = len(self.calls)
             self.idle()
