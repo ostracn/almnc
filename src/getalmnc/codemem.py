@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import threading
 from datetime import datetime, timedelta, timezone
@@ -187,6 +188,9 @@ def start_sync(cfg, store):
             key, _, folder = describe(os.getcwd())
             if key and repo_root(folder):
                 sync(store, key, folder)
+        except sqlite3.ProgrammingError as exc:
+            if "closed database" not in str(exc):
+                report.log_error("codemem:sync", exc)
         except Exception as exc:
             report.log_error("codemem:sync", exc)
     thread = threading.Thread(target=run, daemon=True)
