@@ -9,6 +9,7 @@ from helpers import Rig, sse
 
 from getalmnc import compact, startup
 from getalmnc.compact import CompactLayer
+from getalmnc.config import DEFAULTS
 from getalmnc.memory import Memory, MemoryLayer, ProjectLayer
 from getalmnc.store import State, Store
 
@@ -94,6 +95,18 @@ class PrefixTest(unittest.TestCase):
         self.assertEqual(prefix[1]["content"][1]["tool"]["name"], "extra")
         self.assertNotIn("cache_control", json.dumps(prefix))
         self.assertNotIn("thinking", json.dumps(prefix))
+
+    def test_the_recent_verbatim_section_takes_half_of_what_it_had(self):
+        target = 60000
+        messages = []
+        for n in range(1, 13):
+            messages += [human(f"Question {n} " + "x" * 1900), {"role": "assistant", "content": [{"type": "text", "text": "y" * 1900}]}]
+        messages.append(human("And now?"))
+        prefix = compact.build_prefix(messages, len(messages) - 1, {}, budget_chars=target,
+                                      outline_chars=int(target * DEFAULTS["compaction"]["outline_share"]))
+        recent = prefix[0]["content"][-1]["text"]
+        self.assertIn(compact.RECENT, recent)
+        self.assertLessEqual(len(recent), (target - int(target * 0.35)) // 2)
 
     def test_the_header_names_the_memory_tools_only_when_they_are_registered(self):
         messages = history(6)
