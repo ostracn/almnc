@@ -445,6 +445,39 @@ class RedCheckTest(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertTrue(err.getvalue().strip())
 
+    def test_a_failed_base_checkout_is_refused_without_a_verdict(self):
+        head = self.fix_with_test()
+
+        def run(cmd, **kw):
+            if cmd[:3] == ["git", "checkout", self.base]:
+                return subprocess.CompletedProcess(cmd, 1, "", "error: checkout failed")
+            return subprocess.run(cmd, **kw)
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(ins, "file_lesson") as filed:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = ins.red_check([self.base], run=run, cwd=str(self.repo))
+        self.assertNotEqual(code, 0)
+        self.assertIn("base sources could not be checked out", err.getvalue())
+        self.assertNotIn("no test failed without the fix", out.getvalue())
+        filed.assert_not_called()
+        self.assertFalse(self.record(head).exists())
+        self.assertEqual(self.status(), "")
+
+    def test_a_failed_restore_is_reported_when_the_test_run_raises(self):
+        self.fix_with_test()
+
+        def run(cmd, **kw):
+            if cmd[1:3] == ["-m", "unittest"]:
+                raise RuntimeError("runner died")
+            if cmd[:3] == ["git", "checkout", "HEAD"]:
+                return subprocess.CompletedProcess(cmd, 1, "", "error: restore failed")
+            return subprocess.run(cmd, **kw)
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            with self.assertRaises(RuntimeError):
+                ins.red_check([self.base], run=run, cwd=str(self.repo))
+        self.assertIn("Could not restore the tree", err.getvalue())
+
 
 class CitedSourcesTest(unittest.TestCase):
     def setUp(self):
