@@ -90,19 +90,10 @@ DEFAULTS = {
     },
     "compaction": {
         "enabled": True,
-        "trigger_tokens": 150000,  # a conversation this large is compacted at its next message
         "target_tokens": 40000,  # most tokens the summary that replaces it may take
-        "outline_share": 0.35,  # share of target_tokens the outline generations may take together; past it the oldest are merged into one
         "on_cold": True,  # a request that returns after the cache has expired is compacted from 1.5 times target_tokens, since the prefix is rewritten anyway
-        "window_share": 0.75,  # inside one long turn, old tool results are removed from this share of the model's window; 0 turns it off
-        "stub_tokens": 120000,  # inside one long turn or a sub-agent, old tool results are removed past this many tokens too; 0: only window_share
         "stub_over_tokens": 1000,
         "stub_after_calls": 3,
-        "agent_stub_tokens": 100000,  # a sub-agent is outlined past this many tokens (stub_tokens when 0); each outline rewrites its cache once
-        "sub_stub_tokens": 40000,  # a sub-agent's old tool results are removed past this many tokens (below agent_stub_tokens, so stubs come first); 0: stub_tokens
-        "agent_outline": True,  # past stub_tokens, a sub-agent's older steps become a stored outline (results kept in memory)
-        "keep_results": 12,  # tool results of the current turn that are never removed (the newest ones)
-        "own_the_context": True,  # also switch off Claude Code's own auto-compaction (DISABLE_AUTO_COMPACT=1)
     },
     "routing": {
         "mode": "off",  # "off" changes nothing; "subagents" routes sub-agent threads; "all" routes the main thread too
