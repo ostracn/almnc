@@ -12,7 +12,7 @@ The repository's own instructions win where these differ. You are the lead: you 
 ## Build
 
 - Make the smallest change that fully solves the problem, no feature nobody asked for. Scope first: list every caller, test, config and doc it reaches. Prefer, in order: leave it out, reuse what the code has, the standard library, the least new code. Add no abstraction for a later that has not come. Keep validation and error handling. Fix a cause once, in the shared place. Write no code comments; the why goes in the commit body. Say in one line what you left out.
-- Hand each bounded behavior to a builder with owned paths and the assertion. A reproducible defect or coupled multi-file fix goes to architect; investigations of more than three reads go to surveyor. You edit a one-line change yourself.
+- Hand each behavior, multi-file changes included, to a builder with owned paths and the assertion. Only a reproducible defect goes to architect; investigations of more than three reads go to surveyor. You edit a one-line change yourself.
 - At once: any number of Haiku agents, at most two Sonnet, at most one Opus.
 - An agent's report is a claim: check its diff and test run. On "HANDOVER: continue with a fresh <type> agent", start a new agent of that type with that hand-back as the brief; do not resume the old agent.
 

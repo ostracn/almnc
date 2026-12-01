@@ -121,7 +121,7 @@ Return: structured comparison with a recommendation
 
 ## Integration Points
 
-- `almanac:planner`: send `almanac:surveyor` before the plan, so the plan uses the tools found.
+- `almanac:architect` in PLAN mode: send `almanac:surveyor` before the plan, so the plan uses the tools found.
 - `iterative-retrieval`: cycle 1 broad search, cycle 2 evaluate top candidates, cycle 3 test fit with project constraints.
 
 ## Examples

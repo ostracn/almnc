@@ -788,15 +788,15 @@ Run `almanac code-mode` in an interactive terminal, or `almanac code-mode --resu
 Start a session with `almanac goal "the parser handles empty input and its regression test passes"`,
 or enter `/goal <completion condition>` inside Almanac. For unattended runs use
 `almanac -p "/goal <completion condition>"`. Claude Code owns goal evaluation,
-status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD plan and names the failing tests. The planner splits that plan into individual builder prompts. The lead verifies red then green, and CI runs the full suite.
+status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD plan and names the failing tests. The architect in PLAN mode splits that plan into individual builder prompts. The lead verifies red then green, and CI runs the full suite.
 
 The main chat can derive a measurable goal for multi-turn work. On clients offering `SetGoal`, Claude can set an outcome you explicitly requested or propose an inferred condition for approval. The startup memory block shows active goals for this project. Achievement, failure or a manual clear removes the native pin. On clients without native goal tools, the lead can use `memory_pin_add` and close the goal with evidence through `memory_pin_done`. These memory-only goals persist across sessions and rely on the lead for verification. Existing checklists remain available through `almanac memory pins`.
 
-The planner assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together. Changes sharing a file or interface run in order. The swarm section of `almanac report` shows gate time, predicted warmth and actual cache-read tokens by role over the last 24 hours. To load the optional AI regression-testing skill, run `almanac config set bundle.regression_skill true`.
+The architect in PLAN mode assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together. Changes sharing a file or interface run in order. The swarm section of `almanac report` shows gate time, predicted warmth and actual cache-read tokens by role over the last 24 hours. To load the optional AI regression-testing skill, run `almanac config set bundle.regression_skill true`.
 
 ### Agent tools and test ownership
 
-Except for the edit-only builder, shipped agents can use Skill, native file reads and search, and the Almanac MCP
+Except for the builder, shipped agents can use Skill, native file reads and search, and the Almanac MCP
 read tools. code_search and code_read return source committed at HEAD under the
 current repository directory. Use Grep and Read for working-tree edits. Code
 history and dependency lookup remain available through code_history and code_related.
@@ -805,7 +805,7 @@ lead manages pins and Opus review verdicts. The generated profile allows the
 named Almanac tools when memory tools are enabled. User ask and deny rules
 still apply. A new Almanac launch regenerates the profile.
 The optional memory.review_gate Stop hook is off by default.
-Builders use Read, Edit and Write, plus memory_search and memory_read. The lead runs targeted tests; CI runs the full suite.
+Builders use Read, Edit, Write and Bash, plus memory_search and memory_read. A builder runs only the test modules its brief names; CI runs the full suite.
 
 ### Independent PR inspection
 
