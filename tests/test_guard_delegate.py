@@ -27,7 +27,7 @@ class DelegateGuard(unittest.TestCase):
             self.assertEqual(code, 2, tool)
             if tool == "Write":
                 self.assertIn("almanac:builder", err)
-                self.assertIn("almanac:architect", err)
+                self.assertIn("including multi-file changes), or to almanac:architect only for debugging", err)
 
     def test_main_thread_edit_spanning_lines_is_blocked(self):
         code, err = run("Edit", file_path="app.ts", old_string="a\nb", new_string="c")
