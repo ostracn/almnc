@@ -1,6 +1,6 @@
 ---
 name: builder
-description: Makes the architect's failing tests pass within assigned files and reports the result.
+description: Haiku agent that makes the architect's failing tests pass within assigned files and reports the result.
 model: haiku
 tools: Read, Edit, Write, Bash, mcp__almnc__memory_search, mcp__almnc__memory_read
 omitClaudeMd: true
