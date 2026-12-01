@@ -151,6 +151,14 @@ class Refine(ti.ImportBase):
         self.assertEqual(self.store.run("select summary from convo")[0]["summary"], "Kept as is.")
         self.assertEqual([r["status"] for r in self.store.run("select status from node where kind = 'leaf' order by seq")], ["done", "done", "open"])
 
+    def test_an_open_exchange_outside_the_window_does_not_trigger_a_recheck(self):
+        self.stored(n=20)
+        self.store.run("update node set status = 'open' where seq = 0")
+        self.store.run("update convo set summary = 'Kept as is.', sumturns = turns")
+        with contextlib.redirect_stdout(io.StringIO()):
+            report = summarize.backfill(self.memory, self.cfg, dry_run=True)
+        self.assertEqual((report["pending"], FakeConn.sent), (0, []))
+
     def test_a_long_conversation_is_rechecked_in_batches_not_skipped(self):
         self.stored(n=6)
         self.store.run("update node set status = 'open' where seq < 5")

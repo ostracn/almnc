@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 from . import accounts, codemem, lessons, profile, report
-from .memory import MemoryLayer, clean
+from .memory import SHOWN_STATUS, MemoryLayer, clean
 from .status import STATUSES
 
 PATH = "/v1/messages?beta=true"
@@ -574,7 +574,7 @@ def backfill(memory, cfg, project=None, limit=None, dry_run=False, say=print) ->
         return report
     where = " and project = ?" if project else ""
     sql = ("select id, lane, sumturns > 0 as recheck from convo where turns >= 2" + where + " and (sumturns = 0 or (closecheck < turns "
-           "and exists (select 1 from node n where n.convo = convo.id and n.kind = 'leaf' and n.status = 'open' and n.seq < "
+           "and exists (select 1 from node n where n.convo = convo.id and n.kind = 'leaf' and " + SHOWN_STATUS + " = 'open' and n.seq < "
            "(select max(seq) from node where convo = convo.id and kind = 'leaf')))) order by updated desc, id desc")
     rows = [dict(r) for r in store.run(sql, (project,) if project else ())]
     explicit = limit is not None
