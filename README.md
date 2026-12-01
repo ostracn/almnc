@@ -511,23 +511,12 @@ your allowance. It shares the daily cap on small-model calls with the summaries
 (`memory.daily_calls`) and is not turned off by `memory.summary_model`.
 If the call fails, the rules decide.
 
-**A failure raises effort, never the model.** A failure is any of: `escalate_after`
-tool errors in a row (or one call failing that often) in the thread's own history,
-the person saying it went wrong, or a task that says an earlier attempt failed. On the
-main thread and in sub-agents, in either mode, the one answer is effort `high`, said in
-a last message so the cached prefix and `output_config` stay as they were (an
-upstream that refuses that message gets the effort in `output_config` instead). It
-stays on until `calm_after` requests in a row come back with clean tool results; a
-new failure starts the count again. Nothing is added when Claude Code already asks
-for `high` or more, or under a pin.
-
 **Sub-agents.** A sub-agent prompt may start with `Difficulty: simple`, `standard`
 or `hard`; Almnc reads that line, or classifies the task by its rules when there
 is none, and picks the sub-agent's model. It no longer asks the model to write the
 line, since an agent's own file usually sets its model. An agent file may also set
 `effort:`, which is the sub-agent's starting effort.
-A sub-agent keeps that model to the end; failures in its own thread raise its effort
-as above. A sub-agent whose own definition names a model other than its parent's
+A sub-agent keeps that model to the end. A sub-agent whose own definition names a model other than its parent's
 keeps exactly that model: neither the `Difficulty:` line nor its task moves it up or
 down (only a request too large for that model's window moves up). Routing never takes
 any other sub-agent below the model it inherited from its parent: a sub-agent that
@@ -1493,8 +1482,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `routing.classifier` | `"rules"` | `"model"` lets a small model settle turns the rules are unsure about |
 | `routing.effort` | medium, medium, low | Each tier's starting effort, set only where Claude Code already sends one; `""` keeps its value |
 | `routing.route_inherited` | `false` | `true` lets a sub-agent that only inherited its parent's model be routed below it |
-| `routing.escalate_after` | `3` | Errors in a row, or one call failing this often, that raise the thread's effort to `high` |
-| `routing.calm_after` | `2` | Clean requests in a row before a raised effort drops back (`0`: never) |
 | `routing.windows` | 1,000,000 each | Context window per model id (unknown ids count as 200,000) |
 | `playbooks.enabled` | `true` | Match requests against playbooks and give Claude the playbook tools |
 | `playbooks.inject` | `true` | Add the note about the matching playbook to a request |
