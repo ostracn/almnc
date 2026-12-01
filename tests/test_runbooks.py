@@ -2,9 +2,9 @@ import os
 import tempfile
 import unittest
 
-from getalmanac import mcp, project
-from getalmanac.memory import Memory
-from getalmanac.store import State, Store
+from getalmnc import mcp, project
+from getalmnc.memory import Memory
+from getalmnc.store import State, Store
 
 
 def make_repo(parent, name, remote=None):
@@ -20,7 +20,7 @@ def make_repo(parent, name, remote=None):
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="almanac-runbook-")
+        self.tmp = tempfile.mkdtemp(prefix="almnc-runbook-")
         self.store = Store(os.path.join(self.tmp, "a.db"))
         self.state = State(self.store.path.with_name("state.db"))
         self.addCleanup(self.store.close)

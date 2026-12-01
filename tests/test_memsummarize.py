@@ -11,9 +11,9 @@ from unittest import mock
 
 import test_import as ti
 
-from getalmanac import accounts, cli, config, summarize
-from getalmanac.memory import SHOWN_STATUS
-from getalmanac.store import State
+from getalmnc import accounts, cli, config, summarize
+from getalmnc.memory import SHOWN_STATUS
+from getalmnc.store import State
 
 MODEL = "claude-haiku-5-5"
 ANSWER = {"title": "Fixed the parser", "summary": "Fixed a bug in parser.py.", "status": "open"}
@@ -84,7 +84,7 @@ class Refine(ti.ImportBase):
             report = summarize.refine(self.memory, self.cfg, **kw)
         return report, out.getvalue()
 
-    def test_the_token_comes_from_the_login_almanac_runs_with(self):
+    def test_the_token_comes_from_the_login_almnc_runs_with(self):
         self.stored(n=1)
         self.refine()
         self.assertEqual(len(FakeConn.sent), 1)
@@ -387,8 +387,8 @@ class Refine(ti.ImportBase):
 
     def test_cli_dry_run(self):
         self.stored(n=1)
-        os.environ["ALMANAC_HOME"], old = self.tmp, os.environ["ALMANAC_HOME"]
-        self.addCleanup(os.environ.__setitem__, "ALMANAC_HOME", old)
+        os.environ["ALMNC_HOME"], old = self.tmp, os.environ["ALMNC_HOME"]
+        self.addCleanup(os.environ.__setitem__, "ALMNC_HOME", old)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(cli.main(["memory", "summarize", "--dry-run"]), 0)

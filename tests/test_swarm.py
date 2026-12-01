@@ -6,8 +6,8 @@ import unittest
 
 from helpers import SESSION, Rig, sse
 
-from getalmanac import report, swarm
-from getalmanac.proxy import Ctx, Handler
+from getalmnc import report, swarm
+from getalmnc.proxy import Ctx, Handler
 
 
 class FakeClock:
@@ -177,7 +177,7 @@ class ProxyGate(unittest.TestCase):
     def test_builder_starts_report_predicted_warmth_and_measured_tokens(self):
         rig = Rig()
         self.addCleanup(rig.close)
-        body = dict(SUB_BODY, system="Builder instructions\r\nAlmanac role: almanac:builder\r\nOwn one behavior.")
+        body = dict(SUB_BODY, system="Builder instructions\r\nAlmnc role: almnc:builder\r\nOwn one behavior.")
         raw = json.dumps(body).encode()
         for agent in ("a", "b"):
             ctx = Ctx(rig.proxy, {**sub(agent), "x-claude-code-session-id": SESSION,
@@ -189,7 +189,7 @@ class ProxyGate(unittest.TestCase):
             rig.proxy.finish(ctx, original, raw, sent, 200, sse(), time.time())
         lines = report.render_swarm(rig.proxy.log.tail())
         self.assertEqual(len(lines), 1)
-        self.assertIn("almanac:builder: 2 starts", lines[0])
+        self.assertIn("almnc:builder: 2 starts", lines[0])
         self.assertIn("1 predicted warm", lines[0])
         self.assertIn("2/2 measured starts read cache", lines[0])
         self.assertIn("140 cache-read tokens", lines[0])

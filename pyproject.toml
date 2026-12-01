@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "getalmanac"
+name = "getalmnc"
 version = "0.2.0"
 description = "A local proxy for Claude Code: smaller startup context and per-project memory, with nothing leaving your machine (stdlib only, plus its Playbook package)."
 readme = "README.md"
@@ -28,14 +28,14 @@ test = ["PyYAML>=6,<7"]
 semantic = ["onnxruntime", "tokenizers", "numpy", "huggingface_hub"]
 
 [project.urls]
-Homepage = "https://github.com/vssehdave/Almanac"
-Issues = "https://github.com/vssehdave/Almanac/issues"
+Homepage = "https://github.com/vssehdave/almnc"
+Issues = "https://github.com/vssehdave/almnc/issues"
 
 [project.scripts]
-almanac = "getalmanac.cli:main"
+almnc = "getalmnc.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-getalmanac = ["cheatsheets/*.md", "bundle/**/*", "bundle/**/.claude-plugin/*"]
+getalmnc = ["cheatsheets/*.md", "bundle/**/*", "bundle/**/.claude-plugin/*"]

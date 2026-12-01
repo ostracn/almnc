@@ -7,21 +7,21 @@ import unittest
 import test_library as tl
 from test_playbook import Home
 
-from getalmanac import cli, library, mcp, report
-from getalmanac.memory import QUOTED, Memory, MemoryLayer
-from getalmanac.store import State, Store
+from getalmnc import cli, library, mcp, report
+from getalmnc.memory import QUOTED, Memory, MemoryLayer
+from getalmnc.store import State, Store
 
 PROMPT = "Make the x test pass in the proxy"
 
 
 class CliCase(tl.LibraryCase, Home):
-    """The library in the store the command line opens (ALMANAC_HOME/almanac.db)."""
+    """The library in the store the command line opens (ALMNC_HOME/almnc.db)."""
 
     def setUp(self):
         Home.setUp(self)
         tl.LibraryCase.setUp(self)
         self.store.close()
-        self.store = Store(os.path.join(self.home, "almanac.db"))
+        self.store = Store(os.path.join(self.home, "almnc.db"))
         self.state = State(self.store.path.with_name("state.db"))
         self.addCleanup(self.store.close)
         self.memory = Memory(self.store, self.state)
@@ -115,7 +115,7 @@ class ToolTest(CliCase):
         text, failed = self.tool("make the test pass in the proxy server memory module cache layer parser tool")
         self.assertFalse(failed)
         self.assertEqual(text.count("Route last time:"), 3)
-        self.assertEqual(text.count("Almanac: you did a task like this before ("), 3)
+        self.assertEqual(text.count("Almnc: you did a task like this before ("), 3)
         self.assertTrue(text.endswith(QUOTED))
         self.assertEqual(text.count(QUOTED), 1)
         self.assertIn("Asked: Make the ", text)

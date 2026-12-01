@@ -8,7 +8,7 @@ from unittest import mock
 import test_import as ti
 from helpers import Rig
 
-from getalmanac import autoimport, config, summarize
+from getalmnc import autoimport, config, summarize
 
 REAL_SOURCE = autoimport.source
 
@@ -104,15 +104,15 @@ class Round(Base):
         self.assertIn("2 summarized", autoimport.line(self.state))
 
     def start(self, config_json=None, home=None):
-        """autoimport.start over a home that is not ~/.almanac (or `home`), with `config_json` written there. Returns (thread, ran)."""
+        """autoimport.start over a home that is not ~/.almnc (or `home`), with `config_json` written there. Returns (thread, ran)."""
         ran = threading.Event()
         self.cfg["memory"]["auto_import"] = True
-        folder = home or os.path.join(self.tmp, "almanac-home")
+        folder = home or os.path.join(self.tmp, "almnc-home")
         os.makedirs(folder, exist_ok=True)
         if config_json:
             with open(os.path.join(folder, "config.json"), "w") as handle:
                 handle.write(config_json)
-        with mock.patch.dict(os.environ, {"ALMANAC_HOME": folder}),                 mock.patch.object(autoimport, "run_once", lambda memory, cfg: ran.set()):
+        with mock.patch.dict(os.environ, {"ALMNC_HOME": folder}),                 mock.patch.object(autoimport, "run_once", lambda memory, cfg: ran.set()):
             thread = autoimport.start(mock.Mock(cfg=self.cfg, state=self.state, memory_store=self.store), first=0, every=3600)
             return thread, ran.wait(3 if thread else 0.2)
 
@@ -125,17 +125,17 @@ class Round(Base):
             self.assertEqual(self.start(text), (None, False), text)
 
     def test_only_the_default_home_counts_as_the_users_own(self):
-        default = str(Path.home() / ".almanac")
-        with mock.patch.dict(os.environ, {"ALMANAC_HOME": default}):
+        default = str(Path.home() / ".almnc")
+        with mock.patch.dict(os.environ, {"ALMNC_HOME": default}):
             self.assertTrue(autoimport._own_home())
-        with mock.patch.dict(os.environ, {"ALMANAC_HOME": self.tmp}):
+        with mock.patch.dict(os.environ, {"ALMNC_HOME": self.tmp}):
             self.assertFalse(autoimport._own_home())
         with mock.patch.dict(os.environ):
-            os.environ.pop("ALMANAC_HOME", None)
+            os.environ.pop("ALMNC_HOME", None)
             self.assertTrue(autoimport._own_home())
 
     def test_a_test_proxy_never_imports_the_real_transcripts(self):
-        with mock.patch.dict(os.environ, {"ALMANAC_HOME": self.tmp}):  # a scratch home never imports, whatever the setting
+        with mock.patch.dict(os.environ, {"ALMNC_HOME": self.tmp}):  # a scratch home never imports, whatever the setting
             rig = Rig(store=self.store, state=self.state)
         self.assertIsNone(rig.proxy.importing)
 

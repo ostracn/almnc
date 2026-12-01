@@ -13,10 +13,10 @@ from test_routing import LARGE, MAIN, MEDIUM, SMALL, SetProject, body, convo, su
 
 from helpers import playbook
 
-from getalmanac import cheatsheet, cli, config, proxy as proxy_mod, request as rq
-from getalmanac.cheatsheet import CheatsheetLayer
-from getalmanac.routing import RoutingLayer
-from getalmanac.store import State, Store
+from getalmnc import cheatsheet, cli, config, proxy as proxy_mod, request as rq
+from getalmnc.cheatsheet import CheatsheetLayer
+from getalmnc.routing import RoutingLayer
+from getalmnc.store import State, Store
 
 IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude."
 CACHE = {"type": "ephemeral"}
@@ -77,14 +77,14 @@ class TextTest(Fresh):
             self.assertEqual(run(model)["system"], claude_system())
 
     def test_the_users_copy_wins(self):
-        home = tempfile.mkdtemp(prefix="almanac-sheet-")
+        home = tempfile.mkdtemp(prefix="almnc-sheet-")
         os.makedirs(os.path.join(home, "cheatsheets"))
         with open(os.path.join(home, "cheatsheets", "lead.md"), "w", encoding="utf-8") as handle:
             handle.write("My own rules.\n")
-        with mock.patch.dict(os.environ, {"ALMANAC_HOME": home}):
+        with mock.patch.dict(os.environ, {"ALMNC_HOME": home}):
             self.assertEqual(cheatsheet.text_for(SMALL), "My own rules.\n\n" + cheatsheet.read("skills"))
             self.assertEqual(cheatsheet.text_for(MEDIUM), cheatsheet.text_for(SMALL))
-            self.assertIn("almanac:adopt", cheatsheet.skills())  # files without a copy stay packaged
+            self.assertIn("almnc:adopt", cheatsheet.skills())  # files without a copy stay packaged
 
 
 class LayerTest(Fresh):
@@ -134,11 +134,11 @@ class LayerTest(Fresh):
         self.assertEqual(run("some-model", klass="subagent", agent="a1")["system"], claude_system())
 
     def test_the_users_agent_copy_is_used(self):
-        home = tempfile.mkdtemp(prefix="almanac-sheet-")
+        home = tempfile.mkdtemp(prefix="almnc-sheet-")
         os.makedirs(os.path.join(home, "cheatsheets"))
         with open(os.path.join(home, "cheatsheets", "agent.md"), "w", encoding="utf-8") as handle:
             handle.write("Be brief.\n")
-        with mock.patch.dict(os.environ, {"ALMANAC_HOME": home}):
+        with mock.patch.dict(os.environ, {"ALMNC_HOME": home}):
             self.assertEqual(cheatsheet.text_for(SMALL, True), "Be brief.")
             self.assertEqual(cheatsheet.text_for(LARGE, True), "Be brief.\n\n" + cheatsheet.skills(sub=True))
             self.assertIn(cheatsheet.read("lead"), cheatsheet.text_for(LARGE))  # the full sheet is untouched
@@ -155,7 +155,7 @@ class NoteTest(Fresh):
 
     def setUp(self):
         super().setUp()
-        self.state = State(Path(tempfile.mkdtemp(prefix="almanac-note-")) / "state.db")
+        self.state = State(Path(tempfile.mkdtemp(prefix="almnc-note-")) / "state.db")
 
     def go(self, tokens, sub=True, convo_id="a1"):
         work = body(convo([{"text": "hello"}]), SMALL, tools=[{"name": "Read"}], system=claude_system())
@@ -167,7 +167,7 @@ class NoteTest(Fresh):
 
     def test_the_note_carries_the_marker_and_the_lead_rule_answers_it(self):
         self.assertIn("HANDOVER: continue with a fresh general-purpose agent", NOTE)
-        self.assertIn("almanac:handover", NOTE)
+        self.assertIn("almnc:handover", NOTE)
         rules = (Path(cheatsheet.__file__).parent / "cheatsheets" / "lead.md").read_text(encoding="utf-8")
         self.assertIn("HANDOVER: continue with a fresh <type>", rules)
         self.assertIn("do not resume the old agent", rules)
@@ -225,7 +225,7 @@ class LeanTest(Fresh):
 class ProxyTest(Fresh):
     def setUp(self):
         super().setUp()
-        self.store = Store(os.path.join(tempfile.mkdtemp(prefix="almanac-sheet-"), "a.db"))
+        self.store = Store(os.path.join(tempfile.mkdtemp(prefix="almnc-sheet-"), "a.db"))
         self.state = State(self.store.path.with_name("state.db"))
         self.addCleanup(self.store.close)
 
@@ -292,8 +292,8 @@ class ProxyTest(Fresh):
 class IndexTest(Fresh):
     def setUp(self):
         super().setUp()
-        self.home = tempfile.mkdtemp(prefix="almanac-sheet-")
-        patch = mock.patch.dict(os.environ, {"ALMANAC_HOME": self.home})
+        self.home = tempfile.mkdtemp(prefix="almnc-sheet-")
+        patch = mock.patch.dict(os.environ, {"ALMNC_HOME": self.home})
         patch.start()
         for undo in (patch.stop, cheatsheet.index.cache_clear, lambda: shutil.rmtree(self.home, True)):
             self.addCleanup(undo)
@@ -382,14 +382,14 @@ class SkillsSheetTest(unittest.TestCase):
     def test_a_subagent_is_not_told_to_hand_work_on_and_playbooks_off_drops_their_line(self):
         self.assertEqual(cheatsheet.skills(), cheatsheet.read("skills"))
         self.assertNotIn("Hand a self-contained", cheatsheet.skills(sub=True))
-        self.assertIn("almanac:adopt", cheatsheet.skills(sub=True))
+        self.assertIn("almnc:adopt", cheatsheet.skills(sub=True))
         self.assertIn("playbook_run", cheatsheet.skills())
         self.assertNotIn("playbook_run", cheatsheet.skills(playbooks=False))
 
 
 class HandoverSkillTest(unittest.TestCase):
     def test_skill_exists_and_carries_the_marker(self):
-        text = (Path(cheatsheet.__file__).parent / "bundle" / "almanac" / "skills" / "handover" / "SKILL.md").read_text(encoding="utf-8")
+        text = (Path(cheatsheet.__file__).parent / "bundle" / "almnc" / "skills" / "handover" / "SKILL.md").read_text(encoding="utf-8")
         marker = cheatsheet.HANDBACK_NOTE.rsplit("HANDOVER:", 1)[1].format(agent_type="<agent_type>")
         self.assertIn("HANDOVER:" + marker, text)
         self.assertIn("name: handover", text)

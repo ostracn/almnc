@@ -2,8 +2,8 @@ import copy
 import unittest
 from types import SimpleNamespace
 
-from getalmanac import config
-from getalmanac.startup import AGENT_MARK, ForceAgentsLayer
+from getalmnc import config
+from getalmnc.startup import AGENT_MARK, ForceAgentsLayer
 
 LISTING = (AGENT_MARK + "\n- claude: Catch-all. (Tools: *)\n- editor: Mechanical edits. (Tools: Read, Edit)\n"
            "- Explore: Read-only search. (Tools: Read)\n- general-purpose: General agent. (Tools: *)\n")
@@ -72,14 +72,14 @@ class AgentEffort(unittest.TestCase):
         import tempfile, os
         from pathlib import Path
         from unittest import mock
-        from getalmanac import routing
+        from getalmnc import routing
         with tempfile.TemporaryDirectory() as d:
             agents = Path(d, "agents"); agents.mkdir()
             (agents / "a.md").write_text("---\nname: a\neffort: high\n---\nYou are agent A. Review every change for bugs and report them.\neffort: low\n", encoding="utf-8")
             (agents / "b.md").write_text("---\nname: b\neffort: huge\n---\n", encoding="utf-8")
             routing._agent_efforts.clear()
             try:
-                with mock.patch("getalmanac.profile.user_dir", return_value=Path(d)), mock.patch.dict(os.environ, {"ALMANAC_HOME": d}):
+                with mock.patch("getalmnc.profile.user_dir", return_value=Path(d)), mock.patch.dict(os.environ, {"ALMNC_HOME": d}):
                     self.assertEqual([routing.agent_effort(n) for n in ("a", "b", "c", "../a", None)], ["high", "", "", "", ""])
                     # Claude Code sends `custom` for a user agent: it is found by its body in the system prompt
                     self.assertEqual(routing.agent_effort("custom", "intro\nYou are agent A. Review every change\n for bugs and report them.\neffort: low"), "high")

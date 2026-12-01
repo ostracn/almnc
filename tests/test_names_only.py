@@ -3,7 +3,7 @@ import unittest
 
 from helpers import Rig
 
-from getalmanac import config, startup
+from getalmnc import config, startup
 
 
 class StubZeroTest(unittest.TestCase):

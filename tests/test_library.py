@@ -4,8 +4,8 @@ import unittest
 
 import test_memory as tm
 
-from getalmanac import library
-from getalmanac.memory import MemoryLayer
+from getalmnc import library
+from getalmnc.memory import MemoryLayer
 
 
 def use(n, name, **args):

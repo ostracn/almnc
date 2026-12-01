@@ -10,9 +10,9 @@ from contextlib import redirect_stdout
 
 from helpers import Rig, SESSION, sse
 
-from getalmanac import cheatsheet, config, embed, mcp, project
-from getalmanac.memory import clean, Memory, MemoryLayer, ProjectLayer, exchange, redact
-from getalmanac.store import State, Store
+from getalmnc import cheatsheet, config, embed, mcp, project
+from getalmnc.memory import clean, Memory, MemoryLayer, ProjectLayer, exchange, redact
+from getalmnc.store import State, Store
 
 
 def make_repo(parent, name, remote=None):
@@ -48,7 +48,7 @@ def reply(text, stop="end_turn"):
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="almanac-mem-")
+        self.tmp = tempfile.mkdtemp(prefix="almnc-mem-")
         self.store = Store(os.path.join(self.tmp, "a.db"))
         self.state = State(self.store.path.with_name("state.db"))
         self.addCleanup(self.store.close)
@@ -147,7 +147,7 @@ class IndexTest(Case):
         self.assertNotIn("rules", node["text"])
 
     def test_a_cut_off_reply_is_not_stored_as_finished(self):
-        from getalmanac import sse
+        from getalmnc import sse
         from helpers import sse as stream
         raw = stream("partial answer")
         cut = sse.parse(raw[:raw.index(b"event: content_block_stop")])
@@ -180,7 +180,7 @@ class IndexTest(Case):
         self.assertEqual(self.memory.search("test cache warm", project=key), [])
 
     def test_a_same_prompt_rewind_keeps_its_library_row(self):
-        from getalmanac import library
+        from getalmnc import library
         key = self.memory.projects.see(self.alpha)
         self.memory.index("lane-1", "s1", key, self.convo(), reply("Added it."))
         library.record(self.memory, "lane-1", self.convo()[4:], 1)
@@ -350,7 +350,7 @@ class RecallTest(Case):
         content = self.rig.sent()["messages"][0]["content"]
         self.assertEqual(content[-1]["text"], "the proxy cache drops again after loading a tool")
         note = content[-2]["text"]
-        self.assertTrue(note.startswith("<system-reminder>\nAlmanac memory for this project (alpha)"))
+        self.assertTrue(note.startswith("<system-reminder>\nAlmnc memory for this project (alpha)"))
         self.assertIn("Why does the proxy drop the cache", note)  # a timeline row; a hit already there is not repeated
         self.assertIn("Legend: ", note)
         self.assertEqual(self.rig.records()[-1]["memory"]["recall_chars"], len(note))
@@ -505,7 +505,7 @@ class TimelineTest(Case):
         self.assertNotIn("opening ask (", note)
 
     def test_a_negated_phrase_does_not_close_an_open_item(self):
-        from getalmanac.status import finished
+        from getalmnc.status import finished
         self.assertTrue(finished("Merged the fix") and finished("tests passing"))
         for text in ("tests not passing", "the fixes aren't fixed", "unmerged branch", "still failing", "merge pending"):
             self.assertFalse(finished(text), text)
@@ -636,7 +636,7 @@ class SubagentTest(Case):
         self.assertEqual(self.memory.status_counts()["open"], 0)
 
     def test_a_subagent_exchange_writes_a_library_row_that_no_search_shows(self):
-        from getalmanac import library
+        from getalmnc import library
         prompt = "Search the code for the retry helper and report where it lives"
         body = self.body(prompt)
         for n in range(5):
@@ -775,7 +775,7 @@ class SubagentTest(Case):
         first = self.sub(self.body())
         text = self.note_of(first)[0]
         self.assertIn(f"You are a subagent of conversation {self.parent}", text)
-        self.assertIn("Almanac memory for this project", text)
+        self.assertIn("Almnc memory for this project", text)
         self.assertIn(f"\n{earlier} ", text)
         own = self.store.run("select id from convo where lane = 'old-sub'")[0]["id"]
         self.assertIn(f"(unreviewed: memory_review conversation {own})", text)  # the number a reviewer must pass
@@ -811,7 +811,7 @@ class SubagentTest(Case):
 
         def review(model, number, verdict="holds up"):
             self.rig.upstream.respond = lambda req: (200, {"content-type": "text/event-stream"}, sse(
-                "ok", tool=("mcp__almanac__memory_review", {"conversation": number, "verdict": verdict})))
+                "ok", tool=("mcp__almnc__memory_review", {"conversation": number, "verdict": verdict})))
             self.rig.messages(dict(self.body("Review the stored sub-agent work"), model=model))
             self.rig.records()
             return dict(self.store.run("select review, review_note from convo where id = ?", (number,))[0])
@@ -823,7 +823,7 @@ class SubagentTest(Case):
         hit = self.memory.search("retry helper net.py", project=self.key)[0]
         self.assertNotIn("unreviewed", mcp.render_hits([hit]))
         self.rig.upstream.respond = lambda req: (200, {"content-type": "text/event-stream"}, sse(
-            "ok", tool=("mcp__almanac__memory_review", {"verdict": "all checked"})))
+            "ok", tool=("mcp__almnc__memory_review", {"verdict": "all checked"})))
         ask = dict(self.body("Review all the stored sub-agent work"), model="claude-opus-5")
         self.rig.messages(ask)
         self.rig.records()
@@ -910,12 +910,12 @@ class McpTest(Case):
         self.assertLessEqual(text.count(". "), 5)  # five or six plain sentences
 
     def test_always_load_is_an_option_and_off_by_default(self):
-        entry = mcp.client_config()["mcpServers"]["almanac"]
+        entry = mcp.client_config()["mcpServers"]["almnc"]
         self.assertNotIn("alwaysLoad", entry)
         cfg = json.loads(json.dumps(config.DEFAULTS))
         self.assertFalse(cfg["memory"]["always_load"])
         cfg["memory"]["always_load"] = True
-        self.assertIs(mcp.client_config(cfg)["mcpServers"]["almanac"]["alwaysLoad"], True)
+        self.assertIs(mcp.client_config(cfg)["mcpServers"]["almnc"]["alwaysLoad"], True)
 
     def test_search_then_read(self):
         key = self.memory.projects.see(self.alpha)
@@ -959,7 +959,7 @@ class PinTest(Case):
 
     def test_native_goal_pin_tracks_structured_events_and_ignores_chat(self):
         from pathlib import Path
-        from getalmanac import goals
+        from getalmnc import goals
         path = Path(self.tmp) / "session-a.jsonl"
         goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
         def append(record):
@@ -975,7 +975,7 @@ class PinTest(Case):
 
     def test_project_merge_keeps_native_and_manual_goals_and_coalesces_duplicates(self):
         from pathlib import Path
-        from getalmanac import goals
+        from getalmnc import goals
         target = self.memory.projects.see(self.beta)
         for project_key in (self.key, target):
             goals.start(self.store, project_key, "Shared outcome")
@@ -993,7 +993,7 @@ class PinTest(Case):
 
     def test_goals_redact_credentials_before_persisting_or_showing_them(self):
         from pathlib import Path
-        from getalmanac import goals
+        from getalmnc import goals
         token = "sk-ant-api03-" + "x" * 80
         goals.start(self.store, self.key, f"Rotate {token}")
         self.assertNotIn(token, self.memory.banner(self.alpha))
@@ -1011,7 +1011,7 @@ class PinTest(Case):
 
     def test_missing_native_transcript_unpins_and_can_be_recreated(self):
         from pathlib import Path
-        from getalmanac import goals
+        from getalmnc import goals
         path = Path(self.tmp) / "resume.jsonl"
         goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
         record = {"type": "attachment", "attachment": {"type": "goal_status", "met": False, "condition": "Ready"}}
@@ -1179,7 +1179,7 @@ class StatusTest(Case):
     def test_the_banner_summarizes_the_project_and_is_empty_for_an_unknown_one(self):
         self.tag(("always use tabs", [said("Done.")]), ("add a retry helper", [said("Added it.")]), final="ok")
         lines = self.memory.banner(self.alpha).splitlines()
-        self.assertTrue(lines[0].startswith("Almanac memory: ") and "3 exchanges · 1 conversations" in lines[0])
+        self.assertTrue(lines[0].startswith("Almnc memory: ") and "3 exchanges · 1 conversations" in lines[0])
         self.assertTrue(lines[1].startswith("Legend: ") and lines[2].startswith("### "))
         self.assertTrue(any(x.startswith("  ") and "⚖ always use tabs" in x for x in lines))
         self.assertEqual(lines[-1], "Search: memory_search · memory_read <id>")
@@ -1269,7 +1269,7 @@ class StatusTest(Case):
 
 class CliTest(unittest.TestCase):
     def test_the_banner_command_prints_nothing_and_exits_0_on_an_error(self):
-        from getalmanac import cli
+        from getalmnc import cli
 
         out = io.StringIO()
         with mock.patch.object(cli, "_memory_handle", side_effect=RuntimeError("no store")), redirect_stdout(out):
@@ -1277,7 +1277,7 @@ class CliTest(unittest.TestCase):
         self.assertEqual(out.getvalue(), "")
 
     def test_memory_and_projects_commands_run(self):
-        from getalmanac import cli
+        from getalmnc import cli
 
         out = io.StringIO()
         with redirect_stdout(out):

@@ -1,17 +1,17 @@
 import re
 import unittest
 import yaml
-from getalmanac import mcp
+from getalmnc import mcp
 from pathlib import Path
 
-from getalmanac.cli import COMMANDS
+from getalmnc.cli import COMMANDS
 
-BUNDLE = Path(__file__).resolve().parent.parent / "src" / "getalmanac" / "bundle" / "almanac"
+BUNDLE = Path(__file__).resolve().parent.parent / "src" / "getalmnc" / "bundle" / "almnc"
 AGENTS = sorted((BUNDLE / "agents").glob("*.md"))
 SKILLS = sorted((BUNDLE / "skills").glob("*/SKILL.md"))
 TICKED = re.compile(r"`([^`\n]+)`")
 SKILL_REF = re.compile(r"^(\w[\w-]*):([\w-]+)$")
-CMD_REF = re.compile(r"^almanac (\w[\w-]*)")
+CMD_REF = re.compile(r"^almnc (\w[\w-]*)")
 JS_FILE = re.compile(r"\w\.tsx?\b")
 READ_ONLY = ("inspector", "agent-evaluator", "surveyor")
 
@@ -41,7 +41,7 @@ class BundleAgents(unittest.TestCase):
                 m = SKILL_REF.match(span)
                 if m and span != "plugin:skill":  # the adopt skill names the form itself
                     with self.subTest(file=str(f.relative_to(BUNDLE)), ref=span):
-                        self.assertEqual(m.group(1), "almanac")
+                        self.assertEqual(m.group(1), "almnc")
                         self.assertTrue((BUNDLE / "skills" / m.group(2) / "SKILL.md").is_file() or (BUNDLE / "agents" / f"{m.group(2)}.md").is_file(), m.group(0))
 
     def test_no_foreign_plugin_names(self):
@@ -70,7 +70,7 @@ class BundleAgents(unittest.TestCase):
     def test_skill_tool_listed(self):
         for f in AGENTS:
             tools = _front(f).get("tools")
-            names = [n for n in re.findall(r"almanac:([\w-]+)", f.read_text(encoding="utf-8")) if (BUNDLE / "skills" / n).is_dir()]
+            names = [n for n in re.findall(r"almnc:([\w-]+)", f.read_text(encoding="utf-8")) if (BUNDLE / "skills" / n).is_dir()]
             if tools and names:
                 with self.subTest(agent=f.name):
                     self.assertIn("Skill", [t.strip() for t in tools.split(",")])
@@ -102,7 +102,7 @@ class BundleAgents(unittest.TestCase):
         writes = {"memory_review", "memory_runbook_add", "memory_pin_add", "memory_pin_done"}
         for f in AGENTS:
             names = set(_front(f)["tools"].split(", "))
-            grants = {n.removeprefix("mcp__almanac__") for n in names if n.startswith("mcp__almanac__")}
+            grants = {n.removeprefix("mcp__almnc__") for n in names if n.startswith("mcp__almnc__")}
             with self.subTest(f=f.name):
                 if f.stem == "builder":
                     continue  # Its exact allowlist is checked below.
@@ -111,11 +111,16 @@ class BundleAgents(unittest.TestCase):
                 if f.stem in READ_ONLY:
                     self.assertFalse(grants & writes)
 
+    def test_every_agent_compacts_near_100k(self):
+        for f in AGENTS:
+            with self.subTest(f.name):
+                self.assertEqual(_front(f).get("autoCompactWindow"), None if f.stem == "inspector" else 113000)
+
     def test_builder_starts_lean(self):
         front = _front(BUNDLE / "agents" / "builder.md")
         self.assertIs(front.get("omitClaudeMd"), True)
         self.assertEqual(front.get("effort"), "low")
-        self.assertEqual(set(front["tools"].split(", ")), {"Read", "Edit", "Write", "Bash", "mcp__almanac__memory_search", "mcp__almanac__memory_read"})
+        self.assertEqual(set(front["tools"].split(", ")), {"Read", "Edit", "Write", "Bash", "mcp__almnc__memory_search", "mcp__almnc__memory_read"})
 
 
 if __name__ == "__main__":

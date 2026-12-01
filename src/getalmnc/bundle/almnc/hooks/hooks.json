@@ -1,0 +1,55 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Agent|Task|SubagentHandback|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${ALMNC_PYTHON:-python}\" -m getalmnc.inspection",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "matcher": "^(almnc:)?inspector$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${ALMNC_PYTHON:-python}\" -m getalmnc.inspection",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${ALMNC_PYTHON:-python}\" -m getalmnc.session_end_hook",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${ALMNC_PYTHON:-python}\" -m getalmnc.inspection",
+            "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "\"${ALMNC_PYTHON:-python}\" -m getalmnc.prompt_hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

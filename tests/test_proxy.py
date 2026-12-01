@@ -8,11 +8,13 @@ import unittest
 from unittest import mock
 
 from helpers import SESSION, Rig, sse
+from test_accounts import A
+from test_switch_cache import Base as SwitchBase
 
-from getalmanac import cli, launcher, report
-from getalmanac import request as rq
-from getalmanac import sse as sse_mod
-from getalmanac.proxy import FUSE_FOR
+from getalmnc import accounts, cli, launcher, report
+from getalmnc import request as rq
+from getalmnc import sse as sse_mod
+from getalmnc.proxy import FUSE_FOR
 
 BODY = {"model": "claude-test", "system": [{"type": "text", "text": "You are Claude Code"}],
         "tools": [{"name": "Bash", "description": "run", "input_schema": {"type": "object"}}],
@@ -62,6 +64,14 @@ class PassthroughTest(unittest.TestCase):
         self.assertEqual(sse_mod.input_tokens(record["usage"]), 100)
         self.assertIn("tool: Bash", record["sections"])
 
+    def test_unified_rate_limit_headers_and_main_login_are_logged(self):
+        limits = {"anthropic-ratelimit-unified-5h-utilization": "0.42", "anthropic-ratelimit-unified-status": "allowed"}
+        self.rig.upstream.respond = lambda req: (200, {"content-type": "text/event-stream", **limits}, sse())
+        self.rig.messages(BODY)
+        record = self.rig.records()[-1]
+        self.assertEqual(record["limits"], {"5h-utilization": "0.42", "status": "allowed"})
+        self.assertEqual(record["login"], "main")
+
     def test_other_paths_are_relayed(self):
         self.rig.upstream.respond = lambda req: (200, {"content-type": "application/json"}, b'{"hello":1}')
         status, _, data = self.rig.request("GET", "/api/hello")
@@ -82,13 +92,13 @@ class PassthroughTest(unittest.TestCase):
         self.assertEqual((status, headers["retry-after"], data), (429, "3", b'{"type":"error"}'))
 
     def test_non_loopback_host_is_refused(self):
-        status, _, _ = self.rig.request("GET", "/almanac/health", headers={"Host": "evil.example"})
+        status, _, _ = self.rig.request("GET", "/almnc/health", headers={"Host": "evil.example"})
         self.assertEqual(status, 403)
 
     def test_health(self):
-        status, _, data = self.rig.request("GET", "/almanac/health")
+        status, _, data = self.rig.request("GET", "/almnc/health")
         self.assertEqual(status, 200)
-        self.assertIn("almanac", json.loads(data))
+        self.assertIn("almnc", json.loads(data))
 
     def test_unreachable_upstream_gives_502(self):
         self.rig.upstream.close()
@@ -209,7 +219,7 @@ class ReportTest(unittest.TestCase):
                   "sections_before": {"skill listing": 1100, "system prompt": 900}}
         out = report.render([record])
         self.assertIn("1,000 tokens sent", out)
-        self.assertIn("about 2,000 without Almanac", out)
+        self.assertIn("about 2,000 without Almnc", out)
 
 
 class LauncherTest(unittest.TestCase):
@@ -219,15 +229,13 @@ class LauncherTest(unittest.TestCase):
         self.assertNotIn("ANTHROPIC_API_KEY", env)
         self.assertNotIn("ANTHROPIC_AUTH_TOKEN", env)
 
-    def test_claude_codes_own_compaction_is_switched_off_only_when_almanac_keeps_the_context(self):
-        def env(**compaction):
-            cfg = {"compaction": {"enabled": True, "own_the_context": True, **compaction}}
-            return launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x"}, cfg=cfg)
-
-        self.assertEqual(env()["DISABLE_AUTO_COMPACT"], "1")
-        self.assertNotIn("DISABLE_AUTO_COMPACT", env(own_the_context=False))
-        self.assertNotIn("DISABLE_AUTO_COMPACT", env(enabled=False))
-        self.assertNotIn("DISABLE_AUTO_COMPACT", launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x"}))
+    def test_claude_codes_compaction_window_is_capped_near_300k(self):
+        env = launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x"})
+        self.assertEqual(env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "333000")
+        self.assertNotIn("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", env)
+        self.assertNotIn("DISABLE_AUTO_COMPACT", env)
+        own = launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000"})
+        self.assertEqual(own["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "500000")
 
     def test_code_mode_requests_native_tools_over_https(self):
         with mock.patch.object(launcher, "run", return_value=0) as launch:
@@ -235,7 +243,7 @@ class LauncherTest(unittest.TestCase):
             args, cfg = launch.call_args.args
         self.assertEqual(args, ["--resume"])
         self.assertTrue(cfg["code_mode"])
-        session = mock.Mock(host="api.anthropic.com", bundle="almanac.pem")
+        session = mock.Mock(host="api.anthropic.com", bundle="almnc.pem")
         session.proxy_url.return_value = "http://127.0.0.1:1234"
         env = launcher.https_env(session, 1234, parent={}, cfg=cfg)
         self.assertEqual(env["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"], "1")
@@ -243,7 +251,7 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(env["HTTPS_PROXY"], session.proxy_url.return_value)
         disabled = {"CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0"}
         self.assertEqual(launcher.https_env(session, 1234, parent=disabled, cfg=cfg)["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"], "0")
-        with mock.patch.dict(os.environ, {"ALMANAC_HTTPS":""}), mock.patch("getalmanac.upstream.find", return_value=None), mock.patch("getalmanac.tls.Session", return_value=session):
+        with mock.patch.dict(os.environ, {"ALMNC_HTTPS":""}), mock.patch("getalmnc.upstream.find", return_value=None), mock.patch("getalmnc.tls.Session", return_value=session):
             self.assertIs(launcher.https_session(cfg), session)
 
     def test_goal_reaches_claude_as_one_native_command(self):
@@ -255,25 +263,25 @@ class LauncherTest(unittest.TestCase):
                 self.assertEqual(launch.call_args.args[0], expected)
 
     def test_the_package_plugin_and_the_users_bundle_are_passed_unless_turned_off(self):
-        mine = os.path.join(os.environ["ALMANAC_HOME"], "bundle")
+        mine = os.path.join(os.environ["ALMNC_HOME"], "bundle")
         for name, manifest in (("egm", True), ("one", True), ("two", True), ("notaplugin", False)):
             os.makedirs(os.path.join(mine, name, ".claude-plugin" if manifest else "x"), exist_ok=True)
             if manifest:
                 with open(os.path.join(mine, name, ".claude-plugin", "plugin.json"), "w") as handle:
                     handle.write('{"name": "%s"}' % name)
-        os.makedirs(os.path.join(mine, "almanac", ".claude-plugin"))  # a stale copy must not load beside the package's own
-        with open(os.path.join(mine, "almanac", ".claude-plugin", "plugin.json"), "w") as handle:
-            handle.write('{"name": "almanac"}')
+        os.makedirs(os.path.join(mine, "almnc", ".claude-plugin"))  # a stale copy must not load beside the package's own
+        with open(os.path.join(mine, "almnc", ".claude-plugin", "plugin.json"), "w") as handle:
+            handle.write('{"name": "almnc"}')
         self.addCleanup(shutil.rmtree, mine)
         on = launcher.with_bundle(["-p", "hi"], {"bundle": {"enabled": True}})
         self.assertEqual(on[0::2][:-1], ["--plugin-dir"] * 4)
-        self.assertEqual([os.path.basename(p) for p in on[1:8:2]], ["almanac", "guard", "one", "two"])
+        self.assertEqual([os.path.basename(p) for p in on[1:8:2]], ["almnc", "guard", "one", "two"])
         self.assertTrue(os.path.isfile(os.path.join(on[1], ".claude-plugin", "plugin.json")))
         self.assertEqual(on[8:], ["-p", "hi"])
         filtered = launcher.with_bundle([], {"bundle": {"enabled": True, "exclude_plugins": ["one"]}})
-        self.assertEqual([os.path.basename(p) for p in filtered[1::2]], ["almanac", "guard", "two"])
+        self.assertEqual([os.path.basename(p) for p in filtered[1::2]], ["almnc", "guard", "two"])
         off = launcher.with_bundle(["-p", "hi"], {"bundle": {"enabled": True}, "guard": {"enabled": False}})
-        self.assertEqual([os.path.basename(p) for p in off[1:6:2]], ["almanac", "one", "two"])
+        self.assertEqual([os.path.basename(p) for p in off[1:6:2]], ["almnc", "one", "two"])
         self.assertEqual(launcher.with_bundle(["-p", "hi"], {"bundle": {"enabled": False}}), ["-p", "hi"])
 
     def test_every_bundled_plugin_has_a_manifest_and_a_licence(self):
@@ -297,9 +305,9 @@ class LauncherTest(unittest.TestCase):
         with open(wrapper, "w") as handle:
             handle.write(f'@"{sys.executable}" "{script}" %*\n' if os.name == "nt" else f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n')
         os.chmod(wrapper, 0o755)
-        env = dict(os.environ, ALMANAC_CLAUDE=wrapper, ALMANAC_UPSTREAM=rig.upstream.url)
+        env = dict(os.environ, ALMNC_CLAUDE=wrapper, ALMNC_UPSTREAM=rig.upstream.url)
         env.pop("ANTHROPIC_BASE_URL", None)
-        code = subprocess.call([sys.executable, "-m", "getalmanac", "-p", "hi"], env=env)
+        code = subprocess.call([sys.executable, "-m", "getalmnc", "-p", "hi"], env=env)
         self.assertEqual(code, 7)
         self.assertEqual(rig.upstream.requests[-1]["path"], "/api/hello")
 
@@ -320,7 +328,7 @@ class SharedProxyTest(unittest.TestCase):
     def test_nothing_listening_and_other_servers_are_ignored(self):
         rig = Rig()
         self.addCleanup(rig.close)
-        other = rig.upstream.server.server_address[1]  # answers, but is not an almanac proxy
+        other = rig.upstream.server.server_address[1]  # answers, but is not an almnc proxy
         launcher.publish(other, rig.proxy.token, rig.proxy.key)
         self.assertIsNone(launcher.shared(other))
         launcher.publish(rig.port, rig.proxy.token, rig.proxy.key)
@@ -336,7 +344,7 @@ class StaleRetryTest(unittest.TestCase):
     """A request goes upstream a second time only when a kept-alive connection was closed with no reply."""
 
     def _run(self, error):
-        from getalmanac import proxy as px
+        from getalmnc import proxy as px
         sent = []
 
         class Conn:
@@ -366,3 +374,11 @@ class StaleRetryTest(unittest.TestCase):
     def test_a_closed_kept_alive_connection_is_retried(self):
         import http.client
         self.assertEqual(self._run(http.client.RemoteDisconnected("closed")), 2)
+
+
+class SwitchedLoginTest(SwitchBase):
+    def test_switched_request_logs_the_fallback_login(self):
+        self.limited = {A}
+        rig = self.rig()
+        rig.messages(BODY, extra={"authorization": f"Bearer {A}"})
+        self.assertEqual(rig.records()[-1]["login"], accounts.name(self.work))

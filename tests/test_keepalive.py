@@ -4,8 +4,8 @@ import unittest
 
 from helpers import Rig, SESSION, sse
 
-from getalmanac import report
-from getalmanac.keepalive import Keepalive, ping_body, ping_tokens
+from getalmnc import report
+from getalmnc.keepalive import Keepalive, ping_body, ping_tokens
 
 TOKEN = "Bearer secret-login-do-not-store"
 USAGE = {"input_tokens": 3, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 5000, "output_tokens": 1}
@@ -112,6 +112,15 @@ class ScheduleTest(Case):
     def test_auxiliary_request_is_never_pinged(self):
         self.real(body(tools=False))
         self.assertEqual(Timer.made, [])
+
+    def test_auxiliary_class_request_creates_no_lane(self):
+        self.rig.messages(body(), session=SESSION, extra={"authorization": TOKEN, "x-claude-code-request-class": "auxiliary"})
+        self.rig.records()
+        self.assertEqual(len(self.rig.proxy.keepalive.lanes), 0)
+        self.assertEqual(Timer.made, [])
+        self.rig.messages(body(), session=SESSION, extra={"authorization": TOKEN, "x-claude-code-request-class": "main"})
+        self.rig.records()
+        self.assertEqual(len(self.rig.proxy.keepalive.lanes), 1)
 
     def test_sub_agent_is_never_pinged(self):
         self.rig.messages(body(), session=SESSION, extra={"authorization": TOKEN, "x-claude-code-agent-id": "a1"})
@@ -248,11 +257,56 @@ class StopTest(Case):
         self.assertEqual(len(self.rig.upstream.requests), 2)  # the two real requests only
 
 
+class SessionEndTest(Case):
+    S1, S2 = "1aaaaaaa-2222-3333-4444-555555555555", "2bbbbbbb-2222-3333-4444-555555555555"
+
+    def test_closing_a_session_drops_only_its_lanes(self):
+        self.real(body(), session=self.S1)
+        s1_timer = Timer.made[0]
+        self.real(body(text="other chat"), session=self.S2)
+        keepalive = self.rig.proxy.keepalive
+        keepalive.drop_session(self.S1)
+        self.assertTrue(s1_timer.cancelled)
+        self.assertEqual([e.session for e in keepalive.lanes.values()], [self.S2])
+        self.assertEqual(len(self.live()), 1)
+
+    def test_endpoint_drops_the_session_and_forwards_nothing(self):
+        self.real(body(), session=self.S1)
+        self.real(body(text="other chat"), session=self.S2)
+        before = len(self.rig.upstream.requests)
+        status, _, _ = self.rig.request("POST", "/almnc/session/end", {"session_id": self.S1})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(self.rig.upstream.requests), before)
+        self.assertEqual([e.session for e in self.rig.proxy.keepalive.lanes.values()], [self.S2])
+
+
+class SessionEndHookTest(unittest.TestCase):
+    def test_unreachable_proxy_exits_zero_quickly(self):
+        import subprocess
+        import sys
+        import time
+        import getalmnc
+        src = os.path.dirname(os.path.dirname(os.path.abspath(getalmnc.__file__)))
+        env = dict(os.environ, PYTHONPATH=src, ANTHROPIC_BASE_URL="http://127.0.0.1:1/secret-token")
+        started = time.time()
+        done = subprocess.run([sys.executable, "-m", "getalmnc.session_end_hook"], input=json.dumps({"session_id": SESSION}),
+                              capture_output=True, text=True, env=env, timeout=10)
+        self.assertEqual(done.returncode, 0)
+        self.assertEqual(done.stdout, "")
+        self.assertLess(time.time() - started, 5)
+
+    def test_hook_is_registered_on_session_end(self):
+        from pathlib import Path
+        path = Path(__file__).resolve().parent.parent / "src" / "getalmnc" / "bundle" / "almnc" / "hooks" / "hooks.json"
+        commands = [h["command"] for g in json.loads(path.read_text(encoding="utf-8"))["hooks"]["SessionEnd"] for h in g["hooks"]]
+        self.assertIn('"${ALMNC_PYTHON:-python}" -m getalmnc.session_end_hook', commands)
+
+
 class PrivacyTest(Case):
     def test_login_is_never_written_to_disk(self):
         self.real()
         self.fire()
-        files = [self.rig.log_path] + [os.path.join(d, f) for d, _, names in os.walk(os.environ["ALMANAC_HOME"]) for f in names]
+        files = [self.rig.log_path] + [os.path.join(d, f) for d, _, names in os.walk(os.environ["ALMNC_HOME"]) for f in names]
         for path in files:
             with open(path, "rb") as handle:
                 self.assertNotIn(b"secret-login-do-not-store", handle.read(), path)

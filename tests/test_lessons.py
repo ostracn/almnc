@@ -10,9 +10,9 @@ from helpers import Upstream
 from test_cheatsheet import Fresh, claude_system, ctx, transform
 from test_routing import LARGE, body, convo
 
-from getalmanac import codemem, config, inspection, lessons
-from getalmanac.memory import Memory
-from getalmanac.store import State, Store
+from getalmnc import codemem, config, inspection, lessons
+from getalmnc.memory import Memory
+from getalmnc.store import State, Store
 
 OLD = {"cause": "Edits made before reading the file", "sign": "An Edit fails because the text was guessed"}
 NEW = {"cause": "Tests run against the main checkout", "sign": "A fix passes without PYTHONPATH set to the worktree"}
@@ -28,7 +28,7 @@ class Proxy:
 
 class DistilTest(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.mkdtemp(prefix="almanac-lessons-")
+        tmp = tempfile.mkdtemp(prefix="almnc-lessons-")
         self.store = Store(os.path.join(tmp, "a.db"))
         self.addCleanup(self.store.close)
         self.memory = Memory(self.store, State(self.store.path.with_name("state.db")))
@@ -69,7 +69,7 @@ class DistilTest(unittest.TestCase):
 class FreezeTest(Fresh):
     def setUp(self):
         super().setUp()
-        tmp = tempfile.mkdtemp(prefix="almanac-lessons-")
+        tmp = tempfile.mkdtemp(prefix="almnc-lessons-")
         self.state = State(os.path.join(tmp, "state.db"))
         self.addCleanup(self.state.close)
         self.state.put("lesson:coder", [OLD])
@@ -93,10 +93,10 @@ class FileLessonTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
-        env = patch.dict(os.environ, ALMANAC_HOME=tmp.name)
+        env = patch.dict(os.environ, ALMNC_HOME=tmp.name)
         env.start()
         self.addCleanup(env.stop)
-        self.store = Store(os.path.join(tmp.name, "almanac.db"))
+        self.store = Store(os.path.join(tmp.name, "almnc.db"))
         self.addCleanup(self.store.close)
         codemem.setup(self.store)
         self.memory = Memory(self.store, State(self.store.path.with_name("state.db")))

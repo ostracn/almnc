@@ -7,10 +7,10 @@ from unittest import mock
 
 from helpers import Rig, sse
 
-from getalmanac import config, library, startup
-from getalmanac.match import Index, tokens
-from getalmanac.memory import Memory
-from getalmanac.store import State, Store
+from getalmnc import config, library, startup
+from getalmnc.match import Index, tokens
+from getalmnc.memory import Memory
+from getalmnc.store import State, Store
 
 LONG = " It also covers many adjacent situations and edge cases that take a lot of words to describe in full."
 SKILLS = {
@@ -82,7 +82,7 @@ class ListingTest(unittest.TestCase):
 
 class LayerCase(unittest.TestCase):
     def setUp(self):
-        self.store = Store(os.path.join(tempfile.mkdtemp(prefix="almanac-db-"), "a.db"))
+        self.store = Store(os.path.join(tempfile.mkdtemp(prefix="almnc-db-"), "a.db"))
         self.state = State(self.store.path.with_name("state.db"))
         self.rig = Rig(layers=[startup.SkillsLayer(), startup.AgentsLayer(), startup.ToolsLayer()], store=self.store, state=self.state)
         self.addCleanup(self.rig.close)
@@ -360,13 +360,13 @@ class AgentsLayerTest(LayerCase):
         self.assertNotIn("agents", self.rig.records()[-1])
 
     def test_disable_list_names_agents(self):
-        with mock.patch.dict(os.environ, {"ALMANAC_DISABLE": "agents"}):
+        with mock.patch.dict(os.environ, {"ALMNC_DISABLE": "agents"}):
             cfg = config.load()
         self.assertEqual(cfg["startup"]["agent_chars"], 0)
         self.assertTrue(cfg["skills"]["enabled"])
 
     def test_disable_all_leaves_no_layer_that_changes_a_request(self):
-        with mock.patch.dict(os.environ, {"ALMANAC_DISABLE": "all"}):
+        with mock.patch.dict(os.environ, {"ALMNC_DISABLE": "all"}):
             cfg = config.load()
         self.assertEqual([cfg[name]["enabled"] for name in ("skills", "tools", "memory", "compaction", "playbooks")], [False] * 5)
         self.assertEqual((cfg["startup"]["agent_chars"], cfg["cheatsheet"]["mode"]), (0, "off"))
@@ -379,7 +379,7 @@ class AgentsLayerTest(LayerCase):
                             ("cloud", lambda c: c["cloud"]["auto"])):
             with mock.patch.object(config, "_file", return_value=on):
                 self.assertNotIn(check(config.load()), ("off", False))  # without the switch each one is on
-                with mock.patch.dict(os.environ, {"ALMANAC_DISABLE": name}):
+                with mock.patch.dict(os.environ, {"ALMNC_DISABLE": name}):
                     self.assertIn(check(config.load()), ("off", False))
         self.assertTrue(config.DEFAULTS["library"]["enabled"])
 

@@ -7,8 +7,8 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
-import helpers  # noqa: F401  (sets ALMANAC_HOME for the test run)
-from getalmanac import cheatsheet, evaluate
+import helpers  # noqa: F401  (sets ALMNC_HOME for the test run)
+from getalmnc import cheatsheet, evaluate
 
 
 def record(**extra):
@@ -23,9 +23,9 @@ class EvalTest(unittest.TestCase):
 
     def runner(self, cmd, env, cwd):
         """Stands in for Claude Code: writes the request log a run would leave, and touches nothing outside its folders."""
-        home = Path(env["ALMANAC_HOME"])
+        home = Path(env["ALMNC_HOME"])
         cfg = json.loads((home / "config.json").read_text())
-        sheet = env.get("ALMANAC_CHEATSHEETS")
+        sheet = env.get("ALMNC_CHEATSHEETS")
         self.calls.append({"env": env, "lean": cfg["startup"]["lean_rules"], "mode": cfg["cheatsheet"]["mode"], "routing": cfg["routing"]["mode"], "sheet": sheet, "cwd": Path(cwd),
                            "model": cmd[cmd.index("--model") + 1], "files": sorted(p.name for p in Path(sheet).iterdir()) if sheet else None})
         (Path(cwd) / "stray.txt").write_text("x")  # must not reach the next run's copy
@@ -65,9 +65,9 @@ class EvalTest(unittest.TestCase):
         self.assertNotIn("Traceback", err.getvalue())
         self.assertEqual(sum("could not remove" in line for line in err.getvalue().splitlines()), 1)  # stray ResourceWarnings from other tests may share stderr
 
-    def test_outer_almanac_is_not_inherited(self):
+    def test_outer_almnc_is_not_inherited(self):
         old = dict(os.environ)
-        os.environ.update(ALMANAC_PROXY="http://127.0.0.1:9", ANTHROPIC_BASE_URL="http://127.0.0.1:9")
+        os.environ.update(ALMNC_PROXY="http://127.0.0.1:9", ANTHROPIC_BASE_URL="http://127.0.0.1:9")
         try:
             evaluate.main(["--yes", "--variants", "off", "--out", str(self.out)], self.runner)
             os.environ["ANTHROPIC_BASE_URL"] = "http://elsewhere.test"
@@ -75,7 +75,7 @@ class EvalTest(unittest.TestCase):
         finally:
             os.environ.clear()
             os.environ.update(old)
-        self.assertNotIn("ALMANAC_PROXY", self.calls[0]["env"])
+        self.assertNotIn("ALMNC_PROXY", self.calls[0]["env"])
         self.assertNotIn("ANTHROPIC_BASE_URL", self.calls[0]["env"])
         self.assertEqual(self.calls[3]["env"]["ANTHROPIC_BASE_URL"], "http://elsewhere.test")
 
@@ -89,11 +89,11 @@ class EvalTest(unittest.TestCase):
         folder = Path(tempfile.mkdtemp())
         (folder / "sonnet.md").write_text("mine\n")
         cheatsheet.read.cache_clear()
-        os.environ["ALMANAC_CHEATSHEETS"] = str(folder)
+        os.environ["ALMNC_CHEATSHEETS"] = str(folder)
         try:
             self.assertEqual(cheatsheet.read("sonnet"), "mine")
         finally:
-            del os.environ["ALMANAC_CHEATSHEETS"]
+            del os.environ["ALMNC_CHEATSHEETS"]
             cheatsheet.read.cache_clear()
 
 

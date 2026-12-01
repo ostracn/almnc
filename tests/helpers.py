@@ -9,16 +9,16 @@ import time
 import warnings
 
 warnings.simplefilter("ignore", ResourceWarning)
-if "ALMANAC_HOME" not in os.environ:  # tests search by words; the ones for search by meaning say otherwise
-    os.environ["ALMANAC_HOME"] = tempfile.mkdtemp(prefix="almanac-test-")
-    with open(os.path.join(os.environ["ALMANAC_HOME"], "config.json"), "w") as _handle:
+if "ALMNC_HOME" not in os.environ:  # tests search by words; the ones for search by meaning say otherwise
+    os.environ["ALMNC_HOME"] = tempfile.mkdtemp(prefix="almnc-test-")
+    with open(os.path.join(os.environ["ALMNC_HOME"], "config.json"), "w") as _handle:
         json.dump({"memory": {"semantic": False, "auto_import": False}, "profile": {"enabled": False}}, _handle)  # no test reads the real ~/.claude
 for _name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"):
     os.environ.pop(_name, None)  # the machine's own proxy must not change what the tests connect to
 
-from getalmanac import _pbind, config, proxy as proxy_mod  # noqa: E402,F401
+from getalmnc import _pbind, config, proxy as proxy_mod  # noqa: E402,F401
 from getplaybook import build as _build, mine as _mine, offer as _offer, run as _run, store as _store  # noqa: E402
-from getalmanac.report import Log  # noqa: E402
+from getalmnc.report import Log  # noqa: E402
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 
@@ -112,7 +112,7 @@ class Upstream:
 class Rig:
     """An upstream plus a proxy in front of it."""
 
-    def __init__(self, respond=None, layers=(), store=None, overrides=None, state=None):  # store: almanac.db, state: state.db
+    def __init__(self, respond=None, layers=(), store=None, overrides=None, state=None):  # store: almnc.db, state: state.db
         self.upstream = Upstream(respond)
         cfg = config.load()
         cfg["upstream"] = self.upstream.url
@@ -124,7 +124,7 @@ class Rig:
                 node = node[part]
             node[parts[-1]] = value
         self.cfg = cfg
-        self.log_path = os.path.join(tempfile.mkdtemp(prefix="almanac-log-"), "requests.jsonl")
+        self.log_path = os.path.join(tempfile.mkdtemp(prefix="almnc-log-"), "requests.jsonl")
         self.proxy = proxy_mod.Proxy(cfg, state=state, memory_store=store, layers=layers, log=Log(self.log_path))
         self.server = self.proxy.serve()
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
@@ -135,7 +135,7 @@ class Rig:
         """`token` True sends the proxy's own, a string sends that one, False sends none."""
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
         token = self.proxy.token if token is True else token
-        if token and not path.startswith("/almanac/health"):  # the way a client with the printed address arrives
+        if token and not path.startswith("/almnc/health"):  # the way a client with the printed address arrives
             path = f"/{token}{path}"
         payload = json.dumps(body).encode() if isinstance(body, (dict, list)) else body
         conn.request(method, path, payload, headers or {})

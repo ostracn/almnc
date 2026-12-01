@@ -10,9 +10,9 @@ from unittest import mock
 import test_summarize as ts
 from test_memory import Case, human, reply
 
-from getalmanac import cli, codemem, mcp, project
-from getalmanac.memory import Memory
-from getalmanac.store import State, Store
+from getalmnc import cli, codemem, mcp, project
+from getalmnc.memory import Memory
+from getalmnc.store import State, Store
 
 
 def use(call, name, **data):
@@ -119,10 +119,10 @@ class CodeMemoryTest(Case):
         self.assertIn("Last edit: 20", text)
         self.assertIn("needs a path", mcp.call(self.memory, "code_related", {}, self.alpha))
         self.store.close()
-        old = os.environ.get("ALMANAC_HOME")
-        os.environ["ALMANAC_HOME"] = self.tmp
-        self.addCleanup(lambda: os.environ.pop("ALMANAC_HOME") if old is None else os.environ.update(ALMANAC_HOME=old))
-        os.replace(os.path.join(self.tmp, "a.db"), os.path.join(self.tmp, "almanac.db"))
+        old = os.environ.get("ALMNC_HOME")
+        os.environ["ALMNC_HOME"] = self.tmp
+        self.addCleanup(lambda: os.environ.pop("ALMNC_HOME") if old is None else os.environ.update(ALMNC_HOME=old))
+        os.replace(os.path.join(self.tmp, "a.db"), os.path.join(self.tmp, "almnc.db"))
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
             self.assertEqual(cli.main(["code", "related", self.file]), 0)
@@ -130,7 +130,7 @@ class CodeMemoryTest(Case):
 
     def test_edits_are_recorded_when_the_proxy_stores_a_finished_exchange(self):
         from helpers import Rig, sse
-        from getalmanac.memory import MemoryLayer, ProjectLayer
+        from getalmnc.memory import MemoryLayer, ProjectLayer
         rig = Rig(layers=[ProjectLayer(self.memory), MemoryLayer(self.memory)], store=self.store, state=self.state)
         self.addCleanup(rig.close)
         rig.upstream.respond = lambda req: (200, {"content-type": "text/event-stream"}, sse("Done."))
@@ -144,10 +144,10 @@ class CodeMemoryTest(Case):
     def test_cli(self):
         self.index()
         self.store.close()
-        old = os.environ.get("ALMANAC_HOME")
-        os.environ["ALMANAC_HOME"] = self.tmp
-        self.addCleanup(lambda: os.environ.pop("ALMANAC_HOME") if old is None else os.environ.update(ALMANAC_HOME=old))
-        os.replace(os.path.join(self.tmp, "a.db"), os.path.join(self.tmp, "almanac.db"))
+        old = os.environ.get("ALMNC_HOME")
+        os.environ["ALMNC_HOME"] = self.tmp
+        self.addCleanup(lambda: os.environ.pop("ALMNC_HOME") if old is None else os.environ.update(ALMNC_HOME=old))
+        os.replace(os.path.join(self.tmp, "a.db"), os.path.join(self.tmp, "almnc.db"))
         buffer = io.StringIO()
         with contextlib.redirect_stdout(buffer):
             self.assertEqual(cli.main(["code", "history", self.file, "-n", "1"]), 0)

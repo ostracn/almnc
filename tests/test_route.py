@@ -9,9 +9,9 @@ from unittest import mock
 from helpers import Rig, playbook
 from test_playbook import SetProject, Home, body, human, make, result
 
-from getalmanac import request as rq
-from getalmanac.playbook_layer import PlaybookLayer
-from getalmanac.store import State, Store
+from getalmnc import request as rq
+from getalmnc.playbook_layer import PlaybookLayer
+from getalmnc.store import State, Store
 
 SHIP = ["test", "commit", "push", "pr", "ci", "merge"]
 
@@ -130,7 +130,7 @@ class RouteTest(Home):
         rig = self.rig()
         alone = body(human("Continue"), use("python -m unittest", "Running the tests", "t1"), result("t1"))
         self.assertIn('"verify"', offers(self.send(rig, alone, session="a")["messages"][-1])[0])  # no outer workflow was recognised
-        taken = body(human("Continue"), use("", "", "t0", "mcp__almanac__playbook_run", {"name": "ship-change"}), result("t0"),
+        taken = body(human("Continue"), use("", "", "t0", "mcp__almnc__playbook_run", {"name": "ship-change"}), result("t0"),
                      use("python -m unittest", "Running the tests", "t1"), result("t1"))
         self.assertEqual([offers(m) for m in self.send(rig, taken, session="b")["messages"]], [[]] * 5)
 
@@ -140,8 +140,8 @@ class RouteTest(Home):
         rig = self.rig()
         payload = self.ladder()
         self.send(rig, payload)
-        self.send(rig, body(*payload["messages"], use("", "", "t3", "mcp__almanac__playbook_run", {"name": "ship-change"}), result("t3")))
-        self.send(rig, body(*payload["messages"], use("", "", "t3", "mcp__almanac__playbook_run", {"name": "ship-change"}), result("t3"), use("ls", "", "t4"), result("t4")))
+        self.send(rig, body(*payload["messages"], use("", "", "t3", "mcp__almnc__playbook_run", {"name": "ship-change"}), result("t3")))
+        self.send(rig, body(*payload["messages"], use("", "", "t3", "mcp__almnc__playbook_run", {"name": "ship-change"}), result("t3"), use("ls", "", "t4"), result("t4")))
         records = rig.records()
         self.assertEqual([r["playbook_taken"] for r in records if "playbook_taken" in r], ["ship-change"])  # said once
         self.assertEqual(len([r for r in records if "playbook_offer" in r]), 1)

@@ -12,8 +12,8 @@ import test_compact as tc
 import test_summarize as ts
 from test_memory import Case as MemoryCase, human, reply, said
 
-from getalmanac import accounts, mcp, proxy as proxy_mod, summarize
-from getalmanac.memory import Memory
+from getalmnc import accounts, mcp, proxy as proxy_mod, summarize
+from getalmnc.memory import Memory
 
 CONVO = "CONVOSUMMARY the importer was rewritten and tabs were chosen."
 
@@ -203,7 +203,7 @@ class Recorder:
 
 
 def fallback_folder(token):
-    path = tempfile.mkdtemp(prefix="almanac-fb-")
+    path = tempfile.mkdtemp(prefix="almnc-fb-")
     with open(os.path.join(path, ".credentials.json"), "w") as handle:
         json.dump({"claudeAiOauth": {"accessToken": token, "refreshToken": "r",
                                      "expiresAt": int((time.time() + 3600) * 1000)}}, handle)
@@ -232,7 +232,7 @@ class IdleJobTest(MemoryCase):
 
     def job(self, lane, auth="Bearer tok-" + "x" * 12):
         conversation(self.memory, lane, self.key, [f"First ask in {lane}", f"Second ask in {lane}"])
-        from getalmanac import config
+        from getalmnc import config
         cfg = config.load()
         ctx = proxy_mod.Ctx(FakeProxy(self.mute.port, cfg, self.state), {}, "messages", {"authorization": auth, "user-agent": "claude-cli"})
         ctx.lane, ctx.orig = lane, {"system": ts.IDENTITY, "messages": [{"role": "user", "content": "BODYTEXT"}]}

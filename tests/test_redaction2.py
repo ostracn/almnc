@@ -3,7 +3,7 @@ import random
 import time
 import unittest
 
-from getalmanac.memory import redact
+from getalmnc.memory import redact
 
 BODY64 = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZWQyNTUxOQ"
 BS = chr(92)

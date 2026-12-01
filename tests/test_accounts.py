@@ -8,7 +8,7 @@ from unittest import mock
 
 from helpers import Rig, sse
 
-from getalmanac import accounts, cli
+from getalmnc import accounts, cli
 
 BODY = {"model": "claude-test", "messages": [{"role": "user", "content": "hello there"}]}
 LIMIT = json.dumps({"type": "error", "error": {"type": "rate_limit_error",
@@ -18,7 +18,7 @@ A, B = "tok-personal-aaaa", "tok-work-bbbb"  # fake: no real token is ever used 
 
 
 def folder(token, expires_in=3600):
-    path = tempfile.mkdtemp(prefix="almanac-acct-")
+    path = tempfile.mkdtemp(prefix="almnc-acct-")
     with open(os.path.join(path, ".credentials.json"), "w") as handle:
         json.dump({"claudeAiOauth": {"accessToken": token, "refreshToken": "r",
                                      "expiresAt": int((time.time() + expires_in) * 1000)}}, handle)
@@ -212,7 +212,7 @@ class FallbackTest(unittest.TestCase):
         self.send(rig)
         self.limited = set()  # the plan renewed
         later = time.time() + 31 * 60
-        with mock.patch("getalmanac.accounts.time.time", return_value=later):
+        with mock.patch("getalmnc.accounts.time.time", return_value=later):
             self.send(rig)
         self.assertEqual(bearer(rig.upstream.requests[-1]), A)
 
@@ -220,11 +220,11 @@ class FallbackTest(unittest.TestCase):
         rig = self.rig()
         self.send(rig)  # the reply says retry-after 60
         self.limited = set()
-        with mock.patch("getalmanac.accounts.time.time", return_value=time.time() + 30):
+        with mock.patch("getalmnc.accounts.time.time", return_value=time.time() + 30):
             self.send(rig)
         self.assertEqual(bearer(rig.upstream.requests[-1]), B)
         self.limited = {A}  # back too early: still refused, the new reset time replaces the old
-        with mock.patch("getalmanac.accounts.time.time", return_value=time.time() + 120):
+        with mock.patch("getalmnc.accounts.time.time", return_value=time.time() + 120):
             self.assertEqual(self.send(rig)[0], 200)
         self.assertEqual([bearer(r) for r in rig.upstream.requests[-2:]], [A, B])
         self.assertEqual(rig.records()[-1]["account"]["until"] > time.time() + 100, True)

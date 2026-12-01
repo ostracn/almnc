@@ -4,9 +4,9 @@ import unittest
 import test_library as tl
 from helpers import Rig, playbook
 from test_playbook import Home, SetProject, body, human, make, said
-from getalmanac import library
-from getalmanac import request as rq
-from getalmanac.playbook_layer import PlaybookLayer
+from getalmnc import library
+from getalmnc import request as rq
+from getalmnc.playbook_layer import PlaybookLayer
 
 PROMPT = "Make the x test pass in the proxy"
 TYPED = "Make the x test pass in the proxy please"
@@ -17,7 +17,7 @@ LOOP = [{"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name
 
 
 def notes(sent):
-    return [b["text"] for m in sent["messages"] for b in rq.blocks(m) if b.get("text", "").startswith("<system-reminder>\nAlmanac: you did")]
+    return [b["text"] for m in sent["messages"] for b in rq.blocks(m) if b.get("text", "").startswith("<system-reminder>\nAlmnc: you did")]
 
 
 class NoteCase(tl.LibraryCase, Home):
@@ -50,7 +50,7 @@ class NoteTest(NoteCase):
         (text,) = notes(sent)
         last = sent["messages"][-1]
         self.assertEqual(rq.blocks(last)[-1]["text"], TYPED)  # the typed text is still last and untouched
-        self.assertTrue(text.startswith("<system-reminder>\nAlmanac: you did a task like this before ("))
+        self.assertTrue(text.startswith("<system-reminder>\nAlmnc: you did a task like this before ("))
         self.assertRegex(text, r"\(\d{4}-\d\d-\d\d, exchange %d, used 1 time\)\." % self.leaf())
         self.assertIn("Route last time: Bash: git checkout > Read > Bash: python -m pytest > Edit > Bash: python -m pytest\n", text)
         self.assertIn("Fixes found then: Bash: python -m pytest failed (ImportError: no module named x) -> Edit src/proxy.py -> "
@@ -92,7 +92,7 @@ class NoteTest(NoteCase):
         playbook.approve("weekly-report")
         sent = self.send(self.rig(), human(asked))
         self.assertEqual(notes(sent), [])
-        self.assertIn("Almanac playbook", json.dumps(sent))
+        self.assertIn("Almnc playbook", json.dumps(sent))
         self.assertEqual(self.rows()[0]["uses"], 1)
 
     def test_a_pasted_block_does_not_match(self):
@@ -137,10 +137,10 @@ class NoteTest(NoteCase):
         self.solved()
         node = self.store.run("select n.id from node n join library l on n.convo = l.convo and n.kind = 'leaf' and n.seq = l.seq")[0]["id"]
         lane = rq.lane_key("s1", "", [human(TYPED)])
-        self.state.put(f"recall:{lane}", f"Almanac memory for this project: [{node + 1000}] something else")
+        self.state.put(f"recall:{lane}", f"Almnc memory for this project: [{node + 1000}] something else")
         self.assertEqual(len(notes(self.send(self.rig(), human(TYPED), session="s1"))), 1)  # another number: no overlap
         self.assertEqual(self.rows()[0]["uses"], 1)
-        self.state.put(f"recall:{rq.lane_key('s2', '', [human(TYPED)])}", f"Almanac memory for this project: [{node}] this very exchange")
+        self.state.put(f"recall:{rq.lane_key('s2', '', [human(TYPED)])}", f"Almnc memory for this project: [{node}] this very exchange")
         self.assertEqual(notes(self.send(self.rig(), human(TYPED), session="s2")), [])
         self.assertEqual(self.rows()[0]["uses"], 1)  # not counted as used either
 

@@ -10,8 +10,8 @@ from helpers import Rig, sse
 from test_accounts import A, B, LIMIT, bearer, folder
 from test_swarm import SUB_BODY, join_all, sub, wait_for
 
-from getalmanac import accounts
-from getalmanac.store import State
+from getalmnc import accounts
+from getalmnc.store import State
 
 
 class Shrink:

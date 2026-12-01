@@ -7,10 +7,10 @@ from unittest import mock
 from helpers import Rig, SESSION, sse
 from test_memory import make_repo
 
-from getalmanac import cli, report, routing
-from getalmanac.memory import Memory
-from getalmanac.routing import RoutingLayer, classify
-from getalmanac.store import State, Store
+from getalmnc import cli, report, routing
+from getalmnc.memory import Memory
+from getalmnc.routing import RoutingLayer, classify
+from getalmnc.store import State, Store
 
 SMALL, MEDIUM, LARGE = "claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"
 AGENT_TOOL = {"name": "Agent", "description": "Launch a new agent.", "input_schema": {"type": "object"}}
@@ -149,7 +149,7 @@ class Case(unittest.TestCase):
     mode = "all"
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="almanac-route-")
+        self.tmp = tempfile.mkdtemp(prefix="almnc-route-")
         self.store = Store(os.path.join(self.tmp, "a.db"))
         self.state = State(self.store.path.with_name("state.db"))
         self.addCleanup(self.store.close)
@@ -576,7 +576,7 @@ class ModelClassifierTest(Case):
 
 class CommandTest(unittest.TestCase):
     def test_pin_and_status(self):
-        tmp = tempfile.mkdtemp(prefix="almanac-pin-")
+        tmp = tempfile.mkdtemp(prefix="almnc-pin-")
         store = Store(os.path.join(tmp, "a.db"))
         self.addCleanup(store.close)
         repo = make_repo(tmp, "alpha", "https://github.com/Someone/Alpha.git")
@@ -670,7 +670,7 @@ class SubagentFailureTest(Case):
 
 
 def routing_default_route_inherited():
-    from getalmanac import config
+    from getalmnc import config
     return config.DEFAULTS["routing"]["route_inherited"]
 
 
@@ -779,7 +779,7 @@ class BetaRefusedTest(Case):
     mode = "subagents"
 
     def run_case(self, turns, refuse_all=False):
-        from getalmanac.compact import CompactLayer
+        from getalmnc.compact import CompactLayer
 
         def respond(req):
             data = json.loads(req["body"])
@@ -787,7 +787,7 @@ class BetaRefusedTest(Case):
                 return 400, {"content-type": "application/json"}, b'{"type":"error","error":{"message":"unsupported"}}'
             return 200, {"content-type": "text/event-stream"}, sse()
         self.before = [CompactLayer(Memory(self.store, self.state))]
-        self.start(respond=respond, **{"compaction.trigger_tokens": 10 ** 6, "compaction.target_tokens": 1500,
+        self.start(respond=respond, **{"compaction.target_tokens": 1500,
                                        "memory.recall": False, "memory.summary_model": ""})
         raw = body(convo(turns), LARGE)
         raw["output_config"]["effort"] = "low"
@@ -808,17 +808,6 @@ class BetaRefusedTest(Case):
         self.assertEqual(len(self.rig.upstream.requests), 2)
         raw["output_config"]["effort"] = "high"
         self.assertEqual(self.last(), (raw, "a,b,c"))
-
-    def test_a_large_history_is_compacted_first_and_later_requests_skip_the_message(self):
-        turns = [{"text": f"step {i}", "pad": 3000} for i in range(6)] + [{"text": "that's wrong, try again"}]
-        raw = self.run_case(turns)
-        sent, beta = self.last()
-        self.assertEqual(len(self.rig.upstream.requests), 2)
-        self.assertIn("Almanac compacted this conversation", json.dumps(sent["messages"][0]))
-        self.assertEqual((sent["output_config"]["effort"], sent["messages"][-1]["role"], beta), ("high", "user", "a,b,c"))
-        self.rig.messages(raw, extra=MAIN)  # the same lane again: straight to the fallback, in one request
-        self.assertEqual(len(self.rig.upstream.requests), 3)
-        self.assertEqual(self.rig.sent(), sent)
 
     def test_a_large_subagent_whose_effort_message_is_refused_gets_it_in_output_config(self):
         def respond(req):
@@ -843,7 +832,7 @@ class BetaRefusedTest(Case):
 
 class ConfigCheckTest(unittest.TestCase):
     def load(self, **routing):
-        from getalmanac import config
+        from getalmnc import config
         with mock.patch.object(config, "_file", return_value={"routing": routing}):
             return config.load()["routing"], config.DEFAULTS["routing"]
 

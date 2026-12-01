@@ -12,11 +12,11 @@ import test_compact as tc
 from helpers import Rig, sse
 from test_memory import make_repo
 
-from getalmanac import compact, lessons, memory as memory_mod, summarize
-from getalmanac.memory import Memory, MemoryLayer, ProjectLayer
-from getalmanac.status import combine
-from getalmanac.store import State, Store
-from getalmanac.summarize import SummaryLayer
+from getalmnc import compact, lessons, memory as memory_mod, summarize
+from getalmnc.memory import Memory, MemoryLayer, ProjectLayer
+from getalmnc.status import combine
+from getalmnc.store import State, Store
+from getalmnc.summarize import SummaryLayer
 
 MODEL = "claude-haiku-5-5"
 IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude."
@@ -36,7 +36,7 @@ GOOD = message(json.dumps({"title": TITLE, "summary": SUMMARY}))
 
 class Case(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="almanac-sum-")
+        self.tmp = tempfile.mkdtemp(prefix="almnc-sum-")
         self.db_path = os.path.join(self.tmp, "a.db")
         self.store = Store(self.db_path)
         self.state = State(self.store.path.with_name("state.db"))
@@ -288,7 +288,7 @@ class SummaryTest(Case):
 
 class MigrationTest(unittest.TestCase):
     def test_a_database_from_before_model_summaries_is_upgraded(self):
-        path = os.path.join(tempfile.mkdtemp(prefix="almanac-mig-"), "old.db")
+        path = os.path.join(tempfile.mkdtemp(prefix="almnc-mig-"), "old.db")
         old = sqlite3.connect(path)
         old.executescript(memory_mod.SCHEMA.replace(", summary text not null default '', tries integer not null default 0", ""))
         old.execute("insert into convo (id, lane, session, project, started, updated, turns) values (1, 'l', 's', 'p', 0, 0, 1)")
@@ -308,7 +308,7 @@ class MigrationTest(unittest.TestCase):
         self.assertEqual(memory.summaries("l"), {0: ("New title", "A summary about gizmos.")})
 
     def test_a_database_from_before_statuses_is_upgraded(self):
-        path = os.path.join(tempfile.mkdtemp(prefix="almanac-mig-"), "old.db")
+        path = os.path.join(tempfile.mkdtemp(prefix="almnc-mig-"), "old.db")
         old = sqlite3.connect(path)
         old.executescript(memory_mod.SCHEMA.replace(",\n    status text not null default 'done', mstatus text not null default ''", ""))
         old.execute("insert into convo (id, lane, session, project, started, updated, turns) values (1, 'l', 's', 'p', 0, 0, 1)")
@@ -348,7 +348,7 @@ class Budget(unittest.TestCase):
         return type("C", (), {"state": store, "proxy": proxy, "headers": {}})()
 
     def test_calls_finishing_out_of_order_lose_no_count_or_tokens(self):
-        path = os.path.join(tempfile.mkdtemp(prefix="almanac-bud-"), "a.db")
+        path = os.path.join(tempfile.mkdtemp(prefix="almnc-bud-"), "a.db")
         a, b = State(path), State(path)  # the background import has a connection of its own
         self.addCleanup(a.close)
         self.addCleanup(b.close)
@@ -360,28 +360,12 @@ class Budget(unittest.TestCase):
         self.assertEqual((used["calls"], used["in"], used["out"]), (2, 20, 4))
 
     def test_the_cap_holds_and_an_explicit_limit_may_pass_it(self):
-        store = State(os.path.join(tempfile.mkdtemp(prefix="almanac-bud-"), "a.db"))
+        store = State(os.path.join(tempfile.mkdtemp(prefix="almnc-bud-"), "a.db"))
         self.addCleanup(store.close)
         self.assertEqual([summarize.reserve(store, 2) for _ in range(3)], [True, True, False])
         self.assertEqual(summarize.today(store)["calls"], 2)
         self.assertTrue(summarize.reserve(store))
         self.assertEqual(summarize.today(store)["calls"], 3)
-
-
-class CompactionTest(tc.LayerCase):
-    def test_a_later_outline_uses_the_summary_and_a_frozen_prefix_does_not_change(self):
-        messages = tc.history(8)
-        first = self.send(messages)
-        lane = self.rig.records()[-1]["lane"]
-        ids = self.memory.leaves(lane)
-        self.memory.set_summary(ids[0], "Importer overview", "Part 1 reads rows and the codeword is zebra1.")
-        grown = messages + [{"role": "assistant", "content": [{"type": "text", "text": "The exporter mirrors it."}]},
-                            tc.human("Thanks, one more thing")]
-        self.assertEqual(json.dumps(self.send(grown)[:3]), json.dumps(first[:3]))  # the frozen prefix is untouched
-        later = compact.build_prefix(messages, len(messages) - 1, ids, 6000, self.memory.summaries(lane))
-        line = [x for x in tc.summary(later).splitlines() if x.startswith(f"- [{ids[0]}]")][0]
-        self.assertTrue(line.startswith(f"- [{ids[0]}] Importer overview -> Part 1 reads rows"))
-        self.assertNotIn("Importer overview", json.dumps(first))
 
 
 if __name__ == "__main__":

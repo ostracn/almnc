@@ -8,14 +8,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from getalmanac import inspection as ins
+from getalmnc import inspection as ins
 
 
 class InspectTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        env = patch.dict(os.environ, ALMANAC_HOME=tmp.name)
+        env = patch.dict(os.environ, ALMNC_HOME=tmp.name)
         env.start()
         self.addCleanup(env.stop)
         self.root = Path(tmp.name)
@@ -36,7 +36,7 @@ class InspectTest(unittest.TestCase):
             {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "read1", "content": "file contents"}]},
         ]
         transcript.write_text("\n".join(json.dumps({"message": m}) for m in messages))
-        event = dict(self.session, agent_type="almanac:inspector", agent_id=agent,
+        event = dict(self.session, agent_type="almnc:inspector", agent_id=agent,
                      agent_transcript_path=str(transcript), hook_event_name="SubagentStop",
                      last_assistant_message=report)
         if handback:
@@ -74,7 +74,7 @@ class InspectTest(unittest.TestCase):
         old = "INSPECT review example/app#7 " + "a"*40 + " " + "b"*40 + " primary"
         transcript = self.root / "old.jsonl"
         transcript.write_text(json.dumps({"message": {"role": "user", "content": old + "\n" + "Packet"}}))
-        event = dict(self.session, agent_type="almanac:inspector", agent_id="old",
+        event = dict(self.session, agent_type="almnc:inspector", agent_id="old",
                      agent_transcript_path=str(transcript), hook_event_name="SubagentStop",
                      last_assistant_message="{}")
         ins.hook(event)
@@ -117,8 +117,8 @@ class InspectTest(unittest.TestCase):
 
     def test_explicit_inspect_and_unrelated_agents(self):
         ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspector 7"))
-        spawn = dict(self.session, tool_name="Agent", tool_input={"subagent_type":"almanac:inspector","prompt":self.line()})
-        ins.hook(dict(spawn, tool_input={"subagent_type":"almanac:builder"}))
+        spawn = dict(self.session, tool_name="Agent", tool_input={"subagent_type":"almnc:inspector","prompt":self.line()})
+        ins.hook(dict(spawn, tool_input={"subagent_type":"almnc:builder"}))
         with patch.object(ins.subprocess, "run", return_value=Mock(returncode=0, stdout='{"url":"https://github.com/example/app/pull/7"}')):
             ins.hook(spawn)
         ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspector other/app#8"))
@@ -126,7 +126,7 @@ class InspectTest(unittest.TestCase):
             ins.hook(spawn)
 
     def test_selected_review_blocks_raw_merge_and_duplicate_reviewer(self):
-        spawn = dict(self.session, tool_name="Agent", tool_input={"subagent_type":"almanac:inspector","prompt":self.line()})
+        spawn = dict(self.session, tool_name="Agent", tool_input={"subagent_type":"almnc:inspector","prompt":self.line()})
         ins.hook(spawn)
         with self.assertRaises(ValueError):
             ins.hook(dict(self.session, tool_name="Bash", tool_input={"command": "gh pr merge 7"}))
@@ -138,8 +138,8 @@ class InspectTest(unittest.TestCase):
         ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspector example/app#7"))
         for wrong in ("example/app#8", "other/app#7"):
             with self.assertRaises(ValueError):
-                ins.enforce_delivery(self.session, "almanac inspect-merge " + wrong)
-        ins.enforce_delivery(self.session, "almanac inspect-merge example/app#7")
+                ins.enforce_delivery(self.session, "almnc inspect-merge " + wrong)
+        ins.enforce_delivery(self.session, "almnc inspect-merge example/app#7")
 
     def test_merge_checks_live_identity_ci_and_head(self):
         self.report()
@@ -231,7 +231,7 @@ class ReviewPassTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        env = patch.dict(os.environ, ALMANAC_HOME=tmp.name)
+        env = patch.dict(os.environ, ALMNC_HOME=tmp.name)
         env.start()
         self.addCleanup(env.stop)
         self.root = Path(tmp.name)
@@ -267,7 +267,7 @@ class RedCheckTest(unittest.TestCase):
     def setUp(self):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
-        env = patch.dict(os.environ, ALMANAC_HOME=home.name)
+        env = patch.dict(os.environ, ALMNC_HOME=home.name)
         env.start()
         self.addCleanup(env.stop)
         self.home = Path(home.name)
@@ -394,7 +394,7 @@ class CitedSourcesTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        env = patch.dict(os.environ, ALMANAC_HOME=tmp.name)
+        env = patch.dict(os.environ, ALMNC_HOME=tmp.name)
         env.start()
         self.addCleanup(env.stop)
         self.root = Path(tmp.name)

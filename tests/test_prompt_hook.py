@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest import mock
 
-from getalmanac import prompt_hook
+from getalmnc import prompt_hook
 
 
 def run(stdin_text):
@@ -23,7 +23,7 @@ class PromptHookTest(unittest.TestCase):
         self.assertEqual(code, 0)
         out = json.loads(text)["hookSpecificOutput"]
         self.assertEqual(out["hookEventName"], "UserPromptSubmit")
-        self.assertIn("almanac:prompt-optimizer", out["additionalContext"])
+        self.assertIn("almnc:prompt-optimizer", out["additionalContext"])
         self.assertIn("never stop at the rewrite", out["additionalContext"])
         self.assertEqual(text, run(event("something else " * 30))[1])
 
@@ -44,9 +44,9 @@ class PromptHookTest(unittest.TestCase):
 
     def test_hook_is_registered(self):
         from pathlib import Path
-        path = Path(__file__).resolve().parent.parent / "src" / "getalmanac" / "bundle" / "almanac" / "hooks" / "hooks.json"
+        path = Path(__file__).resolve().parent.parent / "src" / "getalmnc" / "bundle" / "almnc" / "hooks" / "hooks.json"
         commands = [h["command"] for g in json.loads(path.read_text(encoding="utf-8"))["hooks"]["UserPromptSubmit"] for h in g["hooks"]]
-        self.assertIn('"${ALMANAC_PYTHON:-python}" -m getalmanac.prompt_hook', commands)
+        self.assertIn('"${ALMNC_PYTHON:-python}" -m getalmnc.prompt_hook', commands)
 
 
 if __name__ == "__main__":
