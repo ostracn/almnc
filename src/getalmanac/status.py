@@ -18,8 +18,10 @@ import time
 from . import request as rq
 
 STATUSES = ("open", "done", "decision", "superseded", "noise")
+SHOWN = STATUSES + ("stale",)  # what a reader is shown: 'stale' is read-time only, so the model can never store it
 OLD_DAYS = 14  # work this old is never listed as open: nobody is still waiting on it
 OPEN_KEEP = 15  # an exchange this far behind the newest is no longer listed as open: nobody closes them by hand
+STALE_CONVOS = 6  # an open exchange with more newer main-thread conversations in its project is shown as stale, never stored as one
 # The one place the wording of a standing rule lives. Matched on the text the person wrote by hand, lower-cased.
 DECISION = re.compile(
     r"\b(from now on|going forward|always|never|remember that|no longer|instead of|i only need|keep it at"

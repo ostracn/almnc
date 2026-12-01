@@ -1174,7 +1174,7 @@ class StatusTest(Case):
         later = first + [human("Now add a cache"), said("Added the cache."), human("that did not work, try again")]
         self.memory.index("lane", "s", key, later, reply("Trying again."))
         self.assertEqual(self.memory.statuses("lane"), {0: "done", 1: "superseded", 2: "open"})
-        self.assertEqual(self.memory.status_counts(), {"open": 1, "done": 1, "decision": 0, "superseded": 1, "noise": 0})
+        self.assertEqual(self.memory.status_counts(), {"open": 1, "done": 1, "decision": 0, "superseded": 1, "noise": 0, "stale": 0})
 
     def test_the_banner_summarizes_the_project_and_is_empty_for_an_unknown_one(self):
         self.tag(("always use tabs", [said("Done.")]), ("add a retry helper", [said("Added it.")]), final="ok")
@@ -1206,6 +1206,65 @@ class StatusTest(Case):
         self.assertEqual(titles, {"sub": "Fix the retry loop in fetch", "empty": "add a cache"})
         Memory(self.store, self.memory.state)  # a second pass changes nothing
         self.assertEqual({r["lane"]: r["title"] for r in self.store.run("select lane, title from convo")}, titles)
+
+    def stale_setup(self, newer=0, subagents=0, elsewhere=0):
+        key = self.memory.projects.see(self.alpha)
+        other = self.memory.projects.see(self.beta)
+        self.memory.index("open-lane", "s0", key, [human("Run the check")], reply("Done except for the integration tests."))
+        first = self.memory.convo_of("open-lane")["id"]
+        start = self.store.run("select started from convo where lane = 'open-lane'")[0]["started"]
+        plan = [(key, 0)] * newer + [(key, first)] * subagents + [(other, 0)] * elsewhere
+        for i, (project, parent) in enumerate(plan):
+            lane = f"newer-{i}"
+            self.memory.index(lane, lane, project, [human(f"Ask about item {i}")], reply("Done."), parent=parent)
+            self.store.run("update convo set started = ? where lane = ?", (start + i + 1, lane))
+
+    def test_stale_open_work_is_shown_stale_after_seven_newer_main_conversations(self):
+        self.stale_setup(newer=7)
+        leaf = self.memory.leaves("open-lane")[0]
+        self.assertEqual(self.memory.read(leaf)["status"], "stale")
+        counts = self.memory.status_counts()
+        self.assertEqual(counts["stale"], 1)
+        self.assertEqual(counts["open"], 0)
+        self.assertEqual(self.store.run("select status from node where id = ?", (leaf,))[0]["status"], "open")
+
+    def test_stale_open_work_with_exactly_six_newer_conversations_stays_open(self):
+        self.stale_setup(newer=6)
+        leaf = self.memory.leaves("open-lane")[0]
+        self.assertEqual(self.memory.read(leaf)["status"], "open")
+        self.assertEqual(self.memory.status_counts()["stale"], 0)
+
+    def test_stale_subagent_conversations_do_not_count_toward_the_six(self):
+        self.stale_setup(newer=4, subagents=3)
+        leaf = self.memory.leaves("open-lane")[0]
+        self.assertEqual(self.memory.read(leaf)["status"], "open")
+        self.assertEqual(self.memory.status_counts()["stale"], 0)
+
+    def test_stale_conversations_in_another_project_do_not_count(self):
+        self.stale_setup(elsewhere=7)
+        leaf = self.memory.leaves("open-lane")[0]
+        self.assertEqual(self.memory.read(leaf)["status"], "open")
+        self.assertEqual(self.memory.status_counts()["stale"], 0)
+
+    def test_open_work_behind_eighteen_newer_exchanges_stays_done_with_six_newer_conversations(self):
+        asked = [said("Which of the two layouts do you want?")]
+        found = self.tag(*[("Sketch the settings page layout", asked)] * 18, final="Carry on with the form")
+        self.assertEqual(found[0], "done")
+        key = self.memory.projects.see(self.alpha)
+        start = self.store.run("select started from convo where lane = 'lane'")[0]["started"]
+        for i in range(6):
+            lane = f"newer-{i}"
+            self.memory.index(lane, lane, key, [human(f"Ask about item {i}")], reply("Done."))
+            self.store.run("update convo set started = ? where lane = ?", (start + i + 1, lane))
+        self.assertEqual(self.memory.statuses("lane")[0], "done")
+
+    def test_a_model_summary_cannot_store_stale(self):
+        key = self.memory.projects.see(self.alpha)
+        self.memory.index("lane-s", "s", key, [human("Run the check")], reply("Done except for the integration tests."))
+        leaf = self.memory.leaves("lane-s")[0]
+        self.assertEqual(self.store.run("select status from node where id = ?", (leaf,))[0]["status"], "open")
+        self.memory.set_summary(leaf, "Integration check", "", status="stale")
+        self.assertEqual(self.store.run("select status from node where id = ?", (leaf,))[0]["status"], "open")
 
 
 class CliTest(unittest.TestCase):

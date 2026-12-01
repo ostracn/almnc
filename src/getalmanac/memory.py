@@ -30,7 +30,7 @@ from .match import STOP, tokens
 from . import goals
 from .project import Projects, describe, tool_paths
 from .store import STATE_FILE, State
-from .status import COMPLETE_REPLY, OPEN_KEEP, STALE_DAYS, STATUSES, aged, combine, finished, rule
+from .status import COMPLETE_REPLY, OPEN_KEEP, SHOWN, STALE_CONVOS, STALE_DAYS, STATUSES, aged, combine, finished, rule
 
 SCHEMA = """
 create table if not exists convo (
@@ -74,7 +74,9 @@ create table if not exists meta (key text primary key, value text not null);
 """
 TOPIC_BAR = 0.22  # cosine above which an exchange joins an existing topic
 # Apply the context window at read time so rewinding a lane can reveal still-open work.
-SHOWN_STATUS = f"""case when n.status = 'open' and exists (
+SHOWN_STATUS = f"""case when n.status = 'open' and (select count(*) from convo c2 join convo c1 on c1.id = n.convo
+    where c2.project = c1.project and c2.parent = 0 and c2.started > c1.started) > {STALE_CONVOS} then 'stale'
+    when n.status = 'open' and exists (
     select 1 from node newer where newer.convo = n.convo and newer.kind = 'leaf'
     and newer.seq > n.seq + {OPEN_KEEP}) then 'done' else n.status end"""
 DETAIL_LIMIT = 30000  # most characters of one exchange's full transcript kept for reading back
@@ -299,6 +301,7 @@ class Memory:
                     store.run(f"alter table convo add column {column} {ddl}")
                     if column == "review":  # sub-agent work stored before reviews existed is unreviewed too
                         store.run("update convo set review = 'pending' where parent != 0")
+            store.run("create index if not exists convo_project_started on convo (project, parent, started)")
             row = store.run("select value from meta where key = 'memory_version'")
             if int(row[0][0] if row else store.run("pragma user_version")[0][0]) < 2:  # a store from before the meta row kept it in user_version
                 with store.db:
@@ -949,14 +952,14 @@ class Memory:
 
     def digest(self, lane: str, brief: bool = False, upto=None) -> str:
         """One line per stored exchange of a conversation, for the model that summarizes it: number, status, title, summary.
-        `brief` keeps the summary only on open exchanges, so a long conversation fits whole in the re-check's input.
+        `brief` keeps the summary only on open and stale exchanges, so a long conversation fits whole in the re-check's input.
         `upto` stops before that exchange number, so a later one indexed meanwhile is not shown."""
         return "\n".join(line for _, line in self.digest_lines(lane, brief, upto))
 
     def digest_lines(self, lane: str, brief: bool = False, upto=None) -> list:
         """The digest as (exchange index from 0, line) pairs."""
         return [(r["seq"], f"{r['seq'] + 1}. [{r['status']}] {r['title']}"
-                 + (f": {r['summary']}" if r["summary"] and (not brief or r["status"] == "open") else ""))
+                 + (f": {r['summary']}" if r["summary"] and (not brief or r["status"] in ("open", "stale")) else ""))
                 for r in self.store.run(f"select n.seq, {SHOWN_STATUS} as status, n.title, n.summary from node n join convo c on c.id = n.convo "
                                         "where c.lane = ? and n.kind = 'leaf' and n.seq < ? order by n.seq",
                                         (lane, 1 << 62 if upto is None else upto))]
@@ -1017,7 +1020,7 @@ class Memory:
         """status -> how many stored exchanges have it (every status, zero included)."""
         found = {r["status"]: r["n"] for r in self.store.run(
             f"select {SHOWN_STATUS} as status, count(*) n from node n where n.kind = 'leaf' group by 1")}
-        return {name: found.get(name, 0) for name in STATUSES}
+        return {name: found.get(name, 0) for name in SHOWN}
 
     def read(self, node_id: int):
         """One node with what is under it: a topic's exchanges, or an exchange's full text."""
@@ -1222,7 +1225,7 @@ class Memory:
             out, rows = [], 0
             for c in convos:
                 mine = [r for r in kept if r[4] == c["id"]]
-                show = [r for r in mine if r[2] in ("open", "decision")]
+                show = [r for r in mine if r[2] in ("open", "decision", "stale")]
                 if only_open:
                     show = show[:max(0, only_open - rows)]
                     rows += len(show)
@@ -1231,12 +1234,12 @@ class Memory:
                 last = mine[0]
                 settled = next((r[3] for r in mine if r[2] == "done"), "")  # no model summary: the newest finished exchange says where it got to (a decision is listed under the line)
                 name = brief((c["summary"] if c["sumturns"] else settled) or clean(c["title"]) or last[3], 90)  # the title is the first prompt: a late fallback
-                outcome = f" -> {last[3]}" if last[2] not in ("open", "decision") and last[3] != name else ""
-                counts = f" ({len(mine)} exchange{'s' * (len(mine) != 1)}, {sum(r[2] not in ('open', 'decision') for r in mine)} done)" if not only_open else ""
+                outcome = f" -> {last[3]}" if last[2] not in ("open", "decision", "stale") and last[3] != name else ""
+                counts = f" ({len(mine)} exchange{'s' * (len(mine) != 1)}, {sum(r[2] not in ('open', 'decision', 'stale') for r in mine)} done)" if not only_open else ""
                 icon = ""
                 for r in show:  # a row that repeats the title is shown on the conversation's line, not under it
                     if r[3].lower()[:80] == name.lower()[:80]:
-                        show, icon = [x for x in show if x is not r], {"decision": "⚖ ", "open": "○ "}[r[2]]
+                        show, icon = [x for x in show if x is not r], {"decision": "⚖ ", "open": "○ ", "stale": "◌ "}[r[2]]
                         break
                 out += [[last[0], last[1], "head", icon + name + outcome + counts, c["id"]], *show]
             return out
@@ -1303,7 +1306,7 @@ class Memory:
         first and its decisions and open rows follow, indented."""
         out, day = [heading] if heading else [], ""
         if legend:
-            out.append("Legend: ⚖ decision  ○ open  ✓ done  • other   (number = memory_read id)")
+            out.append("Legend: ⚖ decision  ○ open  ◌ stale  ✓ done  • other   (number = memory_read id)")
         groups = {}
         for r in rows:
             groups.setdefault(r[4], []).append(r)
@@ -1315,7 +1318,7 @@ class Memory:
                 out.append("### " + day)
             out.append(f"{head[0]} {time.strftime('%H:%M', t)} {head[3]}")
             for i, ts, status, text, _ in sorted(group[1:], key=lambda r: (r[1], r[0])):
-                icon = {"decision": "⚖", "open": "○", "done": "✓"}.get(status, "•")
+                icon = {"decision": "⚖", "open": "○", "stale": "◌", "done": "✓"}.get(status, "•")
                 out.append(f"  {i} {time.strftime('%H:%M', time.localtime(ts))} {icon} {text}")
         return "\n".join(out)
 
