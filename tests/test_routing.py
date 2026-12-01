@@ -787,7 +787,7 @@ class BetaRefusedTest(Case):
                 return 400, {"content-type": "application/json"}, b'{"type":"error","error":{"message":"unsupported"}}'
             return 200, {"content-type": "text/event-stream"}, sse()
         self.before = [CompactLayer(Memory(self.store, self.state))]
-        self.start(respond=respond, **{"compaction.trigger_tokens": 10 ** 6, "compaction.target_tokens": 1500,
+        self.start(respond=respond, **{"compaction.target_tokens": 1500,
                                        "memory.recall": False, "memory.summary_model": ""})
         raw = body(convo(turns), LARGE)
         raw["output_config"]["effort"] = "low"
