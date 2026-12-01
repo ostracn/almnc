@@ -9,8 +9,13 @@ from pathlib import Path
 SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "src", "getalmnc", "bundle", "guard", "scripts")
 
 
-def run(tool, command, agent_type=None):
+BACKGROUND = "Run tests in the background (run_in_background: true)"
+
+
+def run(tool, command, agent_type=None, background=None):
     payload = {"tool_name": tool, "tool_input": {"command": command}}
+    if background is not None:
+        payload["tool_input"]["run_in_background"] = background
     if agent_type:
         payload["agent_type"] = agent_type
     return run_raw(json.dumps(payload))
@@ -31,7 +36,31 @@ class SuiteGuard(unittest.TestCase):
     def test_targeted_test_runs_are_allowed(self):
         for command in ("python -m unittest test_accounts test_swarm", "pytest tests/test_x.py",
                         "pytest tests/test_x.py::T::test_a"):
-            self.assertEqual(run("Bash", command)[0], 0, command)
+            self.assertEqual(run("Bash", command, background=True)[0], 0, command)
+
+    def test_foreground_test_runs_are_blocked(self):
+        for tool in ("Bash", "PowerShell"):
+            for agent in (None, "almnc:builder"):
+                for command in ("PYTHONPATH=src python -m unittest tests.test_cloud", "pytest tests/test_x.py",
+                                "py -m unittest test_x", "python -m pytest tests/test_x.py"):
+                    code, _, err = run(tool, command, agent_type=agent, background=False)
+                    self.assertEqual(code, 2, command)
+                    self.assertIn(BACKGROUND, err)
+                    self.assertEqual(run(tool, command, agent_type=agent)[0], 2, command)
+
+    def test_background_test_runs_are_allowed(self):
+        for agent in (None, "almnc:builder"):
+            for command in ("PYTHONPATH=src python -m unittest tests.test_cloud", "pytest tests/test_x.py"):
+                self.assertEqual(run("Bash", command, agent_type=agent, background=True)[0], 0, command)
+
+    def test_full_suite_stays_blocked_in_the_background(self):
+        code, _, err = run("Bash", "python -m unittest discover", background=True)
+        self.assertEqual(code, 2)
+        self.assertIn("CI", err)
+        self.assertNotIn(BACKGROUND, err)
+
+    def test_non_test_commands_in_the_foreground_are_allowed(self):
+        self.assertEqual(run("Bash", "git status", background=False)[0], 0)
 
     def test_bare_and_spaced_discovery_is_blocked(self):
         for command in ("python -m unittest", "py -m unittest -v", "python -m unittest   discover",
@@ -57,17 +86,18 @@ class SuiteGuard(unittest.TestCase):
 
     def test_targeted_tests_stay_allowed_in_sub_agents_and_main_thread(self):
         for agent in (None, "almnc:builder"):
-            self.assertEqual(run("Bash", "PYTHONPATH=src python -m unittest tests.test_cloud", agent_type=agent)[0], 0)
+            self.assertEqual(run("Bash", "PYTHONPATH=src python -m unittest tests.test_cloud", agent_type=agent,
+                                 background=True)[0], 0)
         code, out, _ = run("Bash", "gh pr merge 1", agent_type="almnc:builder")
         self.assertEqual((code, out), (0, ""))
 
     def test_unittest_k_with_a_module_is_allowed(self):
-        self.assertEqual(run("Bash", "python -m unittest test_x -k name")[0], 0)
+        self.assertEqual(run("Bash", "python -m unittest test_x -k name", background=True)[0], 0)
 
     def test_targeted_pytest_is_allowed(self):
         for command in ("pytest -k name", "pytest tests", "pytest tests\\test_x.py", "pytest -q -m slow",
                         "python -m pytest tests/test_x.py"):
-            self.assertEqual(run("Bash", command)[0], 0, command)
+            self.assertEqual(run("Bash", command, background=True)[0], 0, command)
         self.assertEqual(run("Bash", "pytest -q -x")[0], 2)
 
     def test_mentions_are_not_commands(self):

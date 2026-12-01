@@ -9,6 +9,7 @@ from pathlib import Path
 import guardlib
 
 FULL_SUITE = "Run only the test modules that cover the change; CI runs the full suite."
+BACKGROUND = "Run tests in the background (run_in_background: true); you are notified when they finish."
 MERGE = "Merge with `almnc ci-merge PR SHA` after the reviewed commit is pushed; it waits for green CI and pins the head."
 
 
@@ -87,6 +88,10 @@ def _runs_whole_suite(words):
     return False
 
 
+def _runs_tests(words):
+    return _runner_args(words, "unittest") is not None or _runner_args(words, "pytest") is not None
+
+
 def _unreviewed(cwd):
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=cwd or None, capture_output=True, text=True, timeout=5)
     if head.returncode:
@@ -107,6 +112,8 @@ def check(tool_name, tool_input, payload):
             continue
         if _runs_whole_suite(words):
             return FULL_SUITE
+        if _runs_tests(words) and tool_input.get("run_in_background") is not True:
+            return BACKGROUND
         if not main_thread:
             continue
         if words[:3] == ["gh", "pr", "merge"]:
