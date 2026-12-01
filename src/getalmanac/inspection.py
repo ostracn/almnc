@@ -59,6 +59,28 @@ def original(event):
     raise ValueError("Missing original inspector dispatch.")
 
 
+GREP_LINE = re.compile(r"(.+?)(?::\d+:|-\d+-)")
+GREP_NOISE = ("Found ", "No matches found", "No files found")
+
+
+def same_path(path):
+    return os.path.normcase(os.path.abspath(path))
+
+
+def grep_paths(content):
+    if isinstance(content, list):
+        content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
+    if not isinstance(content, str):
+        return set()
+    paths = set()
+    for text in content.splitlines():
+        if not text.strip() or text.startswith(GREP_NOISE):
+            continue
+        hit = GREP_LINE.match(text)
+        paths.add(same_path(hit.group(1) if hit else text.strip()))
+    return paths
+
+
 def confirmed_reads(event):
     pending = {}
     paths = set()
@@ -71,12 +93,16 @@ def confirmed_reads(event):
             for block in blocks:
                 if not isinstance(block, dict):
                     continue
-                if msg.get("role") == "assistant" and block.get("type") == "tool_use" and block.get("name") == "Read":
-                    pending[block["id"]] = block.get("input", {}).get("file_path")
+                if msg.get("role") == "assistant" and block.get("type") == "tool_use" and block.get("name") in ("Read", "Grep"):
+                    pending[block["id"]] = (block["name"], block.get("input", {}).get("file_path"))
                 if msg.get("role") == "user" and block.get("type") == "tool_result":
-                    path = pending.pop(block.get("tool_use_id"), None)
-                    if path and not block.get("is_error") and block.get("content"):
-                        paths.add(path)
+                    name, path = pending.pop(block.get("tool_use_id"), (None, None))
+                    if block.get("is_error") or not block.get("content"):
+                        continue
+                    if name == "Read" and path:
+                        paths.add(same_path(path))
+                    elif name == "Grep":
+                        paths |= grep_paths(block["content"])
     return paths
 
 
@@ -90,8 +116,12 @@ def record(event, line, text):
         raise ValueError("Evidence must describe each field: " + ", ".join(sorted(FIELDS)))
     if report["verdict"] == "PASS":
         sources = report.get("sources")
-        if not isinstance(sources, list) or not sources or any(not isinstance(p, str) for p in sources) or not set(sources) <= confirmed_reads(event):
-            raise ValueError("Cite exact file paths successfully opened with Read in this inspection.")
+        if not isinstance(sources, list) or not sources or any(not isinstance(p, str) for p in sources):
+            raise ValueError("Cite file paths successfully opened with Read or matched by Grep in this inspection.")
+        reads = confirmed_reads(event)
+        missing = [p for p in sources if same_path(p) not in reads]
+        if missing:
+            raise ValueError("Cite file paths successfully opened with Read or matched by Grep in this inspection. Not matched: " + ", ".join(missing))
     data = {"agent": event["agent_id"], "report": report}
     path = receipt(line)
     path.parent.mkdir(parents=True, exist_ok=True)
