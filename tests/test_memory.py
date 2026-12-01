@@ -798,7 +798,7 @@ class SubagentTest(Case):
         main = self.memory.recall(self.key, "Find the retry helper and the retry delay", "new-lane", 4000)
         self.assertNotIn(f"\n{other} ", main)  # the main thread's note still leaves sub-agent work out
 
-    def test_a_stored_subagent_is_pending_with_its_type_and_only_an_opus_review_of_it_counts(self):
+    def test_a_stored_subagent_is_pending_with_its_type_and_any_models_review_of_it_counts(self):
         self.sub(self.body())
         self.rig.records()
         child = dict(self.store.run("select * from convo where parent = ?", (self.parent,))[0])
@@ -816,9 +816,8 @@ class SubagentTest(Case):
             self.rig.records()
             return dict(self.store.run("select review, review_note from convo where id = ?", (number,))[0])
 
-        self.assertEqual(review("claude-sonnet-5", child["id"])["review"], "pending")  # a non-Opus caller changes nothing
         self.assertEqual(review("claude-opus-5", self.parent)["review"], "")  # a main-thread conversation is never reviewed
-        self.assertEqual(review("claude-opus-5", child["id"]), {"review": "reviewed", "review_note": "holds up"})
+        self.assertEqual(review("claude-sonnet-5", child["id"]), {"review": "reviewed", "review_note": "holds up"})
         self.assertEqual(review("claude-opus-5", child["id"], "changed my mind")["review_note"], "holds up")  # only pending changes
         hit = self.memory.search("retry helper net.py", project=self.key)[0]
         self.assertNotIn("unreviewed", mcp.render_hits([hit]))
@@ -839,7 +838,7 @@ class SubagentTest(Case):
         self.rig.records()
         child = self.store.run("select id from convo where parent = ?", (self.parent,))[0]["id"]
         self.state.merge(f"main:{SESSION}", answered="claude-sonnet-5")
-        self.assertEqual(self.memory.gate(SESSION), "")  # a model whose review would not count is never held
+        self.assertEqual(self.memory.gate(SESSION), "")  # a non-Opus main thread is never held
         with mock.patch.dict(cheatsheet.ALIASES, {"zenith": "opus"}):  # the one rule for "is this Opus" knows aliases
             self.state.merge(f"main:{SESSION}", answered="zenith-1")
             self.assertIn(f"{child}:", self.memory.gate(SESSION))

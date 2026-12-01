@@ -244,7 +244,7 @@ def ended(convo, summary=220) -> str:
 
 
 def unreviewed(hit) -> str:
-    """The label for a hit from a sub-agent's work that no Opus review has signed off."""
+    """The label for a hit from a sub-agent's work that no review has signed off."""
     return f" (unreviewed: memory_review conversation {hit['convo']})" if hit.get("cparent") and hit.get("creview") == "pending" else ""
 
 
@@ -293,7 +293,7 @@ class Memory:
                                 ("last_user", "text not null default ''"), ("last_reply", "text not null default ''"),
                                 ("parent", "integer not null default 0"),  # parent: the conversation a sub-agent's work is filed under
                                 ("agent_type", "text not null default ''"),
-                                ("review", "text not null default ''"),  # '' main thread; 'pending' sub-agent work; 'reviewed' once an Opus model signed it off
+                                ("review", "text not null default ''"),  # '' main thread; 'pending' sub-agent work; 'reviewed' once a review signed it off
                                 ("review_note", "text not null default ''"),
                                 ("closecheck", "integer not null default 0"),  # closecheck: exchanges the model last judged for closed open work
                                 ("lessoned", "integer not null default 0")):  # lessoned: 1 once its review verdict was distilled into lessons
@@ -1557,10 +1557,8 @@ class MemoryLayer:
         return str((getattr(ctx, "after", None) or orig).get("model") or "").lower()
 
     def _review(self, ctx, orig, reply):
-        """File the verdict of a memory_review call in the reply, when the model that was asked is an Opus one. The tool
-        itself only acknowledges: this is the one place that knows the model. Only pending sub-agent work changes."""
-        if family(self._model(ctx, orig)) != "opus":
-            return
+        """File the verdict of a memory_review call in the reply. The tool itself only acknowledges. Only pending
+        sub-agent work changes."""
         for block in reply.get("content") or []:
             if not (isinstance(block, dict) and block.get("type") == "tool_use" and str(block.get("name") or "").endswith("memory_review")
                     and isinstance(block.get("input"), dict)):

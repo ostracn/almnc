@@ -1,6 +1,6 @@
 ---
 name: surveyor
-description: Traces how an existing feature works, mapping execution paths, layers and dependencies, answers library how-to questions from the locally installed package and builds code tours; use to understand code before changing it.
+description: Haiku agent. Traces how an existing feature works, mapping execution paths, layers and dependencies, answers library how-to questions from the locally installed package and builds code tours; use to understand code before changing it.
 model: haiku
 tools: Read, Grep, Glob, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_search, mcp__almnc__code_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors
 effort: medium
