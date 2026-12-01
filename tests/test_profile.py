@@ -39,6 +39,9 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(out["model"], "opus")
         self.assertEqual(out["skillOverrides"], {"logbook": "off"})
 
+    def test_claude_ai_connectors_are_disabled(self):
+        self.assertIs(profile.curated_settings(USER, CFG)["disableClaudeAiConnectors"], True)
+
     def test_almanac_grants_follow_current_registry_and_preserve_owner_rules(self):
         from getalmanac import mcp
         user = {"permissions": {"allow": ["Read"], "ask": ["mcp__almanac__memory_review"]}}
@@ -56,7 +59,8 @@ class SettingsTest(unittest.TestCase):
 
     def test_the_input_is_not_changed_and_the_user_markdown_is_excluded(self):
         before = json.dumps(USER)
-        out = profile.curated_settings(USER, CFG, "C:/u/.claude/CLAUDE.md")
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "C:/u/.claude", "HOME": "C:/u", "USERPROFILE": "C:/u"}):
+            out = profile.curated_settings(USER, CFG, "C:/u/.claude/CLAUDE.md")
         self.assertEqual(json.dumps(USER), before)
         self.assertEqual(out["claudeMdExcludes"], ["C:/u/.claude/CLAUDE.md"])
 
@@ -124,9 +128,30 @@ class ClaudeMdTest(unittest.TestCase):
         self.assertEqual(profile.claude_md(temp(), CFG), "")
 
 
+class ClaudeMdExcludesTest(unittest.TestCase):
+    def setUp(self):
+        self.account, self.config = temp(), temp()
+        self.env = mock.patch.dict(os.environ, {"HOME": str(self.account), "USERPROFILE": str(self.account)})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+
+    def excludes(self):
+        return profile.curated_settings(USER, CFG, (profile.user_dir() / "CLAUDE.md").as_posix())["claudeMdExcludes"]
+
+    def test_both_claude_md_files_are_excluded_when_the_config_folder_is_elsewhere(self):
+        with mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.config)}):
+            self.assertEqual(self.excludes(), [(self.config / "CLAUDE.md").as_posix(),
+                                               (self.account / ".claude" / "CLAUDE.md").as_posix()])
+
+    def test_the_default_config_folder_path_appears_once(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CLAUDE_CONFIG_DIR", None)
+            self.assertEqual(self.excludes(), [(self.account / ".claude" / "CLAUDE.md").as_posix()])
+
+
 class PrepareTest(unittest.TestCase):
     def setUp(self):
-        self.user, self.home = temp(), temp()
+        self.user, self.home, self.account = temp(), temp(), temp()
         (self.user / "settings.json").write_text(json.dumps(USER), encoding="utf-8")
         (self.user / "CLAUDE.md").write_text("# Mine\n\nrules\n", encoding="utf-8")
         for name in ("council", "logbook", "keep"):
@@ -134,7 +159,8 @@ class PrepareTest(unittest.TestCase):
             (self.user / "skills" / name / "SKILL.md").write_text(name, encoding="utf-8")
         (self.user / "agents").mkdir()
         (self.user / "agents" / "editor.md").write_text("agent", encoding="utf-8")
-        self.env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.user), "ALMANAC_HOME": str(self.home)})
+        self.env = mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(self.user), "ALMANAC_HOME": str(self.home),
+                                                "HOME": str(self.account), "USERPROFILE": str(self.account)})
         self.env.start()
         self.addCleanup(self.env.stop)
 
@@ -169,7 +195,7 @@ class PrepareTest(unittest.TestCase):
         self.assertTrue(flags[1].startswith(str(self.home)) and flags[2].startswith("--"))  # --add-dir is not the last flag
         written = json.loads((self.dir / "settings.json").read_text(encoding="utf-8"))
         self.assertFalse(written["enabledPlugins"]["claude-mem@thedotmack"])
-        self.assertEqual(written["claudeMdExcludes"], [(self.user / "CLAUDE.md").as_posix()])
+        self.assertEqual(written["claudeMdExcludes"], [(self.user / "CLAUDE.md").as_posix(), (self.account / ".claude" / "CLAUDE.md").as_posix()])
 
     def test_the_users_rules_are_a_claude_md_of_the_profile_folder_so_sub_agents_get_them_too(self):
         flags, _ = self.prep([])
@@ -177,7 +203,7 @@ class PrepareTest(unittest.TestCase):
         self.assertIn("rules", (self.dir / "CLAUDE.md").read_text(encoding="utf-8"))
         written = json.loads((self.dir / "settings.json").read_text(encoding="utf-8"))
         self.assertEqual(written["env"]["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"], "1")  # Claude Code reads it from an added folder
-        self.assertEqual(written["claudeMdExcludes"], [(self.user / "CLAUDE.md").as_posix()])  # the unfiltered copy stays out
+        self.assertEqual(written["claudeMdExcludes"], [(self.user / "CLAUDE.md").as_posix(), (self.account / ".claude" / "CLAUDE.md").as_posix()])  # the unfiltered copies stay out
 
     def test_a_removed_claude_md_leaves_no_old_copy_behind(self):
         self.prep([])

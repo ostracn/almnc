@@ -15,7 +15,7 @@ from pathlib import Path
 from . import config
 
 FAMILIES = ("opus", "sonnet", "haiku", "fable")
-NAMES = (*FAMILIES, "common", "skills", "agent", "lean")
+NAMES = ("lead", "skills", "agent", "lean")
 LEVELS = {  # what the level adds to the lean rules; "full" is the rules as written
     "lite": "Level: lite. Build what was asked, and name the smaller option in one line so the person can choose it.",
     "ultra": "Level: ultra. Also question the request: before building, say which part the need does not justify.",
@@ -64,10 +64,7 @@ def text_for(model: str, sub: bool = False, playbooks: bool = True) -> str:
         return ""
     if sub:  # one job, no handovers or merging: the short rules, and the skills unless the model is Haiku
         return read("agent") if name == "haiku" else "\n\n".join([read("agent"), skills(True, playbooks)])
-    if name == "haiku":  # short on purpose: its own file is the whole text
-        return read(name)
-    parts = [read(name), skills(False, playbooks)] if name == "fable" else [read(name), read("common"), skills(False, playbooks)]
-    return "\n\n".join(parts)
+    return "\n\n".join([read("lead"), skills(False, playbooks)])
 
 
 def lean_text(cfg) -> str:
@@ -150,14 +147,14 @@ class CheatsheetLayer:
         sheet = text_for(body["model"], sub, (ctx.cfg.get("playbooks") or {}).get("enabled", True)) if ctx.cfg["cheatsheet"]["mode"] == "on" else ""
         if sub and ctx.agent_type in ("builder", "almanac:builder"):
             return  # The native role supplies the complete five-tool edit workflow.
-        lean = lean_text(ctx.cfg)
+        lean = lean_text(ctx.cfg) if sub else ""
         books = ctx.cfg.get("playbooks") or {}
         # the main thread and its forks only (a fork shares its parent's cached prefix); Haiku's sheet is short on purpose.
         # The list follows the playbook settings, not the cheatsheet's: it is there with the sheet off or no sheet for the model.
         main = ctx.thread in ("main", "fork")
         if main and family(body["model"]) != "haiku" and books.get("enabled") and books.get("inject") and index():
             sheet = sheet + "\n\n" + index() if sheet else index()
-        if lean:  # every thread, whatever the model: the lean rules come first, the model's own sheet after them
+        if lean:  # sub-agents only: the main thread's lead sheet already carries them
             sheet = lean + "\n\n" + sheet if sheet else lean
         if sub and ctx.agent_type and getattr(ctx, "state", None) is not None and (ctx.cfg.get("lessons") or {}).get("enabled"):
             from . import lessons  # frozen at the thread's first request: a new lesson reaches only new threads

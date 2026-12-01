@@ -88,12 +88,13 @@ class LayerCase(unittest.TestCase):
         self.addCleanup(self.rig.close)
         self.addCleanup(self.store.close)
         Memory(self.store, self.state)  # the tables a real store has: conversations and the library
+        self.rig.cfg["skills"]["skill_window"] = 0  # the usage drop has its own tests
 
     def used(self, kind, name, *convos, project="/repo/demo"):
         """Library rows of exchanges in these conversations that used `name`: what the pinning reads."""
         for convo in convos:
-            self.store.run(f"insert into library (convo, seq, project, prompt, {kind}s, calls, created, updated) values (?, ?, ?, 'p', ?, 1, 1, 1)",
-                           (convo, len(self.store.run("select 1 from library where convo = ?", (convo,))), project, json.dumps([name])))
+            self.store.run(f"insert into library (convo, seq, project, prompt, {kind}s, calls, created, updated) values (?, ?, ?, 'p', ?, 1, 1, ?)",
+                           (convo, len(self.store.run("select 1 from library where convo = ?", (convo,))), project, json.dumps([name]), convo))
 
 
 class SkillsLayerTest(LayerCase):
@@ -179,6 +180,101 @@ class SkillsLayerTest(LayerCase):
         self.rig.cfg["skills"]["enabled"] = False
         self.rig.messages(body("hello"))
         self.assertEqual(listing_of(self.rig.sent())["slides"], SKILLS["slides"])
+
+
+class SkillDropTest(LayerCase):
+    def setUp(self):
+        super().setUp()
+        self.rig.cfg["skills"]["skill_window"] = 12
+
+    def sent_listing(self, prompt="fix the failing test"):
+        self.rig.messages(body(prompt))
+        return listing_of(self.rig.sent())
+
+    def test_skill_used_in_one_of_the_last_window_conversations_is_kept(self):
+        self.used("skill", "charts", 1)
+        self.assertIn("charts", self.sent_listing())
+
+    def test_unused_skill_is_dropped_from_the_listing(self):
+        self.used("skill", "charts", 1)
+        sent = self.sent_listing()
+        self.assertEqual(list(sent), ["charts"])
+
+    def test_use_outside_the_window_does_not_keep_a_skill(self):
+        self.rig.cfg["skills"]["skill_window"] = 2
+        self.used("skill", "charts", 1)
+        self.used("skill", "slides", 2, 3)
+        self.assertNotIn("charts", self.sent_listing())
+
+    def test_window_of_three_keeps_a_use_three_conversations_back_and_drops_four(self):
+        self.rig.cfg["skills"]["skill_window"] = 3
+        self.used("skill", "charts", 1)
+        self.used("skill", "slides", 2, 3, 4)
+        self.assertNotIn("charts", self.sent_listing())
+
+    def test_window_of_three_keeps_a_use_three_conversations_back(self):
+        self.rig.cfg["skills"]["skill_window"] = 3
+        self.used("skill", "charts", 2)
+        self.used("skill", "slides", 3, 4)
+        self.assertIn("charts", self.sent_listing())
+
+    def test_no_history_lists_only_always_full(self):
+        self.rig.cfg["skills"]["always_full"] = ["tiny"]
+        self.assertEqual(list(self.sent_listing()), ["tiny"])
+
+    def test_always_full_prefix_keeps_a_skill_with_no_use(self):
+        self.rig.cfg["skills"]["always_full"] = ["review:"]
+        self.used("skill", "slides", 1)
+        sent = self.sent_listing()
+        self.assertEqual(sent["review:deep"], SKILLS["review:deep"])
+
+    def test_on_demand_beats_always_full(self):
+        self.rig.cfg["skills"]["always_full"] = ["review:", "tiny"]
+        self.rig.cfg["skills"]["on_demand"] = ["review:deep"]
+        self.assertNotIn("review:deep", self.sent_listing())
+
+    def test_on_demand_is_dropped_even_when_used(self):
+        self.rig.cfg["skills"]["on_demand"] = ["charts", "review:"]
+        self.used("skill", "charts", 1, 2)
+        self.used("skill", "review:deep", 3)
+        self.used("skill", "slides", 4)
+        self.assertEqual(list(self.sent_listing()), ["slides"])
+
+    def test_on_demand_use_does_not_keep_a_skill_when_the_window_is_off(self):
+        self.rig.cfg["skills"]["on_demand"] = ["charts"]
+        self.rig.cfg["skills"]["skill_window"] = 0
+        self.assertEqual(list(self.sent_listing()), [n for n in SKILLS if n != "charts"])
+
+    def test_dropped_skill_is_still_shown_in_full_on_a_match(self):
+        self.used("skill", "charts", 1)
+        self.sent_listing("make a slide deck for the board")
+        self.assertIn("- slides: " + SKILLS["slides"], self.rig.sent()["messages"][0]["content"][1]["text"])
+
+    def test_two_rewrites_of_one_request_are_identical(self):
+        self.used("skill", "charts", 1)
+        request = body("fix the failing test")
+        self.rig.messages(request)
+        one = self.rig.upstream.requests[-1]["body"]
+        self.used("skill", "slides", 2)
+        self.rig.messages(request)
+        self.assertEqual(self.rig.upstream.requests[-1]["body"], one)
+
+    def test_drop_error_is_frozen_for_the_conversation(self):
+        self.used("skill", "charts", 1)
+        with mock.patch.object(startup.SkillsLayer, "dropped", side_effect=RuntimeError("boom")):
+            first = self.sent_listing()
+        self.assertEqual(list(first), list(SKILLS))
+        self.assertEqual(self.sent_listing(), first)
+
+    def test_on_demand_always_full_skill_is_shown_on_a_match(self):
+        self.rig.cfg["skills"]["always_full"] = ["review:deep"]
+        self.rig.cfg["skills"]["on_demand"] = ["review:deep"]
+        self.rig.messages(body("review a pull request for correctness bugs"))
+        self.assertIn("- review:deep: " + SKILLS["review:deep"], self.rig.sent()["messages"][0]["content"][1]["text"])
+
+    def test_lookup_failure_keeps_the_full_listing(self):
+        with mock.patch.object(library, "recently_used", side_effect=RuntimeError("boom")):
+            self.assertEqual(list(self.sent_listing()), list(SKILLS))
 
 
 class AgentsLayerTest(LayerCase):

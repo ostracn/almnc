@@ -38,6 +38,9 @@ class FakeConn:
             def read(self):
                 return json.dumps({"content": [{"type": "text", "text": json.dumps(ANSWER)}],
                                    "usage": {"input_tokens": 10, "output_tokens": 5}}).encode()
+
+            def getheader(self, name, default=None):
+                return default
         return Resp()
 
     def close(self):

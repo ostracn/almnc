@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,16 +19,15 @@ class InspectTest(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.root = Path(tmp.name)
-        self.args = ["ship", "example/app#7", "a"*40, "b"*40]
+        self.args = ["example/app#7", "a"*40, "b"*40]
         self.session = {"session_id": "session"}
 
-    def line(self, stage="primary"):
-        return " ".join(["INSPECT", *self.args, stage])
+    def line(self):
+        return " ".join(["INSPECT", *self.args])
 
-    def report(self, agent="first", stage="primary", missing=None, verdict="PASS", handback=False, sources=None):
-        line = self.line(stage)
-        keys = ins.FIELDS[self.args[0]] | ({"challenge"} if stage == "challenge" else set())
-        evidence = {k: "test_api.py::test_response verifies this behavior" for k in keys if k != missing}
+    def report(self, agent="first", missing=None, verdict="PASS", handback=False, sources=None):
+        line = self.line()
+        evidence = {k: "test_api.py::test_response verifies this behavior" for k in ins.FIELDS if k != missing}
         report = json.dumps(dict(request=line, verdict=verdict, evidence=evidence, sources=["test_api.py"] if sources is None else sources))
         transcript = self.root / (agent + ".jsonl")
         messages = [
@@ -44,86 +44,291 @@ class InspectTest(unittest.TestCase):
             event["last_assistant_message"] = ""
         ins.hook(event)
 
-    def test_report_fields_and_identity_per_mode(self):
-        for mode in ins.FIELDS:
-            self.args[0] = mode
-            if mode == "issue":
-                self.args[2:] = ["-", "-"]
+    def test_report_fields_are_required(self):
+        for field in ins.FIELDS:
             with self.assertRaises(ValueError):
-                self.report(missing=next(iter(ins.FIELDS[mode])))
-            self.report(handback=True)
-            self.assertEqual(ins.saved(self.line())["report"]["verdict"], "PASS")
+                self.report(missing=field)
+        self.report(handback=True)
+        self.assertEqual(ins.saved(self.line())["report"]["verdict"], "PASS")
+        self.assertIn("v3", str(ins.receipt(self.line())))
+
+    def test_old_six_token_line_is_rejected(self):
+        for line in ("INSPECT ship example/app#7 " + "a"*40 + " " + "b"*40 + " primary", "INSPECT example/app#7 - -"):
+            with self.assertRaises(ValueError):
+                ins.request(line)
+
+    def test_old_line_in_flight_does_not_trap_the_inspector_at_stop(self):
+        old = "INSPECT review example/app#7 " + "a"*40 + " " + "b"*40 + " primary"
+        transcript = self.root / "old.jsonl"
+        transcript.write_text(json.dumps({"message": {"role": "user", "content": old + "\n" + "Packet"}}))
+        event = dict(self.session, agent_type="almanac:inspector", agent_id="old",
+                     agent_transcript_path=str(transcript), hook_event_name="SubagentStop",
+                     last_assistant_message="{}")
+        ins.hook(event)
+        ins.hook(dict(event, tool_name="SubagentHandback", tool_input={"message": "{}"}))
+        self.assertEqual(list((self.root / "inspections").glob("v3/*")), [])
 
     def test_code_pass_requires_a_confirmed_source(self):
         for sources in ([], ["unread.py"]):
             with self.assertRaisesRegex(ValueError, "successfully opened"):
                 self.report(sources=sources)
 
-    def test_two_pass_needs_independent_agent_and_current_primary(self):
-        self.args[0] = "two-pass"
+    def test_result_prints_the_saved_report(self):
         self.report()
-        with self.assertRaises(ValueError):
-            self.report(stage="challenge")
-        self.report(agent="second", stage="challenge")
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(ins.result(self.args), 0)
-            self.report(agent="third")
-            self.assertEqual(ins.result(self.args), 1)
-            self.args[3] = "c"*40
+            self.assertEqual(json.loads(out.getvalue())[0]["verdict"], "PASS")
+            self.assertEqual(ins.result(["ship", *self.args]), 2)
+            self.args[2] = "c"*40
             self.assertEqual(ins.result(self.args), 1)
 
-    def test_explicit_mode_and_unrelated_agents(self):
-        ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspect review 7"))
+    def test_explicit_inspect_and_unrelated_agents(self):
+        ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspector 7"))
         spawn = dict(self.session, tool_name="Agent", tool_input={"subagent_type":"almanac:inspector","prompt":self.line()})
-        with self.assertRaises(ValueError):
-            ins.hook(spawn)
         ins.hook(dict(spawn, tool_input={"subagent_type":"almanac:builder"}))
-        self.args[0] = "review"
-        spawn["tool_input"]["prompt"] = self.line()
         with patch.object(ins.subprocess, "run", return_value=Mock(returncode=0, stdout='{"url":"https://github.com/example/app/pull/7"}')):
             ins.hook(spawn)
+        ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspector other/app#8"))
+        with self.assertRaises(ValueError):
+            ins.hook(spawn)
 
-    def test_cached_ship_resolves_current_pr_or_branch(self):
-        for suffix in ("", " topic", " 7"):
-            ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspect ship" + suffix))
-            with patch.object(ins.subprocess, "run", return_value=Mock(returncode=0, stdout='{"url":"https://github.com/example/app/pull/7"}')):
-                ins.enforce_delivery(self.session, "almanac inspect-merge ship example/app#7")
-                with self.assertRaises(ValueError):
-                    ins.enforce_delivery(self.session, "almanac inspect-merge ship wrong/app#7")
-
-    def test_review_blocks_shipping_and_duplicate_reviewer(self):
-        self.args[0] = "review"
+    def test_selected_review_blocks_raw_merge_and_duplicate_reviewer(self):
         spawn = dict(self.session, tool_name="Agent", tool_input={"subagent_type":"almanac:inspector","prompt":self.line()})
         ins.hook(spawn)
-        for command in ("gh pr merge 7", "almanac inspect-merge ship example/app#7"):
-            with self.assertRaises(ValueError):
-                ins.hook(dict(self.session, tool_name="Bash", tool_input={"command": command}))
+        with self.assertRaises(ValueError):
+            ins.hook(dict(self.session, tool_name="Bash", tool_input={"command": "gh pr merge 7"}))
         self.report()
         with self.assertRaisesRegex(ValueError, "already exists"):
             ins.hook(spawn)
 
     def test_delivery_cannot_switch_the_selected_pr(self):
-        ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspect ship example/app#7"))
+        ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspector example/app#7"))
         for wrong in ("example/app#8", "other/app#7"):
             with self.assertRaises(ValueError):
-                ins.enforce_delivery(self.session, "almanac inspect-merge ship " + wrong)
-        ins.enforce_delivery(self.session, "almanac inspect-merge ship example/app#7")
+                ins.enforce_delivery(self.session, "almanac inspect-merge " + wrong)
+        ins.enforce_delivery(self.session, "almanac inspect-merge example/app#7")
 
-    def test_ship_checks_live_identity_ci_and_head(self):
+    def test_merge_checks_live_identity_ci_and_head(self):
         self.report()
-        pr = dict(state="OPEN", baseRefOid=self.args[2], headRefOid=self.args[3])
+        pr = dict(state="OPEN", baseRefOid=self.args[1], headRefOid=self.args[2])
         def run_with(checks):
             return Mock(side_effect=[Mock(stdout=json.dumps(pr)), Mock(stdout=json.dumps(checks)), Mock(returncode=0)])
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             for checks in ([], [{"bucket":"pending"}], [{"bucket":"fail"}]):
                 run = run_with(checks)
-                self.assertEqual(ins.merge(self.args[:2], run), 1)
+                self.assertEqual(ins.merge(self.args[:1], run), 1)
                 self.assertEqual(run.call_count, 2)
             run = run_with([{"bucket":"pass"}])
-            self.assertEqual(ins.merge(self.args[:2], run), 0)
+            self.assertEqual(ins.merge(self.args[:1], run), 0)
             self.assertEqual(run.call_args.args[0][-3:], ["--merge","--match-head-commit",pr["headRefOid"]])
             pr["baseRefOid"] = "f"*40
             run = run_with([{"bucket":"pass"}])
-            self.assertEqual(ins.merge(self.args[:2], run), 1)
+            self.assertEqual(ins.merge(self.args[:1], run), 1)
             self.assertEqual(run.call_count, 1)
-            self.assertEqual(ins.merge(["review",self.args[1]], run), 2)
+            self.assertEqual(ins.merge(["review", self.args[0]], run), 2)
+
+
+class CiMergeTest(unittest.TestCase):
+    SHA = "a" * 40
+
+    def fake(self, checks, head, log=""):
+        def run(cmd, **kw):
+            if cmd[:3] == ["gh", "pr", "checks"] and "--watch" in cmd:
+                return Mock(returncode=0, stdout="")
+            if cmd[:3] == ["gh", "pr", "checks"]:
+                return Mock(returncode=0, stdout=json.dumps(checks))
+            if cmd[:3] == ["gh", "pr", "view"]:
+                return Mock(returncode=0, stdout=json.dumps({"headRefOid": head}))
+            if cmd[:3] == ["gh", "run", "view"]:
+                return Mock(returncode=0, stdout=log)
+            return Mock(returncode=0, stdout="")
+        return Mock(side_effect=run)
+
+    def call(self, run):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ins.ci_merge(["12", self.SHA], run)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_green_and_same_head_merges_pinned(self):
+        run = self.fake([{"name": "t", "bucket": "pass", "link": ""}], self.SHA)
+        code, out, _ = self.call(run)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.strip(), "#12 merged at aaaaaaa")
+        self.assertEqual(run.call_args.args[0], ["gh", "pr", "merge", "12", "--merge", "--match-head-commit", self.SHA])
+
+    def test_red_check_prints_names_and_failed_lines_without_merging(self):
+        link = "https://github.com/o/r/actions/runs/99/job/1"
+        run = self.fake([{"name": "tests", "bucket": "fail", "link": link}], self.SHA, "noise\nFAIL: test_x\nERROR: boom\nok\n")
+        code, out, _ = self.call(run)
+        self.assertEqual(code, 1)
+        self.assertIn("tests", out)
+        self.assertIn("FAIL: test_x", out)
+        self.assertNotIn("noise", out)
+        self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "merge"] for c in run.call_args_list))
+
+    def test_waits_for_checks_that_are_not_registered_yet(self):
+        green = [{"name": "t", "bucket": "pass", "link": ""}]
+        replies = [[], [], green, green]
+        base = self.fake(green, self.SHA)
+
+        def run(cmd, **kw):
+            if cmd[:3] == ["gh", "pr", "checks"] and "--json" in cmd:
+                return Mock(returncode=0, stdout=json.dumps(replies.pop(0)))
+            return base(cmd, **kw)
+        with patch.object(ins.time, "sleep") as sleep:
+            code, out, _ = self.call(Mock(side_effect=run))
+        self.assertEqual(code, 0)
+        self.assertIn("merged", out)
+        self.assertEqual(sleep.call_count, 2)
+
+    def test_moved_head_does_not_merge(self):
+        run = self.fake([{"name": "t", "bucket": "pass", "link": ""}], "b" * 40)
+        code, _, err = self.call(run)
+        self.assertEqual(code, 1)
+        self.assertIn("head", err)
+        self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "merge"] for c in run.call_args_list))
+
+    def test_bad_arguments_are_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ins.ci_merge(["x", "y"], Mock()), 2)
+
+
+class ReviewPassTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, ALMANAC_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.root = Path(tmp.name)
+
+    def test_record_is_written_for_the_current_head(self):
+        (self.root / "reviews").mkdir()
+        (self.root / "reviews" / ("c" * 40 + ".red")).write_text("red", encoding="utf-8")
+        run = Mock(return_value=Mock(returncode=0, stdout="c" * 40 + "\n"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ins.review_pass([], run), 0)
+        self.assertTrue((self.root / "reviews" / ("c" * 40)).is_file())
+
+    def test_git_failure_writes_nothing(self):
+        run = Mock(return_value=Mock(returncode=128, stdout=""))
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ins.review_pass([], run), 1)
+        self.assertFalse((self.root / "reviews").exists())
+
+    def test_review_pass_without_a_red_record_is_refused(self):
+        run = Mock(return_value=Mock(returncode=0, stdout="d" * 40 + "\n"))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ins.review_pass([], run), 1)
+        self.assertFalse((self.root / "reviews" / ("d" * 40)).exists())
+
+
+BUGGY = "def add(a, b): return a - b\n"
+FIXED = "def add(a, b): return a + b\n"
+ADD_TEST = "import unittest\nfrom pkg_rc.m import add\n\n\nclass AddTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n"
+TRUE_TEST = "import unittest\n\n\nclass TrueTest(unittest.TestCase):\n    def test_true(self):\n        self.assertTrue(True)\n"
+
+
+class RedCheckTest(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        env = patch.dict(os.environ, ALMANAC_HOME=home.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.home = Path(home.name)
+        repo = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(repo.cleanup)
+        self.repo = Path(repo.name)
+        self.git("init", "-q")
+        self.git("config", "core.autocrlf", "false")
+        self.write("src/pkg_rc/__init__.py", "")
+        self.write("src/pkg_rc/m.py", BUGGY)
+        self.write(".gitignore", "__pycache__/\n")
+        self.base = self.commit("base")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
+                              cwd=str(self.repo), capture_output=True, text=True, check=True)
+
+    def write(self, rel, text):
+        path = self.repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+
+    def read(self, rel):
+        with open(self.repo / rel, encoding="utf-8", newline="") as stream:
+            return stream.read()
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def status(self):
+        return self.git("status", "--porcelain").stdout
+
+    def check(self, args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = ins.red_check(args, cwd=str(self.repo))
+        return code, out.getvalue()
+
+    def record(self, sha):
+        return self.home / "reviews" / (sha + ".red")
+
+    def fix_with_test(self):
+        self.write("src/pkg_rc/m.py", FIXED)
+        self.write("tests/test_m.py", ADD_TEST)
+        return self.commit("fix add")
+
+    def test_a_fix_with_a_new_test_turns_red_without_the_fix(self):
+        head = self.fix_with_test()
+        code, _ = self.check([self.base])
+        self.assertEqual(code, 0)
+        self.assertTrue(self.record(head).is_file())
+        self.assertEqual(self.status(), "")
+        self.assertEqual(self.read("src/pkg_rc/m.py"), FIXED)
+
+    def test_a_test_that_passes_without_the_fix_is_refused(self):
+        self.write("src/pkg_rc/m.py", BUGGY + "\ndef two(): return 2\n")
+        self.write("tests/test_m.py", TRUE_TEST)
+        head = self.commit("add two and a trivial test")
+        code, out = self.check([self.base])
+        self.assertEqual(code, 1)
+        self.assertIn("no test failed without the fix", out)
+        self.assertFalse(self.record(head).exists())
+        self.assertEqual(self.status(), "")
+        self.assertEqual(self.read("src/pkg_rc/m.py"), BUGGY + "\ndef two(): return 2\n")
+
+    def test_a_docs_only_change_passes_with_a_note(self):
+        self.write("README.md", "Docs.\n")
+        head = self.commit("docs")
+        code, out = self.check([self.base])
+        self.assertEqual(code, 0)
+        self.assertIn("nothing to turn red", out)
+        self.assertTrue(self.record(head).is_file())
+
+    def test_a_source_change_without_a_test_is_refused(self):
+        self.write("src/pkg_rc/m.py", FIXED)
+        head = self.commit("fix")
+        code, _ = self.check([self.base])
+        self.assertEqual(code, 1)
+        self.assertFalse(self.record(head).exists())
+
+    def test_an_unknown_base_is_refused(self):
+        head = self.fix_with_test()
+        code, _ = self.check(["0" * 40])
+        self.assertEqual(code, 1)
+        self.assertFalse(self.record(head).exists())
+
+    def test_a_dirty_worktree_is_refused(self):
+        head = self.fix_with_test()
+        self.write("scratch.txt", "untracked\n")
+        code, _ = self.check([self.base])
+        self.assertEqual(code, 1)
+        self.assertFalse(self.record(head).exists())
+        self.assertTrue((self.repo / "scratch.txt").is_file())

@@ -4,38 +4,29 @@ import json
 import os
 import re
 import subprocess
+import time
 import sys
 import tempfile
 from pathlib import Path
 
 from . import config
 
-CODE = {"behavior", "tests", "risks", "findings"}
-DELIVERY = CODE | {"commits", "checks"}
-FIELDS = {"review": CODE, "ship": DELIVERY, "two-pass": DELIVERY,
-          "ci": {"failed_check", "log_evidence", "cause", "next_check"},
-          "issue": {"reproduction", "scope", "acceptance", "gaps"}}
+FIELDS = {"behavior", "tests", "risks", "findings", "commits", "checks"}
+TARGET = r"[\w.-]+/[\w.-]+#[1-9]\d*"
 NAME = {"inspector", "almanac:inspector"}
 
 
 def request(line):
     parts = line.split()
-    if len(parts) != 6 or parts[0] != "INSPECT":
-        raise ValueError("Expected INSPECT MODE OWNER/REPO#NUMBER BASE_SHA HEAD_SHA PASS_KIND.")
-    _, mode, target, base, head, stage = parts
-    if mode not in FIELDS or not re.fullmatch(r"[\w.-]+/[\w.-]+#[1-9]\d*", target, re.ASCII):
-        raise ValueError("Invalid inspection mode or PR/issue identifier.")
-    if mode == "issue":
-        valid = base == head == "-"
-    else:
-        valid = all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head))
-    if not valid or stage not in (("primary", "challenge") if mode == "two-pass" else ("primary",)):
-        raise ValueError("Invalid revisions or pass for this inspection mode.")
-    return mode, stage
+    if len(parts) != 4 or parts[0] != "INSPECT":
+        raise ValueError("Expected INSPECT OWNER/REPO#NUMBER BASE_SHA HEAD_SHA.")
+    _, target, base, head = parts
+    if not re.fullmatch(TARGET, target, re.ASCII) or not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
+        raise ValueError("Invalid PR identifier or revisions.")
 
 
 def receipt(line):
-    return config.home() / "inspections" / "v2" / (hashlib.sha256(line.encode()).hexdigest() + ".json")
+    return config.home() / "inspections" / "v3" / (hashlib.sha256(line.encode()).hexdigest() + ".json")
 
 
 def saved(line):
@@ -90,24 +81,18 @@ def confirmed_reads(event):
 
 
 def record(event, line, text):
-    mode, stage = request(line)
+    request(line)
     report = json.loads(text)
     if not isinstance(report, dict) or report.get("request") != line or report.get("verdict") not in ("PASS", "FAIL", "BLOCKED"):
         raise ValueError("Return JSON matching the original request with PASS, FAIL or BLOCKED.")
     evidence = report.get("evidence")
-    keys = FIELDS[mode] | ({"challenge"} if stage == "challenge" else set())
-    if not isinstance(evidence, dict) or any(not isinstance(evidence.get(k), str) or not evidence[k].strip() for k in keys):
-        raise ValueError("Evidence must describe each field: " + ", ".join(sorted(keys)))
-    if mode in ("review", "ship", "two-pass") and report["verdict"] == "PASS":
+    if not isinstance(evidence, dict) or any(not isinstance(evidence.get(k), str) or not evidence[k].strip() for k in FIELDS):
+        raise ValueError("Evidence must describe each field: " + ", ".join(sorted(FIELDS)))
+    if report["verdict"] == "PASS":
         sources = report.get("sources")
         if not isinstance(sources, list) or not sources or any(not isinstance(p, str) for p in sources) or not set(sources) <= confirmed_reads(event):
             raise ValueError("Cite exact file paths successfully opened with Read in this inspection.")
     data = {"agent": event["agent_id"], "report": report}
-    if stage == "challenge":
-        primary = saved(line.rsplit(" ", 1)[0] + " primary")
-        if primary["agent"] == data["agent"]:
-            raise ValueError("The challenge requires a different inspector.")
-        data["primary"] = primary
     path = receipt(line)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
@@ -116,20 +101,13 @@ def record(event, line, text):
 
 
 def result(args):
-    if len(args) != 4:
-        print("usage: almanac inspect-result MODE OWNER/REPO#NUMBER BASE_SHA HEAD_SHA", file=sys.stderr)
+    if len(args) != 3 or not re.fullmatch(TARGET, args[0], re.ASCII):
+        print("usage: almanac inspect-result OWNER/REPO#NUMBER BASE_SHA HEAD_SHA", file=sys.stderr)
         return 2
     line = "INSPECT " + " ".join(args)
     try:
-        mode, _ = request(line + " primary")
-        primary = saved(line + " primary")
-        reports = [primary["report"]]
-        if mode == "two-pass":
-            challenge = saved(line + " challenge")
-            if challenge.get("primary") != primary or primary["agent"] == challenge["agent"]:
-                raise ValueError("An independent challenge of the current primary report is required.")
-            reports.append(challenge["report"])
-        print(json.dumps(reports))
+        request(line)
+        print(json.dumps([saved(line)["report"]]))
         return 0
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"No usable inspection: {exc}", file=sys.stderr)
@@ -137,19 +115,17 @@ def result(args):
 
 
 def merge(args, run=subprocess.run):
-    """Ship through the checked PR identity. The lead calls this only for authorized delivery."""
-    if len(args) != 2 or args[0] not in ("ship", "two-pass"):
-        print("usage: almanac inspect-merge ship|two-pass OWNER/REPO#NUMBER", file=sys.stderr)
+    """Merge through the checked PR identity. The lead calls this only for authorized delivery."""
+    if len(args) != 1 or not re.fullmatch(TARGET, args[0], re.ASCII):
+        print("usage: almanac inspect-merge OWNER/REPO#NUMBER", file=sys.stderr)
         return 2
-    mode, target = args
-    if not re.fullmatch(r"[\w.-]+/[\w.-]+#[1-9]\d*", target, re.ASCII):
-        return 2
+    target = args[0]
     repo, number = target.split("#")
     common = [number, "--repo", repo]
     try:
         pr = json.loads(run(["gh", "pr", "view", *common, "--json", "baseRefOid,headRefOid,state"],
                             capture_output=True, text=True, check=True).stdout)
-        if pr["state"] != "OPEN" or result([mode, target, pr["baseRefOid"], pr["headRefOid"]]):
+        if pr["state"] != "OPEN" or result([target, pr["baseRefOid"], pr["headRefOid"]]):
             return 1
         checks = json.loads(run(["gh", "pr", "checks", *common, "--json", "name,bucket"],
                                 capture_output=True, text=True, check=True).stdout)
@@ -162,6 +138,123 @@ def merge(args, run=subprocess.run):
         return 1
 
 
+FAILED_LINE = re.compile(r"FAIL:|ERROR:|Error")
+
+
+def _failed_log_lines(run, link):
+    match = re.search(r"/runs/(\d+)", link or "")
+    if not match:
+        return []
+    log = run(["gh", "run", "view", match[1], "--log-failed"], capture_output=True, text=True).stdout
+    return [line.strip() for line in log.splitlines() if FAILED_LINE.search(line)]
+
+
+def ci_merge(args, run=subprocess.run):
+    if len(args) != 2 or not args[0].isdigit() or not re.fullmatch(r"[0-9a-f]{40}", args[1]):
+        print("usage: almanac ci-merge PR_NUMBER HEAD_SHA", file=sys.stderr)
+        return 2
+    number, sha = args
+    try:
+        def checks_now():
+            return json.loads(run(["gh", "pr", "checks", number, "--json", "name,bucket,link"],
+                                  capture_output=True, text=True).stdout or "[]")
+        for _ in range(20):
+            if checks_now():
+                break
+            time.sleep(15)
+        run(["gh", "pr", "checks", number, "--watch"], capture_output=True, text=True)
+        checks = checks_now()
+        head = json.loads(run(["gh", "pr", "view", number, "--json", "headRefOid"],
+                              capture_output=True, text=True, check=True).stdout)["headRefOid"]
+        failing = [c for c in checks if c["bucket"] != "pass"]
+        if not checks or failing:
+            for check in failing or [{"name": "no checks reported", "link": ""}]:
+                print(f"FAILED {check['name']}")
+                for line in _failed_log_lines(run, check.get("link")):
+                    print(line)
+            return 1
+        if head != sha:
+            print(f"PR head moved to {head[:7]}; not merging {sha[:7]}.", file=sys.stderr)
+            return 1
+        if run(["gh", "pr", "merge", number, "--merge", "--match-head-commit", sha]).returncode:
+            return 1
+        print(f"#{number} merged at {sha[:7]}")
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+        print(f"Cannot verify PR for shipment: {exc}", file=sys.stderr)
+        return 1
+
+
+def review_pass(args, run=subprocess.run):
+    head = run(["git", "rev-parse", "HEAD"], capture_output=True, text=True)
+    sha = head.stdout.strip()
+    if head.returncode or not re.fullmatch(r"[0-9a-f]{40}", sha):
+        print("Cannot read the current commit.", file=sys.stderr)
+        return 1
+    folder = config.home() / "reviews"
+    if not (folder / (sha + ".red")).is_file():
+        print(f"Run `almanac red-check BASE` first: no red record for {sha[:7]}.", file=sys.stderr)
+        return 1
+    folder.mkdir(exist_ok=True)
+    (folder / sha).write_text("pass", encoding="utf-8")
+    print(f"review recorded for {sha[:7]}")
+    return 0
+
+
+def red_check(args, run=subprocess.run, cwd=None):
+    if len(args) != 1:
+        print("usage: almanac red-check BASE_SHA", file=sys.stderr)
+        return 2
+    base = args[0]
+
+    def git(*cmd):
+        return run(["git", *cmd], cwd=cwd, capture_output=True, text=True)
+
+    if git("status", "--porcelain").stdout.strip():
+        print("Commit or stash all changes before red-check.", file=sys.stderr)
+        return 1
+    sha = git("rev-parse", "HEAD").stdout.strip()
+    top = git("rev-parse", "--show-toplevel")
+    diff = git("diff", "--name-only", base, "HEAD")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha) or top.returncode or diff.returncode:
+        print(f"Cannot compare {base} with HEAD.", file=sys.stderr)
+        return 1
+    root = Path(top.stdout.strip())
+    changed = diff.stdout.split()
+    sources = [p for p in changed if p.endswith(".py") and not p.startswith("tests/")]
+    modules = [Path(p).stem for p in changed if p.startswith("tests/test_") and p.endswith(".py")]
+    record = config.home() / "reviews" / (sha + ".red")
+    if sources and not modules:
+        print("no changed test covers the changed source", file=sys.stderr)
+        return 1
+    if not sources:
+        print("nothing to turn red: no changed source file with a changed test")
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text("nothing to turn red", encoding="utf-8")
+        return 0
+    existed = [p for p in sources if git("cat-file", "-e", f"{base}:{p}").returncode == 0]
+    try:
+        if existed:
+            git("checkout", base, "--", *existed)
+        for p in sources:
+            if p not in existed:
+                (root / p).unlink(missing_ok=True)
+        result = run([sys.executable, "-m", "unittest", *modules], cwd=str(root / "tests"),
+                     env=dict(os.environ, PYTHONPATH=str(root / "src"), PYTHONDONTWRITEBYTECODE="1"),
+                     capture_output=True, text=True)
+    finally:
+        git("checkout", "HEAD", "--", *sources)
+    if result.returncode == 0:
+        print("no test failed without the fix")
+        return 1
+    for line in result.stderr.splitlines():
+        if line.startswith(("FAIL:", "ERROR:")):
+            print(line)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("red", encoding="utf-8")
+    return 0
+
+
 def mode_file(event):
     key = hashlib.sha256(event["session_id"].encode()).hexdigest()
     return config.home() / "inspections" / "sessions" / key
@@ -169,19 +262,18 @@ def mode_file(event):
 
 def selected_target(selection, event):
     selector = selection.get("target", "")
-    if re.fullmatch(r"[\w.-]+/[\w.-]+#[1-9]\d*", selector):
+    if re.fullmatch(TARGET, selector):
         return selector.lower()
-    kind = "issue" if selection["mode"] == "issue" else "pr"
     if selector.startswith("-"):
         raise ValueError("Invalid inspection target.")
-    command = ["gh", kind, "view"]
+    command = ["gh", "pr", "view"]
     if selector:
         command.append(selector.lstrip("#"))
     fetched = subprocess.run([*command, "--json", "url"], cwd=event.get("cwd"),
                              capture_output=True, text=True, timeout=8)
     if fetched.returncode == 0:
         url = json.loads(fetched.stdout)["url"]
-        match = re.fullmatch(r"https://[^/]+/([\w.-]+/[\w.-]+)/(?:pull|issues)/([1-9]\d*)/?", url)
+        match = re.fullmatch(r"https://[^/]+/([\w.-]+/[\w.-]+)/pull/([1-9]\d*)/?", url)
         if match:
             return f"{match[1]}#{match[2]}".lower()
     raise ValueError("Cannot resolve the selected PR or issue. Use OWNER/REPO#NUMBER.")
@@ -192,27 +284,24 @@ def enforce_delivery(event, command):
     if not path.is_file():
         return
     selection = json.loads(path.read_text(encoding="utf-8"))
-    mode = selection["mode"]
     if re.search(r"(?:^|[;&|]\s*)(?:rtk\s+)?gh(?:\.exe)?\s+pr\s+merge\b", command, re.I):
         raise ValueError("Use the checked inspect-merge command for an inspected delivery.")
-    launch = re.search(r"\balmanac(?:\.exe)?\s+inspect-merge\s+(\S+)\s+([^\s;&|]+)", command, re.I)
-    if launch:
-        target = launch[2].strip("'\"").lower()
-        if mode not in ("ship", "two-pass") or launch[1] != mode or selected_target(selection, event) != target:
-            raise ValueError("Shipment must match the selected inspection mode and PR.")
+    launch = re.search(r"\balmanac(?:\.exe)?\s+inspect-merge\s+([^\s;&|]+)", command, re.I)
+    if launch and selected_target(selection, event) != launch[1].strip("'\"").lower():
+        raise ValueError("Shipment must match the selected PR.")
 
 
 
 def hook(event):
     if event.get("hook_event_name") == "UserPromptSubmit":
         prompt = event.get("prompt", "")
-        match = re.match(r"^/(?:almanac:)?inspect\s+(ship|review|two-pass|ci|issue)(?:\s|$)", prompt.strip())
+        match = re.match(r"^/(?:almanac:)?inspector(?:\s|$)", prompt.strip())
         path = mode_file(event)
         if match:
             path.parent.mkdir(parents=True, exist_ok=True)
             suffix = prompt.strip()[match.end():].strip().split()
             target = suffix[0] if suffix else ""
-            path.write_text(json.dumps({"mode":match[1], "target":target, "explicit":True}), encoding="utf-8")
+            path.write_text(json.dumps({"target":target, "explicit":True}), encoding="utf-8")
         else:
             path.unlink(missing_ok=True)
         return
@@ -224,34 +313,35 @@ def hook(event):
     if tool in ("Agent", "Task"):
         if inp.get("subagent_type") in NAME:
             line = inp.get("prompt", "").partition("\n")[0].strip()
-            mode, stage = request(line)
+            request(line)
             path = mode_file(event)
             selection = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-            target = line.split()[2]
+            target = line.split()[1]
             if selection.get("explicit"):
-                if selection["mode"] != mode:
-                    raise ValueError("Use the inspection mode selected by the owner.")
                 if selected_target(selection, event) != target.lower():
                     raise ValueError("Use the repository and number selected by the owner.")
             if inp.get("model"):
                 raise ValueError("Use the inspector's configured model.")
-            primary = saved(line.rsplit(" ", 1)[0] + " primary") if stage == "challenge" else None
-            if mode in ("review", "ship", "two-pass"):
-                try:
-                    prior = saved(line)
-                except (OSError, ValueError, KeyError, TypeError):
-                    prior = None
-                if prior and (stage == "primary" or prior.get("primary") == primary):
-                    raise ValueError("A matching PASS already exists. Reuse its evidence.")
+            try:
+                saved(line)
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            else:
+                raise ValueError("A matching PASS already exists. Reuse its evidence.")
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({**selection, "mode": mode, "target": target}), encoding="utf-8")
+            path.write_text(json.dumps({**selection, "target": target}), encoding="utf-8")
         return
     if event.get("agent_type") not in NAME:
         return
-    if tool == "SubagentHandback":
-        record(event, original(event), inp.get("message", ""))
-    elif event.get("hook_event_name") == "SubagentStop":
+    if tool != "SubagentHandback" and event.get("hook_event_name") != "SubagentStop":
+        return
+    try:
         line = original(event)
+    except ValueError:
+        return
+    if tool == "SubagentHandback":
+        record(event, line, inp.get("message", ""))
+    else:
         # A hand-back can already have delivered the report before the closing text.
         path = receipt(line)
         if not event.get("last_assistant_message", "").lstrip().startswith("{") and path.exists() and json.loads(path.read_text(encoding="utf-8")).get("agent") == event["agent_id"]:

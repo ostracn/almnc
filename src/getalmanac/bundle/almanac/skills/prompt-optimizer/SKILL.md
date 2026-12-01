@@ -1,6 +1,6 @@
 ---
 name: prompt-optimizer
-description: Rewrite a draft prompt with intent, scope and missing context filled in; use when the owner asks to improve a prompt, not to run the task.
+description: Runs on every owner prompt to sharpen it (intent, scope, missing context in a few lines) before the task is done, not instead of it; also rewrites a draft prompt on request.
 ---
 
 # Prompt Optimizer
@@ -66,10 +66,10 @@ Map intent and scope to what is installed:
 | Refactor | `almanac:handyman`, `almanac:builder` | `orch-pipeline` |
 | Research | `almanac:surveyor` | `search-first`, `iterative-retrieval` |
 | Testing | `almanac:planner`, `almanac:builder` | `python-testing` |
-| Review | `/inspect` | its safety checks |
+| Review | `almanac:reviewer` | its safety checks |
 
 Add language skills by stack (for example `python-testing` for Python) and
-`almanac:inspect` on the diff.
+`almanac:reviewer` on the diff.
 
 ### Phase 4: Missing context detection
 
@@ -112,7 +112,7 @@ if you want execution instead of prompt optimization."
 Draft: "add login to the app". Diagnosis: no stack, no acceptance criteria, no
 scope boundary, and login touches a security trigger. The rewrite names the
 detected stack, lists acceptance criteria (valid login, invalid login, lockout),
-routes through `orch-pipeline`, calls for the safety checks of `almanac:inspect`, and says
+routes through `orch-pipeline`, calls for the safety checks of `almanac:reviewer`, and says
 what is out of scope (password reset, social login).
 
 ## Related

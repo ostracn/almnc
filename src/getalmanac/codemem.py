@@ -449,6 +449,9 @@ def _imports(store, project, top, since):
             with open(path, encoding="utf-8", errors="replace") as handle:
                 source = handle.read()
             links = _py_links(top, path, source) if path.endswith(".py") else _js_links(path, source)
+        except FileNotFoundError:
+            store.run("delete from coderel where project = ? and src = ?", (project, path))
+            continue
         except (OSError, SyntaxError, ValueError, RecursionError) as exc:
             report.log_error("codemem:imports", exc)
             links = ()  # a file that no longer parses has no links

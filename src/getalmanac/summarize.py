@@ -127,6 +127,15 @@ def _headers(sent) -> dict:
     return dict(out, **{"content-type": "application/json", "accept-encoding": "identity"})
 
 
+def _login(ctx):
+    """The headers to call with: the request's login, or the first fallback that is not cooling when it is. None when none is free."""
+    token = ctx.headers.get("authorization", "")[7:].strip()
+    if not accounts.cooling_until(token):
+        return ctx.headers
+    alt = accounts.alternative(ctx.cfg, token) if getattr(ctx, "cfg", None) else None
+    return dict(ctx.headers, authorization="Bearer " + alt[1]) if alt else None
+
+
 def _identity(orig) -> list:
     """Claude Code's own first system block: a subscription login may only be used with it."""
     system = orig.get("system")
@@ -194,7 +203,7 @@ def outline_lines(ctx, orig, kind, text, timeout=SYNTH_TIMEOUT):
     cfg, store = ctx.cfg["memory"], ctx.state
     if not (cfg["enabled"] and cfg["summary_model"]):
         return [], "off"
-    if accounts.cooling_until(ctx.headers.get("authorization", "")[7:].strip()):
+    if _login(ctx) is None:
         return [], "cooling"
     if paused_until(store):
         return [], "paused"
@@ -220,15 +229,20 @@ def call(ctx, body, timeout=TIMEOUT, seen=None):
     The HTTP status, if one came back, goes in `seen`.
     """
     store = ctx.state
+    headers = _login(ctx)
+    if headers is None:
+        return None
     conn = ctx.proxy.connect()
     conn.timeout = timeout
     try:
-        conn.request("POST", ctx.proxy.base + PATH, json.dumps(body).encode(), _headers(ctx.headers))
+        conn.request("POST", ctx.proxy.base + PATH, json.dumps(body).encode(), _headers(headers))
         resp = conn.getresponse()
         data = resp.read()
         if seen is not None:
             seen["status"] = resp.status
-        if resp.status in PAUSE_ON:
+        if getattr(ctx, "cfg", None) and accounts.is_limit(resp.status, data, resp.getheader):
+            accounts.mark(ctx.cfg, headers["authorization"][7:].strip(), accounts.reset_at(ctx.cfg, resp.getheader, data))
+        elif resp.status in PAUSE_ON:
             store.put("summary:pause", time.time() + PAUSE_SECONDS)
         if resp.status != 200:
             return None
@@ -306,7 +320,7 @@ class SummaryLayer:
         cfg, store = ctx.cfg["memory"], ctx.state
         if not (cfg["enabled"] and cfg["summary_model"]):
             return
-        if accounts.cooling_until(ctx.headers.get("authorization", "")[7:].strip()):  # this login is out of usage: do not make it worse
+        if _login(ctx) is None:  # every login is out of usage: do not make it worse
             return
         rows = self.memory.store.run("select id, turns, sumturns from convo where lane = ?", (ctx.lane,))
         if not rows or rows[0]["turns"] < 2 or rows[0]["sumturns"] >= rows[0]["turns"]:  # one exchange has its own summary already
@@ -501,6 +515,8 @@ def refine(memory, cfg, project=None, limit=None, dry_run=False, say=print, fact
         report["stopped"] = "paused until " + time.strftime("%H:%M", time.localtime(paused_until(state)))
     folder = profile.user_dir()
     tok = accounts.token(folder)
+    alt = accounts.alternative(cfg, tok) if tok and accounts.cooling_until(tok) else None
+    tok = alt[1] if alt else tok
     if not report["stopped"] and not tok:
         report["stopped"] = f"no valid login in {folder} (run `claude` and log in there)"
     upstream = _Upstream()
@@ -511,7 +527,7 @@ def refine(memory, cfg, project=None, limit=None, dry_run=False, say=print, fact
     if report["stopped"]:
         say("stopped: " + report["stopped"])
         return report
-    layer, ctx = SummaryLayer(memory), _Ask(state, upstream, tok)
+    layer, ctx = SummaryLayer(memory), _Ask(state, upstream, tok, cfg)
     orig = {"system": IDENTITY}
     for n, node_id in enumerate(ids, 1):
         if not reserve(state, None if explicit else cfg["memory"]["summary_daily_calls"]):  # an explicit --limit may pass the cap
@@ -574,6 +590,8 @@ def backfill(memory, cfg, project=None, limit=None, dry_run=False, say=print) ->
         report["stopped"] = "paused until " + time.strftime("%H:%M", time.localtime(paused_until(state)))
     folder = profile.user_dir()
     tok = accounts.token(folder)
+    alt = accounts.alternative(cfg, tok) if tok and accounts.cooling_until(tok) else None
+    tok = alt[1] if alt else tok
     if not report["stopped"] and not tok:
         report["stopped"] = f"no valid login in {folder} (run `claude` and log in there)"
     upstream = _Upstream()

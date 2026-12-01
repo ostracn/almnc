@@ -38,6 +38,10 @@ class Case(unittest.TestCase):
 
 
 class SkillTest(Case):
+    def setUp(self):
+        super().setUp()
+        self.rig.cfg["skills"]["skill_window"] = 0
+
     def test_a_sub_agent_lists_names_only_and_the_main_thread_keeps_stubs(self):
         sub = startup.parse_listing(self.send(body("explore it"))["messages"][1]["content"][0]["text"])[2]
         self.assertEqual([n for n, _ in sub], list(SKILLS))
