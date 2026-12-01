@@ -70,7 +70,7 @@ class InspectTest(unittest.TestCase):
 
     def test_code_pass_requires_a_confirmed_source(self):
         for sources in ([], ["unread.py"]):
-            with self.assertRaisesRegex(ValueError, "successfully opened"):
+            with self.assertRaisesRegex(ValueError, "successfully opened with Read"):
                 self.report(sources=sources)
 
     def test_result_prints_the_saved_report(self):
@@ -332,3 +332,52 @@ class RedCheckTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertFalse(self.record(head).exists())
         self.assertTrue((self.repo / "scratch.txt").is_file())
+
+
+class CitedSourcesTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, ALMANAC_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.root = Path(tmp.name)
+        self.line = "INSPECT example/app#7 " + "a" * 40 + " " + "b" * 40
+
+    def run_record(self, calls, sources):
+        messages = [{"role": "user", "content": self.line}]
+        for number, (name, tool_input, content, is_error) in enumerate(calls):
+            ident = "t%d" % number
+            messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": ident, "name": name, "input": tool_input}]})
+            messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": ident, "content": content, "is_error": is_error}]})
+        transcript = self.root / "t.jsonl"
+        transcript.write_text("\n".join(json.dumps({"message": m}) for m in messages))
+        evidence = {k: "checked" for k in ins.FIELDS}
+        report = json.dumps(dict(request=self.line, verdict="PASS", evidence=evidence, sources=sources))
+        ins.record({"agent_id": "t", "agent_transcript_path": str(transcript)}, self.line, report)
+
+    def test_read_path_is_compared_normalized(self):
+        target = str(self.root / "sub" / "a.py")
+        cited = str(self.root / "sub" / "x" / ".." / "a.py").replace("\\", "/")
+        if os.name == "nt":
+            cited = cited.swapcase()
+        self.run_record([("Read", {"file_path": target}, "text", False)], [cited])
+
+    def test_grep_match_counts_as_read(self):
+        target = str(self.root / "a.py")
+        other = str(self.root / "b.py")
+        self.run_record([("Grep", {"pattern": "x"}, "Found 2 files\n%s\n%s" % (target, other), False)], [target, other])
+        self.run_record([("Grep", {"pattern": "x", "output_mode": "content"}, "%s:12:x = 1\n%s-13-y = 2" % (target, target), False)], [target])
+
+    def test_grep_without_match_or_with_error_does_not_count(self):
+        target = str(self.root / "a.py")
+        for content, is_error in (("No matches found", False), (target, True)):
+            with self.assertRaises(ValueError):
+                self.run_record([("Grep", {"pattern": "x"}, content, is_error)], [target])
+
+    def test_rejection_lists_the_unmatched_paths(self):
+        read = str(self.root / "a.py")
+        with self.assertRaises(ValueError) as caught:
+            self.run_record([("Read", {"file_path": read}, "text", False)], [read, "ghost.py"])
+        self.assertIn("ghost.py", str(caught.exception))
+        self.assertNotIn(read, str(caught.exception))
