@@ -796,7 +796,7 @@ The architect in PLAN mode assigns each builder a verifiable change and exclusiv
 
 ### Agent tools and test ownership
 
-Except for the edit-only builder, shipped agents can use Skill, native file reads and search, and the Almanac MCP
+Except for the builder, shipped agents can use Skill, native file reads and search, and the Almanac MCP
 read tools. code_search and code_read return source committed at HEAD under the
 current repository directory. Use Grep and Read for working-tree edits. Code
 history and dependency lookup remain available through code_history and code_related.
@@ -805,7 +805,7 @@ lead manages pins and Opus review verdicts. The generated profile allows the
 named Almanac tools when memory tools are enabled. User ask and deny rules
 still apply. A new Almanac launch regenerates the profile.
 The optional memory.review_gate Stop hook is off by default.
-Builders use Read, Edit and Write, plus memory_search and memory_read. The lead runs targeted tests; CI runs the full suite.
+Builders use Read, Edit, Write and Bash, plus memory_search and memory_read. A builder runs only the test modules its brief names; CI runs the full suite.
 
 ### Independent PR inspection
 
