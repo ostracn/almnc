@@ -11,6 +11,7 @@ NEW_KEY = "git:github.com/vssehdave/almnc"
 NEW_NAME = "almnc"
 LOCK_NAME = ".almnc.migrate.lock"
 LOCK_WAIT_SECONDS = 10
+LOCK_STALE_SECONDS = 600
 LOCK_POLL_SECONDS = 0.05
 OLD_DB = "almanac.db"
 NEW_DB = "almnc.db"
@@ -21,8 +22,7 @@ def move_legacy(home: Path) -> None:
     if not old.is_dir() or home.exists():
         return
     lock = home.parent / LOCK_NAME
-    if not _acquire(lock):
-        return
+    _acquire(lock)
     try:
         if old.is_dir() and not home.exists():
             _move(home, old)
@@ -30,16 +30,29 @@ def move_legacy(home: Path) -> None:
         lock.unlink(missing_ok=True)
 
 
-def _acquire(lock: Path) -> bool:
+def _acquire(lock: Path) -> None:
     deadline = time.monotonic() + LOCK_WAIT_SECONDS
     while True:
         try:
             os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
-            return True
+            return
         except FileExistsError:
+            if _is_stale(lock):
+                lock.unlink(missing_ok=True)
+                continue
             if time.monotonic() >= deadline:
-                return False
+                print(f"Almnc: another process holds {lock}. Wait for it to finish, or delete that file if no "
+                      f"almanac process is running. Your data is still in {lock.parent / '.almanac'}.",
+                      file=sys.stderr)
+                raise SystemExit(1)
             time.sleep(LOCK_POLL_SECONDS)
+
+
+def _is_stale(lock: Path) -> bool:
+    try:
+        return time.time() - lock.stat().st_mtime > LOCK_STALE_SECONDS
+    except FileNotFoundError:
+        return False
 
 
 def _move(home: Path, old: Path) -> None:
