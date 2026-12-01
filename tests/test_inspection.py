@@ -263,6 +263,22 @@ ADD_TEST = "import unittest\nfrom pkg_rc.m import add\n\n\nclass AddTest(unittes
 TRUE_TEST = "import unittest\n\n\nclass TrueTest(unittest.TestCase):\n    def test_true(self):\n        self.assertTrue(True)\n"
 
 
+NEW_SOURCE = """NAME = 'moved'
+
+
+def hello():
+    return NAME.upper()
+"""
+NEW_TEST = """import unittest
+from pkg_rc.n import hello
+
+
+class HelloTest(unittest.TestCase):
+    def test_hello(self):
+        self.assertEqual(hello(), 'MOVED')
+"""
+
+
 class RedCheckTest(unittest.TestCase):
     def setUp(self):
         home = tempfile.TemporaryDirectory()
@@ -388,6 +404,46 @@ class RedCheckTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertFalse(self.record(head).exists())
         self.assertTrue((self.repo / "scratch.txt").is_file())
+
+    def rename_source(self):
+        self.git("rm", "-q", "src/pkg_rc/m.py")
+        self.write("src/pkg_rc/n.py", NEW_SOURCE)
+        self.write("tests/test_n.py", NEW_TEST)
+        return self.commit("move m to n")
+
+    def test_a_source_absent_from_one_side_leaves_the_tree_clean(self):
+        self.rename_source()
+        code, _ = self.check([self.base])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.status(), "")
+        self.assertTrue((self.repo / "src/pkg_rc/n.py").is_file())
+        self.assertFalse((self.repo / "src/pkg_rc/m.py").exists())
+
+    def test_the_tree_is_restored_when_the_test_run_raises(self):
+        self.rename_source()
+
+        def run(cmd, **kw):
+            if cmd[1:3] == ["-m", "unittest"]:
+                raise RuntimeError("runner died")
+            return subprocess.run(cmd, **kw)
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(RuntimeError):
+                ins.red_check([self.base], run=run, cwd=str(self.repo))
+        self.assertEqual(self.status(), "")
+        self.assertTrue((self.repo / "src/pkg_rc/n.py").is_file())
+
+    def test_a_failed_restore_exits_non_zero_with_a_message(self):
+        self.fix_with_test()
+
+        def run(cmd, **kw):
+            if cmd[:3] == ["git", "checkout", "HEAD"]:
+                return subprocess.CompletedProcess(cmd, 1, "", "error: pathspec did not match")
+            return subprocess.run(cmd, **kw)
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = ins.red_check([self.base], run=run, cwd=str(self.repo))
+        self.assertNotEqual(code, 0)
+        self.assertTrue(err.getvalue().strip())
 
 
 class CitedSourcesTest(unittest.TestCase):
