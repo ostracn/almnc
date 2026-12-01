@@ -79,6 +79,7 @@ STUB = ("[Almnc removed this tool result to keep the turn inside the context win
 STUB_RAW = ("[Almnc removed this tool result ({n} characters). "
             "Read it back with the almnc memory_read tool: {{\"result\": \"{id}\"}}]")
 NO_TEXT = "(this result held no text, for example only an image, so nothing was kept)"
+CLEARED_TEXT = "[Old tool result content cleared]"
 MIN_STUB = 2000  # characters: a smaller tool result is not worth a stub
 FLOOR_KEEP = 4  # a long turn never keeps fewer than this many of its newest results
 RELIEF_TO = 0.75  # a pass frees room down to this share of the limit, so the next request needs no second pass
@@ -388,6 +389,10 @@ def _size(content) -> int:
 RETRY_AFTER = 40  # messages: a refused compaction is tried again after this much growth, since Claude Code's own is off
 
 
+def _cleared(content) -> bool:
+    return content == CLEARED_TEXT
+
+
 def blocked(ctx, messages) -> bool:
     """True while a refusal of this conversation's compacted form still holds. It lapses after RETRY_AFTER more messages,
     so a long conversation is never left with no compaction at all (an old mark without a count lapses at once)."""
@@ -673,7 +678,7 @@ class CompactLayer:
                     count += 1
                     continue
                 text = result_text(block)
-                if later[i] < after or len(text) <= over:
+                if not _cleared(block.get("content")) and (later[i] < after or len(text) <= over):
                     continue
                 n = len(text)
                 if "{id}" in tpl and not self.memory.has_raw(ctx.lane, uid):
