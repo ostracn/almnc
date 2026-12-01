@@ -31,16 +31,10 @@ def find_claude():
     return None
 
 
-def own_context(env: dict, cfg) -> dict:
-    """Switch off Claude Code's own auto-compaction, when Almnc keeps the context (compaction on, `own_the_context`)."""
-    if cfg and cfg["compaction"]["enabled"] and cfg["compaction"]["own_the_context"]:
-        env["DISABLE_AUTO_COMPACT"] = "1"
-    return env
-
-
 def child_env(url: str, parent=None, cfg=None) -> dict:
     """Claude Code's environment. Its login is left alone: no key or token is set here."""
-    env = own_context(dict(os.environ if parent is None else parent), cfg)
+    env = dict(os.environ if parent is None else parent)
+    env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] = "50"
     env["ANTHROPIC_BASE_URL"] = url
     # A custom base URL makes Claude Code hide model features it cannot verify through
     # a gateway. This relay changes none of them, so say it is the first-party API.
@@ -124,7 +118,7 @@ def https_session(cfg):
 
 def https_env(session, port: int, parent=None, cfg=None) -> dict:
     """Claude Code's environment in HTTPS-proxy mode: its base URL untouched, this proxy as HTTPS_PROXY."""
-    env = own_context(dict(os.environ if parent is None else parent), cfg)
+    env = dict(os.environ if parent is None else parent, CLAUDE_AUTOCOMPACT_PCT_OVERRIDE="50")
     for name in ("ANTHROPIC_BASE_URL", "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL", "https_proxy", "no_proxy"):
         env.pop(name, None)
     if cfg and cfg.get("code_mode"):
