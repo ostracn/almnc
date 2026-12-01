@@ -215,10 +215,15 @@ def hook(event):
         return
     if event.get("agent_type") not in NAME:
         return
-    if tool == "SubagentHandback":
-        record(event, original(event), inp.get("message", ""))
-    elif event.get("hook_event_name") == "SubagentStop":
+    if tool != "SubagentHandback" and event.get("hook_event_name") != "SubagentStop":
+        return
+    try:
         line = original(event)
+    except ValueError:
+        return
+    if tool == "SubagentHandback":
+        record(event, line, inp.get("message", ""))
+    else:
         # A hand-back can already have delivered the report before the closing text.
         path = receipt(line)
         if not event.get("last_assistant_message", "").lstrip().startswith("{") and path.exists() and json.loads(path.read_text(encoding="utf-8")).get("agent") == event["agent_id"]:

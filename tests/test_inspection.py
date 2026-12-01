@@ -56,6 +56,17 @@ class InspectTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ins.request(line)
 
+    def test_old_line_in_flight_does_not_trap_the_inspector_at_stop(self):
+        old = "INSPECT review example/app#7 " + "a"*40 + " " + "b"*40 + " primary"
+        transcript = self.root / "old.jsonl"
+        transcript.write_text(json.dumps({"message": {"role": "user", "content": old + "\n" + "Packet"}}))
+        event = dict(self.session, agent_type="almanac:inspector", agent_id="old",
+                     agent_transcript_path=str(transcript), hook_event_name="SubagentStop",
+                     last_assistant_message="{}")
+        ins.hook(event)
+        ins.hook(dict(event, tool_name="SubagentHandback", tool_input={"message": "{}"}))
+        self.assertEqual(list((self.root / "inspections").glob("v3/*")), [])
+
     def test_code_pass_requires_a_confirmed_source(self):
         for sources in ([], ["unread.py"]):
             with self.assertRaisesRegex(ValueError, "successfully opened"):
