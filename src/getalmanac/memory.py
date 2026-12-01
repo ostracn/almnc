@@ -664,7 +664,8 @@ class Memory:
                     continue
                 if old:
                     self._drop_nodes([old[0]["id"]])
-                    library.drop_from_seq(self.store, convo["id"], seq)
+                    if assign is not None:  # transcript replay rebuilds the tool history for this position
+                        library.drop_from_seq(self.store, convo["id"], seq)
                     touched.add(old[0]["parent"])
                 leaf, topic = self._store_leaf(convo, last_project, seq, record, group(seq))
                 touched.add(topic)
