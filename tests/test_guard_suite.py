@@ -31,6 +31,29 @@ class SuiteGuard(unittest.TestCase):
                         "pytest tests/test_x.py::T::test_a"):
             self.assertEqual(run("Bash", command)[0], 0, command)
 
+    def test_bare_and_spaced_discovery_is_blocked(self):
+        for command in ("python -m unittest", "py -m unittest -v", "python -m unittest   discover",
+                        "cd tests && python -m unittest -v", "rtk python -m unittest"):
+            self.assertEqual(run("Bash", command)[0], 2, command)
+
+    def test_targeted_pytest_is_allowed(self):
+        for command in ("pytest -k name", "pytest tests", "pytest tests\\test_x.py", "pytest -q -m slow",
+                        "python -m pytest tests/test_x.py"):
+            self.assertEqual(run("Bash", command)[0], 0, command)
+        self.assertEqual(run("Bash", "pytest -q -x")[0], 2)
+
+    def test_mentions_are_not_commands(self):
+        for command in ('git commit -m "unittest discover"', 'grep "gh pr merge" x',
+                        'echo "python -m unittest; pytest"',
+                        "git commit -m 'run gh pr merge; python -m unittest'"):
+            code, out, _ = run("Bash", command)
+            self.assertEqual((code, out), (0, ""), command)
+
+    def test_commands_after_operators_are_still_checked(self):
+        self.assertIn("ask", run("Bash", "cd x && gh pr merge 1")[1])
+        self.assertIn("ask", run("Bash", "rtk gh pr merge 1")[1])
+        self.assertEqual(run("Bash", "git status; python -m unittest discover")[0], 2)
+
     def test_pr_merge_asks_for_permission(self):
         code, out, _ = run("Bash", "gh pr merge 170 --merge")
         self.assertEqual(code, 0)

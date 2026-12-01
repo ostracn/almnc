@@ -1,4 +1,5 @@
 """PreToolUse: run only the test modules that cover a change; merge through the inspector."""
+import shlex
 import sys
 
 import guardlib
@@ -7,21 +8,56 @@ FULL_SUITE = "Run only the test modules that cover the change; CI runs the full 
 MERGE = "Run the almanac:reviewer skill before merging. Use `almanac inspect-merge` when the inspector has passed so the reviewed head and CI are checked."
 
 
-def _targets_test(tokens):
-    return any(t.endswith(".py") or "tests/" in t or "::" in t for t in tokens)
+OPERATORS = {"&&", "||", ";", "|", "&"}
+PYTHON_NAMES = ("python", "python3", "py")
+
+
+def _segments(command):
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        tokens = list(lexer)
+    except ValueError:
+        tokens = command.split()
+    segment = []
+    for token in tokens:
+        if token in OPERATORS:
+            yield segment
+            segment = []
+        else:
+            segment.append(token)
+    yield segment
+
+
+def _runner_args(words, module):
+    if words[:1] == [module]:
+        return words[1:]
+    if len(words) >= 3 and words[0] in PYTHON_NAMES and words[1:3] == ["-m", module]:
+        return words[3:]
+    return None
+
+
+def _runs_whole_suite(words):
+    unittest_args = _runner_args(words, "unittest")
+    if unittest_args is not None:
+        paths = [word for word in unittest_args if not word.startswith("-")]
+        return not paths or paths[0] == "discover"
+    pytest_args = _runner_args(words, "pytest")
+    if pytest_args is not None:
+        return not any(not word.startswith("-") or word.split("=")[0] in ("-k", "-m") for word in pytest_args)
+    return False
 
 
 def check(tool_name, tool_input, payload):
     if tool_name not in ("Bash", "PowerShell") or payload.get("agent_type"):
         return None
-    command = str(tool_input.get("command") or "")
-    tokens = command.split()
-    if "unittest discover" in command:
-        return FULL_SUITE
-    if "pytest" in tokens and not _targets_test(tokens):
-        return FULL_SUITE
-    if "gh pr merge" in command:
-        return {"ask": MERGE}
+    for words in _segments(str(tool_input.get("command") or "")):
+        if words[:1] == ["rtk"]:
+            words = words[1:]
+        if _runs_whole_suite(words):
+            return FULL_SUITE
+        if words[:3] == ["gh", "pr", "merge"]:
+            return {"ask": MERGE}
     return None
 
 
