@@ -18,15 +18,15 @@ def run_raw(script, text):
 
 
 class CombinedGuard(unittest.TestCase):
-    def test_builder_dispatch_does_not_invoke_guard(self):
+    def test_agent_calls_reach_the_brief_guard(self):
         from pathlib import Path
         manifest = json.loads((Path(SCRIPTS).parent / "hooks/hooks.json").read_text())
         matched = set(manifest["hooks"]["PreToolUse"][0]["matcher"].split("|"))
-        self.assertTrue(matched.isdisjoint({"Agent", "Task"}))
+        self.assertIn("Agent", matched)
 
     def test_dispatches_tool_specific_guards(self):
-        self.assertEqual(run("pre_tool.py", "Bash", command='pytest "tests/test sample.py"')[0], 0)
-        self.assertEqual(run("pre_tool.py", "Bash", command="pytest tests/unit")[0], 0)
+        self.assertEqual(run("pre_tool.py", "Bash", command='pytest "tests/test sample.py"', run_in_background=True)[0], 0)
+        self.assertEqual(run("pre_tool.py", "Bash", command="pytest tests/unit")[0], 2)
         self.assertEqual(run("pre_tool.py", "Bash", command="git config core.hooksPath")[0], 0)
         self.assertEqual(run("pre_tool.py", "Bash", command="git commit --no-verify -m test")[0], 2)
         self.assertEqual(run("pre_tool.py", "Bash", command="git status")[0], 0)
