@@ -40,6 +40,7 @@ SIZE_ERROR = re.compile(r"prompt is too long|exceed context limit", re.I)  # a s
 SIZE_LIMIT = re.compile(r"prompt is too long: \d+ tokens > (\d+) maximum")  # the window the upstream really gives
 TEE_LIMIT = 16 * 1024 * 1024
 UPSTREAM_TIMEOUT = 900
+UNIFIED = "anthropic-ratelimit-unified"
 CONNECT_TIMEOUT = 20
 PING_EVERY = 15  # seconds between pings (and connect retries) while a stream waits for the network
 SILENT_LIMIT = 540  # a waiting non-stream request answers before the client's 600 s header wait ends
@@ -769,6 +770,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if ctx and folder:
                     ctx.stats["account"] = {"switched": accounts.name(folder), "reason": "usage limit",
                                             "until": accounts.cooling_until((self.headers.get("authorization") or "")[7:].strip())}
+                if ctx:
+                    ctx.stats["login"] = accounts.name(folder) if folder else "main"
+                    limits = {k.lower()[len(UNIFIED) + 1:]: v for k, v in resp.getheaders()
+                              if k.lower().startswith(UNIFIED + "-")}
+                    if limits:
+                        ctx.stats["limits"] = limits
                 if ctx and ctx.lane and used and resp.status < 400:
                     mark = _login(self.switched[7:] if self.switched else used)
                     if proxy.lane_login.get(ctx.lane) != mark:

@@ -8,8 +8,10 @@ import unittest
 from unittest import mock
 
 from helpers import SESSION, Rig, sse
+from test_accounts import A
+from test_switch_cache import Base as SwitchBase
 
-from getalmnc import cli, launcher, report
+from getalmnc import accounts, cli, launcher, report
 from getalmnc import request as rq
 from getalmnc import sse as sse_mod
 from getalmnc.proxy import FUSE_FOR
@@ -61,6 +63,14 @@ class PassthroughTest(unittest.TestCase):
         self.assertEqual(record["session"], SESSION)
         self.assertEqual(sse_mod.input_tokens(record["usage"]), 100)
         self.assertIn("tool: Bash", record["sections"])
+
+    def test_unified_rate_limit_headers_and_main_login_are_logged(self):
+        limits = {"anthropic-ratelimit-unified-5h-utilization": "0.42", "anthropic-ratelimit-unified-status": "allowed"}
+        self.rig.upstream.respond = lambda req: (200, {"content-type": "text/event-stream", **limits}, sse())
+        self.rig.messages(BODY)
+        record = self.rig.records()[-1]
+        self.assertEqual(record["limits"], {"5h-utilization": "0.42", "status": "allowed"})
+        self.assertEqual(record["login"], "main")
 
     def test_other_paths_are_relayed(self):
         self.rig.upstream.respond = lambda req: (200, {"content-type": "application/json"}, b'{"hello":1}')
@@ -366,3 +376,11 @@ class StaleRetryTest(unittest.TestCase):
     def test_a_closed_kept_alive_connection_is_retried(self):
         import http.client
         self.assertEqual(self._run(http.client.RemoteDisconnected("closed")), 2)
+
+
+class SwitchedLoginTest(SwitchBase):
+    def test_switched_request_logs_the_fallback_login(self):
+        self.limited = {A}
+        rig = self.rig()
+        rig.messages(BODY, extra={"authorization": f"Bearer {A}"})
+        self.assertEqual(rig.records()[-1]["login"], accounts.name(self.work))
