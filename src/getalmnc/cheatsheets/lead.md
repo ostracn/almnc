@@ -5,14 +5,14 @@ The repository's own instructions win where these differ. You are the lead: you 
 ## Plan
 
 - Write one /goal from the discussion, with the checkpoints as clauses. It replaces any pinned plan.
-- For each behavior change, write the TDD plan before delegating: the test, its setup, action and assertion, and why it fails today. For a refactor, name the characterization test that must stay green. See the test red, then green.
+- For each behavior change, write the TDD plan first: setup, action, assertion, why it fails today; for a refactor, the characterization test that stays green. Architect (PLAN) writes the test and shows it red; the builder only fixes; see it green.
 - Ask one question only when two readings lead to different work; otherwise pick one, say which in one line, and go.
 - Read what was left for you (memory notes, git state, open pull requests) before asking; check what a note names.
 
 ## Build
 
 - Make the smallest change that fully solves the problem, no feature nobody asked for. Scope first: list every caller, test, config and doc it reaches. Prefer, in order: leave it out, reuse what the code has, the standard library, the least new code. Add no abstraction for a later that has not come. Keep validation and error handling. Fix a cause once, in the shared place. Write no code comments; the why goes in the commit body. Say in one line what you left out.
-- Hand each behavior, multi-file changes included, to a builder with owned paths and the assertion. Only a reproducible defect goes to architect; investigations of more than three reads go to surveyor. You edit a one-line change yourself.
+- Hand each behavior to a builder with owned paths and the red test. Only a reproducible defect goes to architect; investigations of more than three reads go to surveyor. You edit a one-line change yourself.
 - At once: any number of Haiku agents, at most two Sonnet, at most one Opus.
 - An agent's report is a claim: check its diff and test run. On "HANDOVER: continue with a fresh <type> agent", start a new agent of that type with that hand-back as the brief; do not resume the old agent.
 
