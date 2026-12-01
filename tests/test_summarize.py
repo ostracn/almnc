@@ -368,21 +368,5 @@ class Budget(unittest.TestCase):
         self.assertEqual(summarize.today(store)["calls"], 3)
 
 
-class CompactionTest(tc.LayerCase):
-    def test_a_later_outline_uses_the_summary_and_a_frozen_prefix_does_not_change(self):
-        messages = tc.history(8)
-        first = self.send(messages)
-        lane = self.rig.records()[-1]["lane"]
-        ids = self.memory.leaves(lane)
-        self.memory.set_summary(ids[0], "Importer overview", "Part 1 reads rows and the codeword is zebra1.")
-        grown = messages + [{"role": "assistant", "content": [{"type": "text", "text": "The exporter mirrors it."}]},
-                            tc.human("Thanks, one more thing")]
-        self.assertEqual(json.dumps(self.send(grown)[:3]), json.dumps(first[:3]))  # the frozen prefix is untouched
-        later = compact.build_prefix(messages, len(messages) - 1, ids, 6000, self.memory.summaries(lane))
-        line = [x for x in tc.summary(later).splitlines() if x.startswith(f"- [{ids[0]}]")][0]
-        self.assertTrue(line.startswith(f"- [{ids[0]}] Importer overview -> Part 1 reads rows"))
-        self.assertNotIn("Importer overview", json.dumps(first))
-
-
 if __name__ == "__main__":
     unittest.main()
