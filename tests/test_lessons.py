@@ -4,12 +4,13 @@ import os
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from helpers import Upstream
 from test_cheatsheet import Fresh, claude_system, ctx, transform
 from test_routing import LARGE, body, convo
 
-from getalmanac import config, lessons
+from getalmanac import codemem, config, inspection, lessons
 from getalmanac.memory import Memory
 from getalmanac.store import State, Store
 
@@ -86,6 +87,84 @@ class FreezeTest(Fresh):
         self.state.put("lesson:coder", [OLD, NEW])
         self.assertEqual(self.system("lane-1", turns=2), first)  # byte for byte: the cached prefix holds
         self.assertIn(NEW["cause"], self.system("lane-2"))
+
+
+class FileLessonTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, ALMANAC_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.store = Store(os.path.join(tmp.name, "almanac.db"))
+        self.addCleanup(self.store.close)
+        codemem.setup(self.store)
+        self.memory = Memory(self.store, State(self.store.path.with_name("state.db")))
+        self.addCleanup(self.memory.state.close)
+        self.state = self.memory.state
+        self.parent = self.memory._convo("main-lane", "s", "p", "t")["id"]
+
+    def add(self, lane, kind):
+        return self.memory._convo(lane, "s", "p", "t", parent=self.parent, agent_type=kind)["id"]
+
+    def edit(self, convo, rel, n=1):
+        for i in range(n):
+            self.store.run("insert into codeedit (tool_use_id, ts, project, convo, node, path, kind, tool, status, chash, rel) "
+                           "values (?, 't', 'p', ?, 0, ?, 'edit', 'Edit', 'ok', 'h', ?)",
+                           (f"{convo}-{rel}-{i}", convo, "/w/" + rel, rel))
+
+    def verdict(self, convo):
+        row = self.store.run("select review, review_note, lessoned from convo where id = ?", (convo,))[0]
+        return row["review"], row["review_note"], row["lessoned"]
+
+    def test_a_filed_note_is_distilled_into_the_agents_lesson(self):
+        sub = self.add("sub-lane", "builder")
+        self.edit(sub, "src/x.py")
+        inspection.file_lesson("tests were skipped", ["src/x.py", "tests/test_x.py"])
+        review, note, lessoned = self.verdict(sub)
+        self.assertEqual((review, lessoned), ("reviewed", 0))
+        self.assertIn("tests were skipped", note)
+        reply = {"content": [{"type": "text", "text": json.dumps({"lessons": [NEW]})}],
+                 "usage": {"input_tokens": 5, "output_tokens": 5}}
+        upstream = Upstream(lambda req: (200, {"content-type": "application/json"}, json.dumps(reply).encode()))
+        self.addCleanup(upstream.close)
+        cfg = config.load()
+        cfg["memory"]["summary_model"] = "claude-haiku-5-5"
+        there = SimpleNamespace(cfg=cfg, state=self.state, headers={"authorization": "Bearer t"}, proxy=Proxy(upstream.url))
+        lessons.distil(self.memory, there, {"system": "You are Claude Code."}, self.parent)
+        self.assertEqual(self.state.get("lesson:builder"), [NEW])
+
+    def test_the_agent_with_the_most_edits_gets_the_note(self):
+        few = self.add("few-lane", "coder")
+        many = self.add("many-lane", "builder")
+        self.edit(few, "src/x.py")
+        self.edit(many, "src/x.py", n=2)
+        inspection.file_lesson("tests were skipped", ["src/x.py"])
+        self.assertEqual(self.verdict(many)[0], "reviewed")
+        self.assertEqual(self.verdict(few)[0], "pending")
+
+    def test_a_tie_between_types_changes_nothing(self):
+        a = self.add("a-lane", "builder")
+        b = self.add("b-lane", "coder")
+        self.edit(a, "src/x.py")
+        self.edit(b, "src/x.py")
+        before = (self.verdict(a), self.verdict(b))
+        inspection.file_lesson("tests were skipped", ["src/x.py"])
+        self.assertEqual((self.verdict(a), self.verdict(b)), before)
+
+    def test_no_matching_edit_changes_nothing(self):
+        a = self.add("a-lane", "builder")
+        self.edit(a, "src/x.py")
+        before = self.verdict(a)
+        inspection.file_lesson("tests were skipped", ["src/other.py"])
+        self.assertEqual(self.verdict(a), before)
+
+    def test_a_verdict_already_filed_is_not_replaced(self):
+        a = self.add("a-lane", "builder")
+        self.edit(a, "src/x.py")
+        self.store.run("update convo set review = 'reviewed', review_note = 'earlier' where id = ?", (a,))
+        inspection.file_lesson("tests were skipped", ["src/x.py"])
+        self.assertEqual(self.verdict(a), ("reviewed", "earlier", 0))
 
 
 if __name__ == "__main__":

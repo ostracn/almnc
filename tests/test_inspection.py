@@ -73,6 +73,25 @@ class InspectTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "successfully opened"):
                 self.report(sources=sources)
 
+    def test_a_fail_verdict_files_its_note_as_a_lesson(self):
+        with patch.object(ins, "file_lesson") as filed, patch.object(ins.subprocess, "run", return_value=Mock(stdout="src/x.py\n")) as git:
+            self.report(verdict="FAIL")
+        self.assertEqual(filed.call_args.args, ("test_api.py::test_response verifies this behavior", ["src/x.py"]))
+        self.assertEqual(git.call_args.args[0], ["git", "diff", "--name-only", "a"*40, "b"*40])
+        self.assertEqual(json.loads(ins.receipt(self.line()).read_text(encoding="utf-8"))["report"]["verdict"], "FAIL")
+
+    def test_a_pass_verdict_files_no_lesson(self):
+        with patch.object(ins, "file_lesson") as filed:
+            self.report()
+        filed.assert_not_called()
+
+    def test_a_lesson_error_leaves_the_fail_verdict_saved(self):
+        err = io.StringIO()
+        with patch.object(ins, "file_lesson", side_effect=RuntimeError("boom")), patch.object(ins.subprocess, "run", return_value=Mock(stdout="src/x.py\n")), contextlib.redirect_stderr(err):
+            self.report(verdict="FAIL")
+        self.assertIn("lessons not filed: boom", err.getvalue())
+        self.assertEqual(json.loads(ins.receipt(self.line()).read_text(encoding="utf-8"))["report"]["verdict"], "FAIL")
+
     def test_result_prints_the_saved_report(self):
         self.report()
         out = io.StringIO()
@@ -303,6 +322,30 @@ class RedCheckTest(unittest.TestCase):
         self.assertFalse(self.record(head).exists())
         self.assertEqual(self.status(), "")
         self.assertEqual(self.read("src/pkg_rc/m.py"), BUGGY + "\ndef two(): return 2\n")
+
+    def trivial_test_commit(self):
+        self.write("src/pkg_rc/m.py", BUGGY + "\ndef two(): return 2\n")
+        self.write("tests/test_m.py", TRUE_TEST)
+        return self.commit("add two and a trivial test")
+
+    def test_a_test_that_passes_without_the_fix_files_a_lesson(self):
+        self.trivial_test_commit()
+        with patch.object(ins, "file_lesson") as filed:
+            code, _ = self.check([self.base])
+        self.assertEqual(code, 1)
+        note, changed = filed.call_args.args
+        self.assertIn("did not test the change", note)
+        self.assertIn("test_m", note)
+        self.assertEqual(sorted(changed), ["src/pkg_rc/m.py", "tests/test_m.py"])
+
+    def test_a_lesson_store_error_leaves_the_refusal_unchanged(self):
+        self.trivial_test_commit()
+        err = io.StringIO()
+        with patch.object(ins, "file_lesson", side_effect=RuntimeError("locked")):
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                code = ins.red_check([self.base], cwd=str(self.repo))
+        self.assertEqual(code, 1)
+        self.assertIn("lessons not filed: locked", err.getvalue())
 
     def test_a_docs_only_change_passes_with_a_note(self):
         self.write("README.md", "Docs.\n")
