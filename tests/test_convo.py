@@ -1,6 +1,8 @@
 import http.client
 import json
+import os
 import socket
+import tempfile
 import threading
 import time
 import unittest
@@ -171,6 +173,43 @@ class Mute:
             conn.close()
 
 
+class Recorder:
+    def __init__(self, status=200, body=None):
+        self.status, self.body, self.tokens = status, body or ts.message(json.dumps({"lines": ["a note"]}))[2], []
+
+    def __call__(self):
+        recorder = self
+
+        class Conn:
+            timeout = 0
+
+            def request(self, method, path, data, headers):
+                recorder.tokens.append(headers["authorization"][7:])
+
+            def getresponse(self):
+                class Resp:
+                    status = recorder.status
+
+                    def read(self):
+                        return recorder.body
+
+                    def getheader(self, name, default=None):
+                        return default
+                return Resp()
+
+            def close(self):
+                pass
+        return Conn()
+
+
+def fallback_folder(token):
+    path = tempfile.mkdtemp(prefix="almanac-fb-")
+    with open(os.path.join(path, ".credentials.json"), "w") as handle:
+        json.dump({"claudeAiOauth": {"accessToken": token, "refreshToken": "r",
+                                     "expiresAt": int((time.time() + 3600) * 1000)}}, handle)
+    return path
+
+
 class FakeProxy:
     base = ""
 
@@ -209,6 +248,37 @@ class IdleJobTest(MemoryCase):
             self.layer.close()
             self.assertLess(time.time() - start, 2.0)  # three waits of one second each would take three
         self.assertGreaterEqual(self.mute.accepted, 1)
+
+    def cooling_job(self, lane, fallback):
+        ctx = self.job(lane, "Bearer cooling-token-123")
+        ctx.cfg["accounts"]["fallback"] = [fallback_folder("fallback-token-456")] if fallback else []
+        accounts.mark(ctx.cfg, "cooling-token-123")
+        ctx.proxy.connect = Recorder()
+        return ctx
+
+    def test_outline_lines_use_the_fallback_login_when_the_primary_cools(self):
+        ctx = self.cooling_job("outline", True)
+        lines, why = summarize.outline_lines(ctx, ctx.orig, "append", "some text")
+        self.assertEqual((lines, why), (["a note"], ""))
+        self.assertEqual(ctx.proxy.connect.tokens, ["fallback-token-456"])
+
+    def test_the_idle_summary_uses_the_fallback_login_when_the_primary_cools(self):
+        ctx = self.cooling_job("idleswitch", True)
+        self.layer._idle(summarize.Idle(ctx, ctx.orig))
+        self.assertEqual(ctx.proxy.connect.tokens, ["fallback-token-456"])
+
+    def test_without_a_fallback_a_cooling_login_still_skips(self):
+        ctx = self.cooling_job("nofallback", False)
+        self.assertEqual(summarize.outline_lines(ctx, ctx.orig, "append", "some text"), ([], "cooling"))
+        self.layer._idle(summarize.Idle(ctx, ctx.orig))
+        self.assertEqual(ctx.proxy.connect.tokens, [])
+
+    def test_a_usage_limit_429_marks_the_login_and_does_not_pause(self):
+        ctx = self.job("limit")
+        ctx.proxy.connect = Recorder(429, b'{"error": {"message": "You have hit your usage limit."}}')
+        self.assertEqual(summarize.outline_lines(ctx, ctx.orig, "append", "some text")[1], "status 429")
+        self.assertEqual(summarize.paused_until(self.state), 0)
+        self.assertTrue(accounts.cooling_until("tok-" + "x" * 12))
 
     def test_a_cooling_login_makes_no_call(self):
         ctx = self.job("cool", "Bearer cooling-token-123")
