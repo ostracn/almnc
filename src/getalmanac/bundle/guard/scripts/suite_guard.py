@@ -40,7 +40,8 @@ def _runner_args(words, module):
 def _runs_whole_suite(words):
     unittest_args = _runner_args(words, "unittest")
     if unittest_args is not None:
-        paths = [word for word in unittest_args if not word.startswith("-")]
+        paths = [word for i, word in enumerate(unittest_args)
+                 if not word.startswith("-") and (i == 0 or unittest_args[i - 1] != "-k")]
         return not paths or paths[0] == "discover"
     pytest_args = _runner_args(words, "pytest")
     if pytest_args is not None:

@@ -33,8 +33,12 @@ class SuiteGuard(unittest.TestCase):
 
     def test_bare_and_spaced_discovery_is_blocked(self):
         for command in ("python -m unittest", "py -m unittest -v", "python -m unittest   discover",
-                        "cd tests && python -m unittest -v", "rtk python -m unittest"):
+                        "cd tests && python -m unittest -v", "rtk python -m unittest", "python -m unittest -k name",
+                        "python -m unittest -v -k name"):
             self.assertEqual(run("Bash", command)[0], 2, command)
+
+    def test_unittest_k_with_a_module_is_allowed(self):
+        self.assertEqual(run("Bash", "python -m unittest test_x -k name")[0], 0)
 
     def test_targeted_pytest_is_allowed(self):
         for command in ("pytest -k name", "pytest tests", "pytest tests\\test_x.py", "pytest -q -m slow",
