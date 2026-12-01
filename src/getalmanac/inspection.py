@@ -192,9 +192,66 @@ def review_pass(args, run=subprocess.run):
         print("Cannot read the current commit.", file=sys.stderr)
         return 1
     folder = config.home() / "reviews"
+    if not (folder / (sha + ".red")).is_file():
+        print(f"Run `almanac red-check BASE` first: no red record for {sha[:7]}.", file=sys.stderr)
+        return 1
     folder.mkdir(exist_ok=True)
     (folder / sha).write_text("pass", encoding="utf-8")
     print(f"review recorded for {sha[:7]}")
+    return 0
+
+
+def red_check(args, run=subprocess.run, cwd=None):
+    if len(args) != 1:
+        print("usage: almanac red-check BASE_SHA", file=sys.stderr)
+        return 2
+    base = args[0]
+
+    def git(*cmd):
+        return run(["git", *cmd], cwd=cwd, capture_output=True, text=True)
+
+    if git("status", "--porcelain").stdout.strip():
+        print("Commit or stash all changes before red-check.", file=sys.stderr)
+        return 1
+    sha = git("rev-parse", "HEAD").stdout.strip()
+    top = git("rev-parse", "--show-toplevel")
+    diff = git("diff", "--name-only", base, "HEAD")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha) or top.returncode or diff.returncode:
+        print(f"Cannot compare {base} with HEAD.", file=sys.stderr)
+        return 1
+    root = Path(top.stdout.strip())
+    changed = diff.stdout.split()
+    sources = [p for p in changed if p.endswith(".py") and not p.startswith("tests/")]
+    modules = [Path(p).stem for p in changed if p.startswith("tests/test_") and p.endswith(".py")]
+    record = config.home() / "reviews" / (sha + ".red")
+    if sources and not modules:
+        print("no changed test covers the changed source", file=sys.stderr)
+        return 1
+    if not sources:
+        print("nothing to turn red: no changed source file with a changed test")
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text("nothing to turn red", encoding="utf-8")
+        return 0
+    existed = [p for p in sources if git("cat-file", "-e", f"{base}:{p}").returncode == 0]
+    try:
+        if existed:
+            git("checkout", base, "--", *existed)
+        for p in sources:
+            if p not in existed:
+                (root / p).unlink(missing_ok=True)
+        result = run([sys.executable, "-m", "unittest", *modules], cwd=str(root / "tests"),
+                     env=dict(os.environ, PYTHONPATH=str(root / "src"), PYTHONDONTWRITEBYTECODE="1"),
+                     capture_output=True, text=True)
+    finally:
+        git("checkout", "HEAD", "--", *sources)
+    if result.returncode == 0:
+        print("no test failed without the fix")
+        return 1
+    for line in result.stderr.splitlines():
+        if line.startswith(("FAIL:", "ERROR:")):
+            print(line)
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("red", encoding="utf-8")
     return 0
 
 
