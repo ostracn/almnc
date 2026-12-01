@@ -21,17 +21,35 @@ def request(line):
     if len(parts) != 4 or parts[0] != "INSPECT":
         raise ValueError("Expected INSPECT OWNER/REPO#NUMBER BASE_SHA HEAD_SHA.")
     _, target, base, head = parts
-    if not re.fullmatch(TARGET, target, re.ASCII) or not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in (base, head)):
+    if not re.fullmatch(TARGET, target, re.ASCII) or not all(re.fullmatch(r"[0-9a-f]{7,40}", sha) for sha in (base, head)):
         raise ValueError("Invalid PR identifier or revisions.")
 
 
+def full_sha(sha):
+    if len(sha) == 40:
+        return sha
+    try:
+        out = subprocess.run(["git", "rev-parse", "--verify", "--quiet", sha + "^{commit}"],
+                             capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return sha
+    return out if re.fullmatch(r"[0-9a-f]{40}", out) else sha
+
+
+def canonical(line):
+    parts = line.split()
+    if len(parts) == 4:
+        parts[2:] = [full_sha(sha) for sha in parts[2:]]
+    return " ".join(parts)
+
+
 def receipt(line):
-    return config.home() / "inspections" / "v3" / (hashlib.sha256(line.encode()).hexdigest() + ".json")
+    return config.home() / "inspections" / "v3" / (hashlib.sha256(canonical(line).encode()).hexdigest() + ".json")
 
 
 def saved(line):
     data = json.loads(receipt(line).read_text(encoding="utf-8"))
-    if data["report"]["request"] != line or data["report"]["verdict"] != "PASS":
+    if canonical(data["report"]["request"]) != canonical(line) or data["report"]["verdict"] != "PASS":
         raise ValueError("Inspection has no passing verdict.")
     return data
 
