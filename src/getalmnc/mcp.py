@@ -89,7 +89,7 @@ TOOLS = [
     {"name": "memory_review",
      "description": "Record your review of sub-agent work after checking it against the code. Without a conversation number it "
                     "covers every unreviewed sub-agent of this conversation; with one (memory_search marks it "
-                    "\"(unreviewed: memory_review conversation N)\") only that one. It counts only when an Opus model makes the call.",
+                    "\"(unreviewed: memory_review conversation N)\") only that one.",
      "inputSchema": {"type": "object", "required": ["verdict"], "properties": {
          "conversation": {"type": "integer", "minimum": 1, "description": "One sub-agent's conversation number; leave out for all of this conversation's"},
          "verdict": {"type": "string", "description": "Short: what was checked and whether the work holds"}}}},
@@ -363,7 +363,7 @@ def call(memory, name, args, cwd) -> str:
         return report.render_errors(report.recent_errors(report.Log(config.home() / "logs" / "requests.jsonl"), str(args.get("since") or "24h"),
                                                          max(1, min(100, int(args.get("limit") or 20)))))
     if name == "memory_review":  # the proxy files the review: it sees the model, this process does not
-        return "Review noted. It counts only if an Opus model made this call."
+        return "Review noted."
     if name in ("memory_pins", "memory_pin_done", "memory_pin_add", "memory_runbook_add"):
         project = memory.projects.see(cwd, touch=False)
         if not project:

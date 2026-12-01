@@ -13,7 +13,7 @@ TICKED = re.compile(r"`([^`\n]+)`")
 SKILL_REF = re.compile(r"^(\w[\w-]*):([\w-]+)$")
 CMD_REF = re.compile(r"^almnc (\w[\w-]*)")
 JS_FILE = re.compile(r"\w\.tsx?\b")
-READ_ONLY = ("inspector", "agent-evaluator", "surveyor")
+READ_ONLY = ("inspector", "instructor", "surveyor")
 
 
 def _front(path):
@@ -109,7 +109,7 @@ class BundleAgents(unittest.TestCase):
                 self.assertIn("Skill", names)
                 self.assertTrue(available - writes <= grants <= available)
                 if f.stem in READ_ONLY:
-                    self.assertFalse(grants & writes)
+                    self.assertEqual(grants & writes, {"memory_review"} if f.stem == "instructor" else set())
 
     def test_every_agent_compacts_near_100k(self):
         for f in AGENTS:
