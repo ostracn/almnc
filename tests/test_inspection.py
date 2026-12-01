@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -204,6 +205,8 @@ class ReviewPassTest(unittest.TestCase):
         self.root = Path(tmp.name)
 
     def test_record_is_written_for_the_current_head(self):
+        (self.root / "reviews").mkdir()
+        (self.root / "reviews" / ("c" * 40 + ".red")).write_text("red", encoding="utf-8")
         run = Mock(return_value=Mock(returncode=0, stdout="c" * 40 + "\n"))
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(ins.review_pass([], run), 0)
@@ -214,3 +217,118 @@ class ReviewPassTest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(ins.review_pass([], run), 1)
         self.assertFalse((self.root / "reviews").exists())
+
+    def test_review_pass_without_a_red_record_is_refused(self):
+        run = Mock(return_value=Mock(returncode=0, stdout="d" * 40 + "\n"))
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(ins.review_pass([], run), 1)
+        self.assertFalse((self.root / "reviews" / ("d" * 40)).exists())
+
+
+BUGGY = "def add(a, b): return a - b\n"
+FIXED = "def add(a, b): return a + b\n"
+ADD_TEST = "import unittest\nfrom pkg_rc.m import add\n\n\nclass AddTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n"
+TRUE_TEST = "import unittest\n\n\nclass TrueTest(unittest.TestCase):\n    def test_true(self):\n        self.assertTrue(True)\n"
+
+
+class RedCheckTest(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        env = patch.dict(os.environ, ALMANAC_HOME=home.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.home = Path(home.name)
+        repo = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(repo.cleanup)
+        self.repo = Path(repo.name)
+        self.git("init", "-q")
+        self.git("config", "core.autocrlf", "false")
+        self.write("src/pkg_rc/__init__.py", "")
+        self.write("src/pkg_rc/m.py", BUGGY)
+        self.write(".gitignore", "__pycache__/\n")
+        self.base = self.commit("base")
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
+                              cwd=str(self.repo), capture_output=True, text=True, check=True)
+
+    def write(self, rel, text):
+        path = self.repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(text)
+
+    def read(self, rel):
+        with open(self.repo / rel, encoding="utf-8", newline="") as stream:
+            return stream.read()
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD").stdout.strip()
+
+    def status(self):
+        return self.git("status", "--porcelain").stdout
+
+    def check(self, args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = ins.red_check(args, cwd=str(self.repo))
+        return code, out.getvalue()
+
+    def record(self, sha):
+        return self.home / "reviews" / (sha + ".red")
+
+    def fix_with_test(self):
+        self.write("src/pkg_rc/m.py", FIXED)
+        self.write("tests/test_m.py", ADD_TEST)
+        return self.commit("fix add")
+
+    def test_a_fix_with_a_new_test_turns_red_without_the_fix(self):
+        head = self.fix_with_test()
+        code, _ = self.check([self.base])
+        self.assertEqual(code, 0)
+        self.assertTrue(self.record(head).is_file())
+        self.assertEqual(self.status(), "")
+        self.assertEqual(self.read("src/pkg_rc/m.py"), FIXED)
+
+    def test_a_test_that_passes_without_the_fix_is_refused(self):
+        self.write("src/pkg_rc/m.py", BUGGY + "\ndef two(): return 2\n")
+        self.write("tests/test_m.py", TRUE_TEST)
+        head = self.commit("add two and a trivial test")
+        code, out = self.check([self.base])
+        self.assertEqual(code, 1)
+        self.assertIn("no test failed without the fix", out)
+        self.assertFalse(self.record(head).exists())
+        self.assertEqual(self.status(), "")
+        self.assertEqual(self.read("src/pkg_rc/m.py"), BUGGY + "\ndef two(): return 2\n")
+
+    def test_a_docs_only_change_passes_with_a_note(self):
+        self.write("README.md", "Docs.\n")
+        head = self.commit("docs")
+        code, out = self.check([self.base])
+        self.assertEqual(code, 0)
+        self.assertIn("nothing to turn red", out)
+        self.assertTrue(self.record(head).is_file())
+
+    def test_a_source_change_without_a_test_is_refused(self):
+        self.write("src/pkg_rc/m.py", FIXED)
+        head = self.commit("fix")
+        code, _ = self.check([self.base])
+        self.assertEqual(code, 1)
+        self.assertFalse(self.record(head).exists())
+
+    def test_an_unknown_base_is_refused(self):
+        head = self.fix_with_test()
+        code, _ = self.check(["0" * 40])
+        self.assertEqual(code, 1)
+        self.assertFalse(self.record(head).exists())
+
+    def test_a_dirty_worktree_is_refused(self):
+        head = self.fix_with_test()
+        self.write("scratch.txt", "untracked\n")
+        code, _ = self.check([self.base])
+        self.assertEqual(code, 1)
+        self.assertFalse(self.record(head).exists())
+        self.assertTrue((self.repo / "scratch.txt").is_file())

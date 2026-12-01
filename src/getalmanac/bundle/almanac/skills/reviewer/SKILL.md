@@ -16,7 +16,9 @@ Report numbered findings, each with its file and line and its consequence, then 
 verdict of pass or fail. Any open finding is a fail: fix it and review the new
 diff before merging.
 
-On a pass, run `almanac review-pass`. It records HEAD; the guard blocks
+Before `almanac review-pass`, run `almanac red-check <base sha>`; if it returns 1
+the review fails, because the new tests do not prove the fix. On a pass, run
+`almanac review-pass`. It records HEAD; the guard blocks
 `gh pr create` until the current HEAD has that record. Then push, run
 `gh pr create`, and run `almanac ci-merge PR SHA` in the background; on red,
 diagnose.
