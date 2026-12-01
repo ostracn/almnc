@@ -443,93 +443,35 @@ are left out. The list holds 20 candidates and the transcript ones come first,
 so library candidates only fill the places they leave free. If the database is
 locked, mining carries on without them.
 
-### 3. Compaction that keeps the cache
+### 3. Compaction
 
-When a conversation passes `compaction.trigger_tokens` (150,000 by default) and
-you send a new message, everything before that message is replaced by:
+Almnc does not compact or summarize the conversation itself. Claude Code does,
+and Almnc sets when it happens:
 
-- the session-start context, unchanged,
-- an outline of the earlier exchanges, by status, in generations (oldest
-  first), and
-- the most recent exchanges in full.
+- The main chat: when Almnc starts Claude Code it sets
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=333000`, unless that variable is already set
+  in your environment, so the main chat compacts near 300K tokens.
+- Almnc agents: their definitions carry `autoCompactWindow: 113000`, so they
+  compact near 100K. The inspector is the exception and keeps Claude Code's
+  default.
 
-That replacement is stored and sent unchanged on every later request, so
-Anthropic's prompt cache keeps hitting, and thrown away if you rewind or edit
-the covered messages. After the conversation has grown a good deal again the
-next compaction does not rebuild it: it keeps the session context and every
-generation byte for byte, adds one generation for the exchanges since (the ones
-that were verbatim included) and writes new recent exchanges after it. The
-cache still reads up to the last old generation, so only the tail is written
-(Almnc puts a cache breakpoint on the newest generation for that, when the
-request has one of Claude Code's four to spare). Each generation has its own
-sections and, when `memory.summary_model` is set, a short note from the small
-model that joins the decisions and open items of its exchanges and marks the
-ones a later exchange reversed. That is one call per generation, inside
-`memory.daily_calls`, made as the compaction is built; if it fails or is
-off the generation is the rule-written outline, and a generation is never edited
-after it has been sent. When the generations together pass
-`compaction.outline_share` of `compaction.target_tokens`, the oldest are merged
-into one "earlier work" generation (one more small-model call, rule-written
-outline as the fallback) that keeps the standing decisions and open work and
-counts the rest. That merge is the only step that rewrites earlier bytes, and it
-merges enough at once that it does not come back soon. `almnc report` shows
-how many compactions were appends and how many roll-ups, and how much of the
-stored prefix each kept as it was.
+On top of that, Almnc trims old tool results so a long turn stays small:
 
-Each stored exchange has a status: `open` (a question awaiting a reply, or the
-newest exchange with no clear completion), `done`, `decision` (you stated a rule or a choice: "from now on",
-"always", "never", "instead of" and similar), `superseded` (your next message said
-it went wrong) or `noise` (only "ok" or "go ahead", or a command echo). Plain
-rules set it when the exchange is stored and again for the last exchanges
-whenever a new one arrives; the model that writes the summary may refine it at no
-extra call, but never turns a rule-made `decision` or `superseded` into something
-else. `almnc status` and `almnc memory recent` print the counts.
+- **Stubs.** A tool result over `compaction.stub_over_tokens` (1000) tokens is
+  replaced, once `compaction.stub_after_calls` (3) later tool calls exist, by a
+  short stub. With memory on, a result that was saved is stubbed as a
+  `memory_read` pointer, so Claude can read the whole thing back by its id. The
+  tool call and its result block stay, so every call still has its answer.
+  Stubs are remembered per conversation and sent the same way on every later
+  request, so the prompt cache keeps hitting.
+- **Cleared markers.** Where Claude Code has replaced an old result with
+  `[Old tool result content cleared]` and Almnc saved that result, the marker is
+  rewritten to the same `memory_read` pointer.
+- **Summary request.** Claude Code's summary request gets one added line naming
+  `memory_read` and `memory_search`, so earlier results can be read back or
+  found rather than copied into the summary.
 
-The outline is in sections, within the same size budget: standing decisions
-first (oldest first, the last to be dropped), then open work with the longer
-summary, then done exchanges, newest first, until the room runs out, with a line
-saying how many more are not listed and that `memory_search` finds them.
-Superseded and noise exchanges are not listed, only counted. Ahead of the recent
-exchanges comes a short list, up to five, of earlier exchanges of the same
-conversation that match the message you just sent, so the exchange you are
-returning to is not buried. It is worked out once, when the compaction is built,
-and stored with it, in the block of recent exchanges (which every compaction
-writes anew) so that it never sits in a generation that must stay as it was;
-with no match there is none. Each exchange's
-transcript is also kept in the local memory and Claude can read any of them back
-by number. The summaries are plainer than what `/compact` produces. The prefix
-is built when you send a message, from the statuses at that moment; a status that
-changes later affects only the next one.
-
-**Inside one long turn.** A turn can run hundreds of tool calls with no message
-from you, so there is nothing to rebuild. When a request in the middle of a turn
-reaches `compaction.window_share` (0.75) of the model's window, the old tool
-results of that turn are replaced by a one-line stub: all but the newest
-`compaction.keep_results` (12), leaving out results that are errors or under 2,000
-characters. The stub keeps the result's block and its id, so every call still has
-its answer, and says how long the result was. Tool calls, thinking, and
-everything before your last message are never touched. The stubbed set is stored
-and only grows during the turn, so every later request stubs the same results
-the same way and the cache keeps hitting; if one pass is not enough the next one
-stubs more, down to the newest 4. **A stubbed result can be read back:** it is
-saved whole in the memory first, and the stub names the `memory_read` call that
-returns it (with `memory.enabled` off nothing is saved, and the stub says the
-tool has to be run again). The stub's wording is stored with the set, so a turn
-that was running before an upgrade keeps the old bytes. The set is cleared when the
-prefix is rebuilt, and `window_share` set to 0 turns this off. If the upstream
-refuses a body with stubs, the original goes out and the conversation is left
-alone from then on, as with a refused compaction. Stubs take back the room of the
-results only: a turn whose own tool calls and replies fill the window still will.
-
-Almnc now keeps the context, so it also sets `DISABLE_AUTO_COMPACT=1` for
-Claude Code when it starts it (`compaction.own_the_context`, on by default, and
-only while `compaction.enabled` is on). Claude Code's own compaction is then
-off; to have it back, run `almnc config set compaction.own_the_context false`.
-If your model has a larger window, raise the trigger:
-
-```bash
-almnc config set compaction.trigger_tokens 600000
-```
+Only tool results are changed; tool calls, thinking and your messages are not.
 
 ### 4. Choosing the model for you
 
@@ -1541,13 +1483,10 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `library.threshold` | `0.6` | Share (0 to 1) of a stored prompt's words the typed text must contain before its note is shown |
 | `library.note_chars` | `800` | Most characters of that note |
 | `compaction.enabled` | `true` | Compact long conversations |
-| `compaction.trigger_tokens` | `150000` | Size that starts a compaction |
 | `compaction.target_tokens` | `40000` | Most the summary may take |
-| `compaction.outline_share` | `0.35` | Share of `target_tokens` the outline generations may take together (the recent exchanges get the rest); past it the oldest generations are merged into one "earlier work" generation, the only step that rewrites earlier bytes |
 | `compaction.on_cold` | `true` | A request that returns after its cache expired (a pause longer than its shortest cache ttl) is compacted from twice `target_tokens` instead of the trigger, since its prefix is rewritten anyway; sub-agents and long turns get the stubs |
-| `compaction.window_share` | `0.75` | Inside one long turn, old tool results are stubbed once a request reaches this share of the model's window (`0` is off) |
-| `compaction.keep_results` | `12` | Tool results of the current turn that are never stubbed (the newest) |
-| `compaction.own_the_context` | `true` | Also switch off Claude Code's own auto-compaction (`DISABLE_AUTO_COMPACT=1`) while compaction is on |
+| `compaction.stub_over_tokens` | `1000` | Tool results over this many tokens are stubbed once `compaction.stub_after_calls` later tool calls exist |
+| `compaction.stub_after_calls` | `3` | Later tool calls a result must have behind it before it can be stubbed |
 | `routing.mode` | `"off"` | `"off"`, `"subagents"` or `"all"`: which requests get a chosen model |
 | `routing.models` | Haiku, Sonnet, Opus 5.5 | The model for `small`, `medium` and `large` |
 | `routing.ceiling` | `"large"` | The highest tier routing may pick (a pin ignores it) |

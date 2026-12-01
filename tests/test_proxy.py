@@ -229,15 +229,13 @@ class LauncherTest(unittest.TestCase):
         self.assertNotIn("ANTHROPIC_API_KEY", env)
         self.assertNotIn("ANTHROPIC_AUTH_TOKEN", env)
 
-    def test_claude_codes_own_compaction_is_switched_off_only_when_almnc_keeps_the_context(self):
-        def env(**compaction):
-            cfg = {"compaction": {"enabled": True, "own_the_context": True, **compaction}}
-            return launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x"}, cfg=cfg)
-
-        self.assertEqual(env()["DISABLE_AUTO_COMPACT"], "1")
-        self.assertNotIn("DISABLE_AUTO_COMPACT", env(own_the_context=False))
-        self.assertNotIn("DISABLE_AUTO_COMPACT", env(enabled=False))
-        self.assertNotIn("DISABLE_AUTO_COMPACT", launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x"}))
+    def test_claude_codes_compaction_window_is_capped_near_300k(self):
+        env = launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x"})
+        self.assertEqual(env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "333000")
+        self.assertNotIn("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", env)
+        self.assertNotIn("DISABLE_AUTO_COMPACT", env)
+        own = launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000"})
+        self.assertEqual(own["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "500000")
 
     def test_code_mode_requests_native_tools_over_https(self):
         with mock.patch.object(launcher, "run", return_value=0) as launch:

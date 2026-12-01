@@ -4,6 +4,7 @@ description: Traces how an existing feature works, mapping execution paths, laye
 model: haiku
 tools: Read, Grep, Glob, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_search, mcp__almnc__code_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors
 effort: medium
+autoCompactWindow: 113000
 ---
 
 Almnc role: almnc:surveyor

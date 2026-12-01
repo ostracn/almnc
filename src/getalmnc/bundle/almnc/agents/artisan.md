@@ -4,6 +4,7 @@ description: Designs architecture and weighs trade-offs, and keeps docs and codi
 model: opus
 tools: Read, Grep, Glob, Edit, Write, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_search, mcp__almnc__code_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors
 effort: high
+autoCompactWindow: 113000
 ---
 
 Almnc role: almnc:artisan
