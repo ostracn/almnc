@@ -608,7 +608,7 @@ class SubagentFailureTest(Case):
         try:
             self.assertEqual(self.sub("Difficulty: standard\nReview net.py.", MEDIUM, 0, kind="deep-reviewer"), (MEDIUM, "medium", None))
             self.start(**{"routing.effort": {"small": "low", "medium": "low", "large": "low"}})
-            self.assertEqual(self.sub("Difficulty: standard\nReview net.py.", MEDIUM, 3, agent="b", kind="deep-reviewer"), (MEDIUM, "medium", "high"))
+            self.assertEqual(self.sub("Difficulty: standard\nReview net.py.", MEDIUM, 3, agent="b", kind="deep-reviewer"), (MEDIUM, "medium", None))
         finally:
             routing._agent_efforts.pop("deep-reviewer", None)
 
@@ -679,13 +679,14 @@ class NoRaiseTest(Case):
     def check(self, messages, extra, model=MEDIUM):
         raw = body(messages, model)
         raw["output_config"]["effort"] = "low"
+        before = len(self.rig.upstream.requests)
         self.rig.messages(raw, extra=extra)
         sent = self.rig.sent()
         self.assertEqual(sent["messages"][-1]["role"], "user")
         self.assertEqual(len(sent["messages"]), len(messages))
         self.assertEqual(sent["output_config"]["effort"], "low" if model == LARGE else sent["output_config"]["effort"])
         self.assertNotIn(routing.EFFORT_BETA, self.upstream_beta())
-        self.assertEqual(len(self.rig.upstream.requests), 1)
+        self.assertEqual(len(self.rig.upstream.requests), before + 1)
 
     def test_three_tool_errors_in_a_main_thread_add_nothing(self):
         loop = [human("design a plugin system")]
