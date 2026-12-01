@@ -291,6 +291,16 @@ class Safety(ImportBase):
             self.assertEqual(self.memory.leaves(f"import:{SID}:0"), before)
             self.assertEqual(self.memory.read(before[5])["summary"], "The check passed.")
 
+    def test_an_import_longer_than_the_backfill_stores_every_seq_in_order(self):
+        with mock.patch.object(memory_mod, "BACKFILL", 3):
+            t = self.session()
+            for i in range(7):
+                t.turn(stamp(2, i), f"Check {i}", "Done.")
+            self.run_import(t.write())
+            leaves = self.memory.leaves(f"import:{SID}:0")
+            self.assertEqual(sorted(leaves), list(range(7)))
+            self.assertEqual([self.memory.read(leaves[n])["title"] for n in range(7)], [f"Check {n}" for n in range(7)])
+
     def test_tool_results_do_not_swallow_the_following_user_prompt(self):
         t = self.session()
         ts = stamp(2)

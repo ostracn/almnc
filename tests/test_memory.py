@@ -179,6 +179,15 @@ class IndexTest(Case):
         self.assertEqual(self.memory.counts()["exchanges"], 1)
         self.assertEqual(self.memory.search("test cache warm", project=key), [])
 
+    def test_a_same_prompt_rewind_keeps_its_library_row(self):
+        from getalmanac import library
+        key = self.memory.projects.see(self.alpha)
+        self.memory.index("lane-1", "s1", key, self.convo(), reply("Added it."))
+        library.record(self.memory, "lane-1", self.convo()[4:], 1)
+        self.assertEqual(self.store.run("select count(*) n from library where seq = 1")[0]["n"], 1)
+        self.memory.index("lane-1", "s1", key, self.convo(), reply("A different answer."))
+        self.assertEqual(self.store.run("select count(*) n from library where seq = 1")[0]["n"], 1)
+
     def test_a_conversation_resumed_under_a_new_session_is_stored_once(self):
         key = self.memory.projects.see(self.alpha)
         self.memory.index("lane-1", "s1", key, self.convo(), reply("Added it."))
@@ -276,6 +285,33 @@ class IndexTest(Case):
         self.assertEqual(self.memory.forget(project=key), 1)
         self.assertEqual(self.memory.counts(), {"convos": 0, "exchanges": 0, "topics": 0})
         self.assertEqual(self.memory.search("proxy cache"), [])
+
+
+class MigrationTest(Case):
+    def leaf(self, lane, prompt, answer, parent=0):
+        key = self.memory.projects.see(self.alpha)
+        self.memory.index(lane, lane, key, [human(prompt)], reply(answer), finished=True, parent=parent)
+        return self.store.run("select n.id from node n join convo c on c.id = n.convo where c.lane = ? and n.kind = 'leaf'", (lane,))[0]["id"]
+
+    def status(self, node):
+        return self.store.run("select status from node where id = ?", (node,))[0]["status"]
+
+    def test_version_two_migration_closes_old_leaves_once(self):
+        complete = self.leaf("l1", "Run the checks", "Done.")
+        context = self.leaf("l2", "/context", "ok")
+        decision = self.leaf("l3", "Always keep the cache warm", "Noted.", parent=0)
+        ordinary = self.leaf("l4", "Why is the proxy slow", "It rewrites the tools array.")
+        self.store.run("update convo set parent = ? where lane = 'l3'", (self.store.run("select id from convo where lane = 'l1'")[0]["id"],))
+        for node in (complete, context, ordinary):
+            self.store.run("update node set status = 'open' where id = ?", (node,))
+        self.store.run("update node set status = 'decision' where id = ?", (decision,))
+        self.store.run("pragma user_version = 1")
+        self.memory = Memory(self.store, self.state)
+        self.assertEqual([self.status(n) for n in (complete, context, decision, ordinary)], ["done", "noise", "done", "open"])
+        self.assertEqual(self.store.run("pragma user_version")[0][0], 2)
+        self.store.run("update node set status = 'open' where id = ?", (complete,))
+        self.memory = Memory(self.store, self.state)
+        self.assertEqual(self.status(complete), "open")
 
 
 class RecallTest(Case):
