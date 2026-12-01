@@ -327,7 +327,19 @@ def red_check(args, run=subprocess.run, cwd=None):
                      env=dict(os.environ, PYTHONPATH=str(root / "src"), PYTHONDONTWRITEBYTECODE="1"),
                      capture_output=True, text=True)
     finally:
-        git("checkout", "HEAD", "--", *sources)
+        present = [p for p in sources if git("cat-file", "-e", f"HEAD:{p}").returncode == 0]
+        restored = True
+        if present:
+            restored = git("checkout", "HEAD", "--", *present).returncode == 0
+        for p in sources:
+            if p not in present:
+                git("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", p)
+                (root / p).unlink(missing_ok=True)
+        if git("status", "--porcelain").stdout.strip():
+            restored = False
+    if not restored:
+        print("Could not restore the tree: run git status and restore the changed sources by hand.", file=sys.stderr)
+        return 1
     if result.returncode == 0:
         print("no test failed without the fix")
         try:
