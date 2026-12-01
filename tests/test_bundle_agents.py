@@ -111,6 +111,11 @@ class BundleAgents(unittest.TestCase):
                 if f.stem in READ_ONLY:
                     self.assertFalse(grants & writes)
 
+    def test_every_agent_compacts_near_100k(self):
+        for f in AGENTS:
+            with self.subTest(f.name):
+                self.assertEqual(_front(f).get("autoCompactWindow"), None if f.stem == "inspector" else 113000)
+
     def test_builder_starts_lean(self):
         front = _front(BUNDLE / "agents" / "builder.md")
         self.assertIs(front.get("omitClaudeMd"), True)

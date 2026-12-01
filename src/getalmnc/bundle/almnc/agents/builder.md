@@ -5,6 +5,7 @@ model: haiku
 tools: Read, Edit, Write, Bash, mcp__almnc__memory_search, mcp__almnc__memory_read
 omitClaudeMd: true
 effort: low
+autoCompactWindow: 113000
 ---
 
 Almnc role: almnc:builder
