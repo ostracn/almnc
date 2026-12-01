@@ -151,46 +151,19 @@ NOTE = cheatsheet.HANDBACK_NOTE.format(agent_type="general-purpose")
 
 
 class NoteTest(Fresh):
-    """The budget and cold-return notes: one fixed last system block, on from the first request that shows it."""
+    """The cold-return note: one fixed last system block, on from the first request that shows it."""
 
     def setUp(self):
         super().setUp()
         self.state = State(Path(tempfile.mkdtemp(prefix="almanac-note-")) / "state.db")
 
-    def go(self, tokens, sub=True, budget=None, convo_id="a1"):
+    def go(self, tokens, sub=True, convo_id="a1"):
         work = body(convo([{"text": "hello"}]), SMALL, tools=[{"name": "Read"}], system=claude_system())
         there = ctx(klass="subagent" if sub else "main", agent="a1" if sub else "")
         there.state, there.lane, there.stats = self.state, convo_id, {}
-        if budget is not None:
-            there.cfg["compaction"]["sub_budget_tokens"] = budget
         self.state.put(f"usage:{convo_id}", {"messages": len(work["messages"]), "tokens": tokens})
         transform(work, there)
         return work["system"]
-
-    def test_budget_note_appears_past_the_limit_and_stays_identical(self):
-        self.assertEqual(self.go(60000), self.go(60000))  # below: nothing
-        self.assertNotIn(NOTE, json.dumps(self.go(60000)))
-        over = self.go(120000)
-        self.assertEqual(over[-1]["text"], NOTE)
-        self.assertEqual(self.go(120000), over)
-        self.assertEqual(self.go(50000), over)  # a stub pass that shrinks the body does not take it back
-        self.assertEqual(cache_marks(over), cache_marks(claude_system()))
-
-    def test_config_set_changes_the_limit_the_layer_reads(self):
-        with mock.patch.dict(os.environ, {"ALMANAC_HOME": tempfile.mkdtemp(prefix="almanac-cfg-")}):
-            self.assertEqual(config.load()["compaction"]["sub_budget_tokens"], 100000)
-            self.assertEqual(config.set_value("compaction.sub_budget_tokens", "30000"), 30000)
-            work = body(convo([{"text": "hello"}]), SMALL, tools=[{"name": "Read"}], system=claude_system())
-            there = ctx(klass="subagent", agent="a1")
-            there.cfg = config.load()
-            there.state, there.lane, there.stats = self.state, "cfg", {}
-            self.state.put("usage:cfg", {"messages": len(work["messages"]), "tokens": 40000})
-            transform(work, there)
-            self.assertEqual(work["system"][-1]["text"], NOTE)
-
-    def test_budget_note_is_off_with_zero_and_for_the_main_thread(self):
-        self.assertNotIn(NOTE, json.dumps(self.go(120000, budget=0)))
-        self.assertNotIn(NOTE, json.dumps(self.go(120000, sub=False)))
 
     def test_the_note_carries_the_marker_and_the_lead_rule_answers_it(self):
         self.assertIn("HANDOVER: continue with a fresh general-purpose agent", NOTE)

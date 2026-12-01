@@ -119,13 +119,6 @@ class CheatsheetLayer:
         if ctx.kind != "messages" or not ctx.thread or getattr(ctx, "state", None) is None:
             return
         handback = False
-        limit = int(ctx.cfg["compaction"].get("sub_budget_tokens") or 0)
-        key = f"budgetnote:{ctx.lane}"
-        if ctx.thread == "sub" and limit > 0 and ctx.cfg["compaction"]["enabled"]:
-            from . import compact
-            if ctx.state.get(key) or compact.estimate(body, ctx, body.get("messages") or []) >= limit:
-                ctx.state.put(key, {"on": 1})
-                handback = True
         if ctx.thread == "sub" and ctx.state.get(f"coldnote:{ctx.lane}"):
             handback = True
         notes = [HANDBACK_NOTE.format(agent_type=ctx.agent_type or "general-purpose")] if handback else []

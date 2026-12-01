@@ -658,6 +658,7 @@ class LongTurnTest(LayerCase):
     def setUp(self):
         super().setUp()
         self.rig.cfg["routing"]["windows"]["m"] = self.window
+        self.rig.cfg["compaction"]["window_share"] = 0.85
         self.rig.upstream.respond = lambda req: (200, {"content-type": "text/event-stream"},
                                                  sse(usage={"input_tokens": len(req["body"]) // 3}))
 

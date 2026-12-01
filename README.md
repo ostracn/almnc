@@ -503,7 +503,7 @@ changes later affects only the next one.
 
 **Inside one long turn.** A turn can run hundreds of tool calls with no message
 from you, so there is nothing to rebuild. When a request in the middle of a turn
-reaches `compaction.window_share` (0.85) of the model's window, the old tool
+reaches `compaction.window_share` (0.75) of the model's window, the old tool
 results of that turn are replaced by a one-line stub: all but the newest
 `compaction.keep_results` (12), leaving out results that are errors or under 2,000
 characters. The stub keeps the result's block and its id, so every call still has
@@ -1545,7 +1545,7 @@ almanac config set upstream_proxy http://proxy.example.com:3128
 | `compaction.target_tokens` | `40000` | Most the summary may take |
 | `compaction.outline_share` | `0.35` | Share of `target_tokens` the outline generations may take together (the recent exchanges get the rest); past it the oldest generations are merged into one "earlier work" generation, the only step that rewrites earlier bytes |
 | `compaction.on_cold` | `true` | A request that returns after its cache expired (a pause longer than its shortest cache ttl) is compacted from twice `target_tokens` instead of the trigger, since its prefix is rewritten anyway; sub-agents and long turns get the stubs |
-| `compaction.window_share` | `0.85` | Inside one long turn, old tool results are stubbed once a request reaches this share of the model's window (`0` is off) |
+| `compaction.window_share` | `0.75` | Inside one long turn, old tool results are stubbed once a request reaches this share of the model's window (`0` is off) |
 | `compaction.keep_results` | `12` | Tool results of the current turn that are never stubbed (the newest) |
 | `compaction.own_the_context` | `true` | Also switch off Claude Code's own auto-compaction (`DISABLE_AUTO_COMPACT=1`) while compaction is on |
 | `routing.mode` | `"off"` | `"off"`, `"subagents"` or `"all"`: which requests get a chosen model |
