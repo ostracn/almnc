@@ -52,6 +52,19 @@ class InspectTest(unittest.TestCase):
         self.assertEqual(ins.saved(self.line())["report"]["verdict"], "PASS")
         self.assertIn("v3", str(ins.receipt(self.line())))
 
+    def test_short_shas_are_accepted_and_saved_under_the_full_line(self):
+        full = {"a"*7: "a"*40, "b"*9: "b"*40}
+        with patch.object(ins, "full_sha", lambda sha: full.get(sha, sha)):
+            self.args = ["example/app#7", "a"*7, "b"*9]
+            self.report()
+            self.args = ["example/app#7", "a"*40, "b"*40]
+            self.assertEqual(ins.saved(self.line())["report"]["verdict"], "PASS")
+
+    def test_too_short_or_non_hex_sha_is_rejected(self):
+        for sha in ("a"*6, "g"*7):
+            with self.assertRaises(ValueError):
+                ins.request("INSPECT example/app#7 " + sha + " " + "b"*40)
+
     def test_old_six_token_line_is_rejected(self):
         for line in ("INSPECT ship example/app#7 " + "a"*40 + " " + "b"*40 + " primary", "INSPECT example/app#7 - -"):
             with self.assertRaises(ValueError):
