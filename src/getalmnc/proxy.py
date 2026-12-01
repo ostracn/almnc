@@ -643,6 +643,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if route == "/almnc/health":
             challenge = (parse_qs(urlsplit(self.path).query).get("challenge") or [""])[0][:128]
             return self._reply(200, proxy.health(challenge))
+        if route == "/almnc/session/end" and not self.tunneled:
+            if self.client_address[0] not in ("127.0.0.1", "::1") or self.command != "POST":
+                return self._refuse(403, "address", "Almnc only answers loopback requests")
+            try:
+                session = str(json.loads(raw or b"{}").get("session_id") or "")
+            except (ValueError, AttributeError):
+                return self._refuse(400, "body", "a session end needs a JSON body")
+            proxy.keepalive.drop_session(session)
+            return self._reply(200, {"ended": True})
         kind = ROUTES.get(route) if self.command == "POST" else None
         marks = {k.lower(): v for k, v in self.headers.items() if k.lower().startswith("x-claude-code-")}
         # Only Claude Code's own model requests are touched; they always carry a session id.

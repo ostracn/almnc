@@ -115,6 +115,11 @@ class Keepalive:
         if entry and entry.timer:
             entry.timer.cancel()
 
+    def drop_session(self, session):
+        with self.lock:
+            for lane in [lane for lane, entry in self.lanes.items() if session and entry.session == session]:
+                self.drop(lane)
+
     def stop_all(self):
         for lane in list(self.lanes):
             self.drop(lane)
