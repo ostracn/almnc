@@ -137,6 +137,47 @@ def merge(args, run=subprocess.run):
         return 1
 
 
+FAILED_LINE = re.compile(r"FAIL:|ERROR:|Error")
+
+
+def _failed_log_lines(run, link):
+    match = re.search(r"/runs/(\d+)", link or "")
+    if not match:
+        return []
+    log = run(["gh", "run", "view", match[1], "--log-failed"], capture_output=True, text=True).stdout
+    return [line.strip() for line in log.splitlines() if FAILED_LINE.search(line)]
+
+
+def ci_merge(args, run=subprocess.run):
+    if len(args) != 2 or not args[0].isdigit() or not re.fullmatch(r"[0-9a-f]{40}", args[1]):
+        print("usage: almanac ci-merge PR_NUMBER HEAD_SHA", file=sys.stderr)
+        return 2
+    number, sha = args
+    try:
+        run(["gh", "pr", "checks", number, "--watch"], capture_output=True, text=True)
+        checks = json.loads(run(["gh", "pr", "checks", number, "--json", "name,bucket,link"],
+                                capture_output=True, text=True).stdout)
+        head = json.loads(run(["gh", "pr", "view", number, "--json", "headRefOid"],
+                              capture_output=True, text=True, check=True).stdout)["headRefOid"]
+        failing = [c for c in checks if c["bucket"] != "pass"]
+        if not checks or failing:
+            for check in failing or [{"name": "no checks reported", "link": ""}]:
+                print(f"FAILED {check['name']}")
+                for line in _failed_log_lines(run, check.get("link")):
+                    print(line)
+            return 1
+        if head != sha:
+            print(f"PR head moved to {head[:7]}; not merging {sha[:7]}.", file=sys.stderr)
+            return 1
+        if run(["gh", "pr", "merge", number, "--merge", "--match-head-commit", sha]).returncode:
+            return 1
+        print(f"#{number} merged at {sha[:7]}")
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+        print(f"Cannot verify PR for shipment: {exc}", file=sys.stderr)
+        return 1
+
+
 def mode_file(event):
     key = hashlib.sha256(event["session_id"].encode()).hexdigest()
     return config.home() / "inspections" / "sessions" / key
