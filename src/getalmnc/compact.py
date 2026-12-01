@@ -445,7 +445,7 @@ class CompactLayer:
             if fresh:
                 ctx.stats["compaction"].update(state["log"])
         had = self._stubs(ctx)
-        stubbed = self._relieve(body, ctx, cfg, out, at_human_turn)
+        stubbed = self._age(body, ctx, cfg, out) + self._relieve(body, ctx, cfg, out, at_human_turn)
         if stubbed:
             ctx.stats.setdefault("compaction", {})["stubbed"] = stubbed  # under this mark a refused body is retried without it
         if state or stubbed:
@@ -489,7 +489,7 @@ class CompactLayer:
         except Exception as exc:  # fail open: the request goes out with its stubs only
             report.log_error("compact:outline", exc, ctx)
             out = messages
-        stubbed = self._relieve(body, ctx, cfg, out, False)
+        stubbed = self._age(body, ctx, cfg, out) + self._relieve(body, ctx, cfg, out, False)
         if stubbed:
             ctx.stats.setdefault("compaction", {})["stubbed"] = stubbed
         body["messages"] = out
@@ -592,7 +592,7 @@ class CompactLayer:
             ids = dict(kept.get("ids") or {})
             # The wording is chosen when a set is first written and stored with it: a set written by an earlier
             # version has none and keeps the old wording, so a turn in progress sends the same bytes.
-            tpl = kept.get("tpl") or (STUB if ids else STUB_RAW if ctx.cfg["memory"]["enabled"] and ctx.cfg["memory"].get("tools", True) else STUB)  # memory_read only when its server is loaded
+            tpl = self._wording(ctx, kept, ids)
             same = [b for b in _results(out) if b["tool_use_id"] in ids]
             for block in same:  # the stubs of earlier requests, wherever those results now sit
                 block["content"] = tpl.format(n=ids[block["tool_use_id"]], id=block["tool_use_id"])
@@ -647,6 +647,43 @@ class CompactLayer:
             ctx.state.put(key, {"ids": ids, "keep": keep, "tpl": tpl,
                                 "est": {"messages": len(body["messages"]), "tokens": int(tokens - freed)}})
         return len(same) + len(fresh)
+
+    @staticmethod
+    def _wording(ctx, kept, ids) -> str:
+        return kept.get("tpl") or (STUB if ids else STUB_RAW if ctx.cfg["memory"]["enabled"] and ctx.cfg["memory"].get("tools", True) else STUB)  # memory_read only when its server is loaded
+
+    def _age(self, body, ctx, cfg, out) -> int:
+        over, after = float(cfg.get("stub_over_tokens") or 0) * CHARS_PER_TOKEN, int(cfg.get("stub_after_calls") or 0)
+        key = f"stubs:{ctx.lane}"
+        kept = ctx.state.get(key) or {}
+        ids = dict(kept.get("ids") or {})
+        tpl = self._wording(ctx, kept, ids)
+        later, calls = [0] * len(out), 0
+        for i in range(len(out) - 1, -1, -1):
+            later[i] = calls
+            calls += sum(1 for b in rq.blocks(out[i]) if b.get("type") == "tool_use")
+        changed, count = False, 0
+        for i, msg in enumerate(out):
+            for block in rq.blocks(msg):
+                if block.get("type") != "tool_result":
+                    continue
+                uid = block.get("tool_use_id")
+                if uid in ids:
+                    block["content"] = tpl.format(n=ids[uid], id=uid)
+                    count += 1
+                    continue
+                text = result_text(block)
+                if later[i] < after or len(text) <= over:
+                    continue
+                n = len(text)
+                if "{id}" in tpl and not self.memory.has_raw(ctx.lane, uid):
+                    self.memory.save_raw(ctx.lane, uid, text or NO_TEXT, cleaned=True)
+                ids[uid] = n
+                block["content"] = tpl.format(n=n, id=uid)
+                changed, count = True, count + 1
+        if changed:
+            ctx.state.put(key, dict(kept, ids=ids, tpl=tpl))
+        return count
 
     @staticmethod
     def _mark(body, out, state):
