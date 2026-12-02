@@ -1,7 +1,7 @@
 """Carry on with a second Claude login when the first is out of usage.
 
-Only a login that is already valid is used: nothing here refreshes a token or writes a
-credentials file. Tokens are read for one request and never stored or logged; the cooldown
+Only a login that is already valid is used. An expired one is renewed by running Claude Code
+itself on that folder: nothing here reads a refresh token or writes a credentials file. Tokens are read for one request and never stored or logged; the cooldown
 table is keyed by a hash of the token and lives in memory.
 """
 import datetime
@@ -10,9 +10,13 @@ import json
 import math
 import os
 import re
+import shutil
+import subprocess
 import sys
 import threading
 import time
+
+from .report import log_error
 
 _lock = threading.Lock()
 _until = {}  # sha256(token) -> when it may be tried again
@@ -43,6 +47,55 @@ def token(folder):
     except Exception:
         pass
     return None
+
+
+REFRESH_WITHIN = 30 * 60  # the background pass renews a token with less than this left
+UNPROXIED = ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "https_proxy")
+
+
+def refresh(folder, timeout=60) -> bool:
+    """Make Claude Code renew the login in `folder` by running one tiny call there. True if its token is valid after.
+
+    The child skips this proxy (it would call back into it) and never raises."""
+    path = os.path.expanduser(str(folder))
+    env = {k: v for k, v in os.environ.items() if k not in UNPROXIED and not k.startswith("ALMNC_")}
+    env["CLAUDE_CONFIG_DIR"] = path
+    try:
+        subprocess.run([shutil.which("claude") or "claude", "-p", "ok", "--model", "haiku"], env=env, timeout=timeout,
+                       stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        log_error("accounts.refresh", exc)
+    return token(path) is not None
+
+
+def _expires_within(folder, seconds) -> bool:
+    return token(folder) is None or _expiry(folder) < time.time() + seconds
+
+
+def _expiry(folder) -> float:
+    with open(os.path.join(os.path.expanduser(str(folder)), ".credentials.json"), encoding="utf-8") as handle:
+        return float(json.load(handle)["claudeAiOauth"]["expiresAt"]) / 1000
+
+
+def refresh_due(cfg):
+    """Renew every fallback login whose token has expired or is about to."""
+    for folder in cfg["accounts"]["fallback"]:
+        if _expires_within(folder, REFRESH_WITHIN):
+            refresh(folder)
+
+
+def start_refresh(proxy, every=15 * 60):
+    def loop():
+        while True:
+            time.sleep(every)
+            try:
+                if proxy.cfg["accounts"]["fallback"] and allowed(proxy):
+                    refresh_due(proxy.cfg)
+            except Exception as exc:
+                log_error("accounts.refresh", exc)
+    thread = threading.Thread(target=loop, name="accounts-refresh", daemon=True)
+    thread.start()
+    return thread
 
 
 def is_limit(status, body: bytes, header=None) -> bool:

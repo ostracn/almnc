@@ -507,6 +507,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             accounts.mark(cfg, used, accounts.reset_at(cfg, original.getheader, body))
             alt = accounts.alternative(cfg, used)
             if not alt:
+                for fallback in cfg["accounts"]["fallback"]:
+                    if not accounts.token(fallback):
+                        accounts.refresh(fallback)
+                alt = accounts.alternative(cfg, used)
+            if not alt:
+                valid = [accounts.token(f) for f in cfg["accounts"]["fallback"]]
+                why = "cooling" if any(valid) else "no valid token"
+                self.server.proxy.log.write({"ts": time.time(), "kind": "no-switch", "why": why})
                 return original, folder, sent
             sent = self._rewarm(self.server.proxy, ctx, raw, sent, alt[1], force=True)
             held, self.ticket = self.ticket, None
@@ -891,4 +899,6 @@ def build(cfg=None) -> Proxy:
         from .cloud import HandoffLayer
         layers.append(HandoffLayer(memory, cfg))
     layers.append(PrefixLayer())  # last: it reads the body as every other layer left it
-    return Proxy(cfg, state=memory.state, memory_store=store, layers=layers)
+    proxy = Proxy(cfg, state=memory.state, memory_store=store, layers=layers)
+    accounts.start_refresh(proxy)
+    return proxy
