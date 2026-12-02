@@ -39,6 +39,18 @@ class ReadHookTest(CodeSyncTest):
                     json.dumps({"tool_name": "Read", "tool_input": {"file_path": 5}})):
             self.assertEqual(self.run_hook(raw), (0, ""))
 
+    def test_worktree_paths_are_relative_and_embedded_prefixes_kept(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "init")
+        wt = self.repo + "-wt"
+        self.git("worktree", "add", "-q", wt)
+        other = "/x" + self.repo + "/c.py"
+        for src in (wt + "/b.py", other):
+            self.store.run("insert into coderel (project, src, dst) values (?, ?, ?)", (self.key, src, self.repo + "/a.py"))
+        note = read_hook.note_for(self.store, event(self.repo + "/a.py"))
+        self.assertIn("b.py", note)
+        self.assertNotIn(wt, note)
+        self.assertIn(other, note)
+
     def test_hook_is_registered_on_read(self):
         path = Path(__file__).resolve().parent.parent / "src" / "getalmnc" / "bundle" / "almnc" / "hooks" / "hooks.json"
         groups = json.loads(path.read_text(encoding="utf-8"))["hooks"]["PostToolUse"]

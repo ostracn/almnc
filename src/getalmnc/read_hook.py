@@ -22,8 +22,9 @@ def note_for(store, event):
         return None
     note = related + "\nRecent edits:\n" + codemem.render(edits, path)
     root = repo_root(path)
-    if root:
-        note = re.sub(re.escape(root.rstrip("/") + "/"), "", note, flags=re.IGNORECASE if os.name == "nt" else 0)
+    for top in codemem._rels(root) if root else ():
+        prefix = re.escape(top.replace("\\", "/").rstrip("/") + "/")
+        note = re.sub(r"(?<![\w/.:-])" + prefix, "", note, flags=re.IGNORECASE if os.name == "nt" else 0)
     return note
 
 
