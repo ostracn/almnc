@@ -6,6 +6,7 @@ import config_guard
 import guardlib
 import merge_guard
 import no_verify_guard
+import reviews_guard
 import suite_guard
 
 
@@ -22,9 +23,10 @@ def _merge_check(tool, args, event):
 def check(tool, args, event):
     if tool in ("Bash", "PowerShell"):
         checks = (lambda: config_guard.check(tool, args), lambda: no_verify_guard.check(tool, args),
-                  lambda: _merge_check(tool, args, event), lambda: suite_guard.check(tool, args, event))
+                  lambda: _merge_check(tool, args, event), lambda: suite_guard.check(tool, args, event),
+                  lambda: reviews_guard.check(tool, args, event.get("cwd")))
     else:
-        checks = (lambda: config_guard.check(tool, args),)
+        checks = (lambda: config_guard.check(tool, args), lambda: reviews_guard.check(tool, args, event.get("cwd")))
     ask = None
     for guard in checks:
         try:

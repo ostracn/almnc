@@ -708,7 +708,7 @@ whole bundle off, the package plugin too.
 
 ### Guard
 
-Guard runs one dispatcher for shell and edit events. Protected quality-config edits and recognized destructive commands request confirmation. Git hook and signing bypasses are blocked. `gh pr merge`, the API merge endpoint and pushes to main or master are blocked; merge through `almnc ci-merge` or `almnc inspect-merge`. Targeted test paths are unrestricted. Use `almnc config set guard.enabled false` to disable this plugin.
+Guard runs one dispatcher for shell and edit events. Protected quality-config edits and recognized destructive commands request confirmation. Git hook and signing bypasses are blocked. `gh pr merge`, the API merge endpoint and pushes to main or master are blocked; merge through `almnc ci-merge`. Targeted test paths are unrestricted. Use `almnc config set guard.enabled false` to disable this plugin.
 
 ### Native Code Mode
 
@@ -742,15 +742,14 @@ The verifier agent uses Read, Bash, Grep, Glob, memory_search and memory_read to
 
 The lead dispatches an Opus inspector when the owner types `/inspector [target]`,
 which runs one full PR review: behavior, tests, risks, findings, commits and CI
-for the exact base and head. Before a merge the lead dispatches the verifier and reviewer agents through the short `almnc:reviewer` skill. Routine PRs use CI. Intermediate commits and
+for the exact base and head. Before a merge the lead dispatches the verifier and reviewer agents through the short `almnc:pr-merge-review` skill. Routine PRs use CI. Intermediate commits and
 builder reports do not launch reviewers. A failing check is diagnosed with
 `almnc:ci-diagnose` and an issue is triaged with `almnc:issue-triage`;
 both are read-only and need no receipt.
 
 The inspector reads the packet and source. Almnc checks its report against
 the original dispatch and stores it locally. A passing review is reused for
-the same repository, PR, base and head. `almnc inspect-merge OWNER/REPO#NUMBER`
-merges only when that review passes for the current head and all checks pass.
+the same repository, PR, base and head.
 
 ## Playbooks
 

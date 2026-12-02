@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 import time
@@ -11,9 +12,11 @@ from pathlib import Path
 
 from . import config
 
-FIELDS = {"behavior", "tests", "risks", "findings", "commits", "checks"}
 TARGET = r"[\w.-]+/[\w.-]+#[1-9]\d*"
 NAME = {"inspector", "almnc:inspector"}
+REVIEWER = {"reviewer", "almnc:reviewer"}
+NO_REVIEW = ("No review-pass for {sha}. Check `almnc review-count {sha}`. At 0, dispatch the reviewer: its dispatch raises a permission prompt where the owner allows it or picks the inspector. At 1, choose yourself: the inspector for a new feature or many files, else the reviewer. "
+             "If it passed review earlier, re-check the edits with the almnc:pr-merge-review skill; its PASS records the review-pass.")
 
 
 def request(line):
@@ -25,12 +28,18 @@ def request(line):
         raise ValueError("Invalid PR identifier or revisions.")
 
 
-def full_sha(sha):
+def review_request(line):
+    parts = line.split()
+    if len(parts) != 3 or parts[0] != "REVIEW" or not all(re.fullmatch(r"[0-9a-f]{7,40}", sha) for sha in parts[1:]):
+        raise ValueError("Expected REVIEW BASE_SHA HEAD_SHA.")
+
+
+def full_sha(sha, cwd=None):
     if len(sha) == 40:
         return sha
     try:
         out = subprocess.run(["git", "rev-parse", "--verify", "--quiet", sha + "^{commit}"],
-                             capture_output=True, text=True, timeout=10).stdout.strip()
+                             cwd=cwd, capture_output=True, text=True, timeout=10).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return sha
     return out if re.fullmatch(r"[0-9a-f]{40}", out) else sha
@@ -54,6 +63,67 @@ def saved(line):
     return data
 
 
+def review_record(sha):
+    try:
+        data = json.loads((config.home() / "reviews" / sha).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("verdict") not in ("PASS", "FAIL") or not isinstance(data.get("findings_files"), list):
+        return None
+    return data
+
+
+def has_review_pass(sha):
+    data = review_record(sha)
+    return data is not None and data["verdict"] == "PASS"
+
+
+REVIEW_HISTORY_LIMIT = 500
+
+
+def git_out(cwd, *args):
+    return subprocess.run(["git", "-c", "core.quotepath=off", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=30)
+
+
+def review_state(head, cwd=None):
+    try:
+        listed = git_out(cwd, "rev-list", "--topo-order", f"--max-count={REVIEW_HISTORY_LIMIT}", head)
+        if listed.returncode:
+            return 0
+        for index, sha in enumerate(listed.stdout.split()):
+            data = review_record(sha)
+            if data is None:
+                continue
+            if index == 0:
+                return 1
+            span = git_out(cwd, "diff", "--name-only", sha, head)
+            if span.returncode:
+                return 0
+            touched = {path for path in span.stdout.splitlines() if path}
+            return int(touched <= set(data["findings_files"]))
+        return 0
+    except (OSError, subprocess.SubprocessError):
+        return 0
+
+
+def review_count(args, cwd=None):
+    if len(args) != 1 or not re.fullmatch(r"[0-9a-f]{7,40}", args[0]):
+        print("usage: almnc review-count SHA", file=sys.stderr)
+        return 2
+    print(review_state(full_sha(args[0], cwd), cwd=cwd))
+    return 0
+
+
+def changed_files(base, head, cwd=None):
+    try:
+        out = subprocess.run(["git", "-c", "core.quotepath=off", "diff", "--name-only", f"{base}..{head}"], cwd=cwd, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"Cannot list the changed files: {exc}") from exc
+    if out.returncode:
+        raise ValueError(f"Cannot list the changed files between {base} and {head}: {out.stderr.strip()}")
+    return out.stdout.splitlines()
+
+
 def transcript_path(event):
     path = Path(event.get("agent_transcript_path") or event["transcript_path"])
     if event.get("agent_id") and path.stem != "agent-" + event["agent_id"] and "agent_transcript_path" not in event:
@@ -62,6 +132,10 @@ def transcript_path(event):
 
 
 def original(event):
+    if event.get("agent_type") in REVIEWER:
+        prefix, validate, missing = "REVIEW ", review_request, "Reviewer dispatch lacks its REVIEW request."
+    else:
+        prefix, validate, missing = "INSPECT ", request, "Inspector dispatch lacks its INSPECT request."
     with transcript_path(event).open(encoding="utf-8") as stream:
         for raw in stream:
             msg = json.loads(raw).get("message", {})
@@ -70,10 +144,10 @@ def original(event):
                 blocks = [body] if isinstance(body, str) else [b.get("text", "") for b in body if isinstance(b, dict)]
                 for block in blocks:
                     for line in block.splitlines():
-                        if line.startswith("INSPECT "):
-                            request(line)
+                        if line.startswith(prefix):
+                            validate(line)
                             return line
-                raise ValueError("Inspector dispatch lacks its INSPECT request.")
+                raise ValueError(missing)
     raise ValueError("Missing original inspector dispatch.")
 
 
@@ -112,7 +186,8 @@ def confirmed_reads(event):
                 if not isinstance(block, dict):
                     continue
                 if msg.get("role") == "assistant" and block.get("type") == "tool_use" and block.get("name") in ("Read", "Grep"):
-                    pending[block["id"]] = (block["name"], block.get("input", {}).get("file_path"))
+                    inp = block.get("input", {})
+                    pending[block["id"]] = (block["name"], inp.get("file_path") if block["name"] == "Read" else inp.get("path"))
                 if msg.get("role") == "user" and block.get("type") == "tool_result":
                     name, path = pending.pop(block.get("tool_use_id"), (None, None))
                     if block.get("is_error") or not block.get("content"):
@@ -120,7 +195,10 @@ def confirmed_reads(event):
                     if name == "Read" and path:
                         paths.add(same_path(path))
                     elif name == "Grep":
-                        paths |= grep_paths(block["content"])
+                        found = grep_paths(block["content"])
+                        paths |= found
+                        if found and path and not os.path.isdir(path):
+                            paths.add(same_path(path))
     return paths
 
 
@@ -152,34 +230,95 @@ def file_lesson(note, changed):
         store.close()
 
 
+def check_sources(event, report):
+    sources = report.get("sources")
+    if not isinstance(sources, list) or not sources or any(not isinstance(p, str) for p in sources):
+        raise ValueError("Cite file paths successfully opened with Read or matched by Grep in this inspection.")
+    reads = confirmed_reads(event)
+    missing = [p for p in sources if same_path(p) not in reads]
+    if missing:
+        raise ValueError("Cite file paths successfully opened with Read or matched by Grep in this inspection. Not matched: " + ", ".join(missing))
+
+
+def valid_finding(finding):
+    return (isinstance(finding, dict) and isinstance(finding.get("path"), str) and type(finding.get("line")) is int
+            and isinstance(finding.get("issue"), str) and finding["issue"].strip() != "")
+
+
+def posix(path):
+    return os.path.normcase(str(Path(path))).replace("\\", "/")
+
+
+def slashed(path):
+    return posixpath.normpath(str(path).replace("\\", "/"))
+
+
+def checkout_root(cwd):
+    if not cwd:
+        return None
+    try:
+        out = git_out(cwd, "rev-parse", "--show-toplevel")
+    except (OSError, subprocess.SubprocessError):
+        return slashed(cwd)
+    return slashed(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else slashed(cwd)
+
+
+def repo_relative(path, root):
+    p = slashed(path)
+    if p.startswith("./"):
+        p = p[2:]
+    if not (p.startswith("/") or re.match(r"[A-Za-z]:/", p)):
+        return p
+    prefix = root.rstrip("/") + "/" if root else None
+    if prefix and os.path.normcase(p).startswith(os.path.normcase(prefix)):
+        return p[len(prefix):]
+    return None
+
+
+def same_file(source, changed, root=None):
+    relative = repo_relative(source, root)
+    return relative is not None and os.path.normcase(relative) == os.path.normcase(slashed(changed))
+
+
 def record(event, line, text):
-    request(line)
+    reviewer = event.get("agent_type") in REVIEWER
+    if reviewer:
+        review_request(line)
+    else:
+        request(line)
+    base, head = line.split()[-2], line.split()[-1]
     report = json.loads(text)
-    if not isinstance(report, dict) or report.get("request") != line or report.get("verdict") not in ("PASS", "FAIL", "BLOCKED"):
-        raise ValueError("Return JSON matching the original request with PASS, FAIL or BLOCKED.")
-    evidence = report.get("evidence")
-    if not isinstance(evidence, dict) or any(not isinstance(evidence.get(k), str) or not evidence[k].strip() for k in FIELDS):
-        raise ValueError("Evidence must describe each field: " + ", ".join(sorted(FIELDS)))
+    if not isinstance(report, dict) or report.get("request") != line or report.get("verdict") not in ("PASS", "FAIL"):
+        raise ValueError("Return JSON matching the original request with PASS or FAIL.")
+    findings = report.get("findings")
+    if not isinstance(findings, list) or not all(valid_finding(f) for f in findings) or (report["verdict"] == "FAIL" and not findings):
+        raise ValueError("Each entry in findings must be {path, line, issue} with a non-empty issue; a FAIL needs at least one finding.")
+    check_sources(event, report)
+    full = full_sha(head, event.get("cwd"))
+    root = checkout_root(event.get("cwd"))
+    if not re.fullmatch(r"[0-9a-f]{40}", full):
+        raise ValueError("Cannot resolve the head commit to a full SHA; run from the PR's checkout.")
     if report["verdict"] == "PASS":
-        sources = report.get("sources")
-        if not isinstance(sources, list) or not sources or any(not isinstance(p, str) for p in sources):
-            raise ValueError("Cite file paths successfully opened with Read or matched by Grep in this inspection.")
-        reads = confirmed_reads(event)
-        missing = [p for p in sources if same_path(p) not in reads]
-        if missing:
-            raise ValueError("Cite file paths successfully opened with Read or matched by Grep in this inspection. Not matched: " + ", ".join(missing))
-    data = {"agent": event["agent_id"], "report": report}
-    path = receipt(line)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
-        json.dump(data, f)
-    os.replace(f.name, path)
+        if not (config.home() / "reviews" / (full + ".red")).is_file():
+            raise ValueError(f"Run `almnc red-check {base}` first: no red record for {full[:7]}.")
+        changed = changed_files(base, full, event.get("cwd"))
+        if not any(same_file(source, path, root) for source in report["sources"] for path in changed):
+            raise ValueError("No source read in this review matches the changed files of the PR.")
+    files = sorted({repo_relative(finding["path"], root) or slashed(finding["path"]) for finding in findings})
+    if not reviewer:
+        data = {"agent": event["agent_id"], "report": report}
+        path = receipt(line)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
+            json.dump(data, f)
+        os.replace(f.name, path)
+    folder = config.home() / "reviews"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / full).write_text(json.dumps({"count": 1, "verdict": report["verdict"], "findings_files": files,
+                                               "agent": event["agent_id"]}), encoding="utf-8")
     if report["verdict"] == "FAIL":
-        base, head = line.split()[2:4]
         try:
-            changed = subprocess.run(["git", "diff", "--name-only", base, head], cwd=event.get("cwd"),
-                                     capture_output=True, text=True).stdout.split()
-            file_lesson(evidence["findings"], changed)
+            file_lesson("; ".join(f"{f['path']}:{f['line']} {f['issue']}" for f in findings), files)
         except Exception as exc:
             print(f"lessons not filed: {exc}", file=sys.stderr)
 
@@ -195,30 +334,6 @@ def result(args):
         return 0
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"No usable inspection: {exc}", file=sys.stderr)
-        return 1
-
-
-def merge(args, run=subprocess.run):
-    """Merge through the checked PR identity. The lead calls this only for authorized delivery."""
-    if len(args) != 1 or not re.fullmatch(TARGET, args[0], re.ASCII):
-        print("usage: almnc inspect-merge OWNER/REPO#NUMBER", file=sys.stderr)
-        return 2
-    target = args[0]
-    repo, number = target.split("#")
-    common = [number, "--repo", repo]
-    try:
-        pr = json.loads(run(["gh", "pr", "view", *common, "--json", "baseRefOid,headRefOid,state"],
-                            capture_output=True, text=True, check=True).stdout)
-        if pr["state"] != "OPEN" or result([target, pr["baseRefOid"], pr["headRefOid"]]):
-            return 1
-        checks = json.loads(run(["gh", "pr", "checks", *common, "--json", "name,bucket"],
-                                capture_output=True, text=True, check=True).stdout)
-        if not checks or any(c["bucket"] != "pass" for c in checks):
-            print("All reported PR checks must pass before shipment.", file=sys.stderr)
-            return 1
-        return run(["gh", "pr", "merge", *common, "--merge", "--match-head-commit", pr["headRefOid"]]).returncode
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
-        print(f"Cannot verify PR for shipment: {exc}", file=sys.stderr)
         return 1
 
 
@@ -238,6 +353,9 @@ def ci_merge(args, run=subprocess.run):
         print("usage: almnc ci-merge PR_NUMBER HEAD_SHA", file=sys.stderr)
         return 2
     number, sha = args
+    if not has_review_pass(sha):
+        print(NO_REVIEW.format(sha=sha[:7]), file=sys.stderr)
+        return 1
     try:
         def checks_now():
             return json.loads(run(["gh", "pr", "checks", number, "--json", "name,bucket,link"],
@@ -267,22 +385,6 @@ def ci_merge(args, run=subprocess.run):
     except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         print(f"Cannot verify PR for shipment: {exc}", file=sys.stderr)
         return 1
-
-
-def review_pass(args, run=subprocess.run):
-    head = run(["git", "rev-parse", "HEAD"], capture_output=True, text=True)
-    sha = head.stdout.strip()
-    if head.returncode or not re.fullmatch(r"[0-9a-f]{40}", sha):
-        print("Cannot read the current commit.", file=sys.stderr)
-        return 1
-    folder = config.home() / "reviews"
-    if not (folder / (sha + ".red")).is_file():
-        print(f"Run `almnc red-check BASE` first: no red record for {sha[:7]}.", file=sys.stderr)
-        return 1
-    folder.mkdir(exist_ok=True)
-    (folder / sha).write_text("pass", encoding="utf-8")
-    print(f"review recorded for {sha[:7]}")
-    return 0
 
 
 def red_check(args, run=subprocess.run, cwd=None):
@@ -391,10 +493,7 @@ def enforce_delivery(event, command):
         return
     selection = json.loads(path.read_text(encoding="utf-8"))
     if re.search(r"(?:^|[;&|]\s*)(?:rtk\s+)?gh(?:\.exe)?\s+pr\s+merge\b", command, re.I):
-        raise ValueError("Use the checked inspect-merge command for an inspected delivery.")
-    launch = re.search(r"\balmnc(?:\.exe)?\s+inspect-merge\s+([^\s;&|]+)", command, re.I)
-    if launch and selected_target(selection, event) != launch[1].strip("'\"").lower():
-        raise ValueError("Shipment must match the selected PR.")
+        raise ValueError("Use `almnc ci-merge PR SHA` for an inspected delivery.")
 
 
 
@@ -417,6 +516,27 @@ def hook(event):
         enforce_delivery(event, inp.get("command", ""))
         return
     if tool in ("Agent", "Task"):
+        if inp.get("subagent_type") in REVIEWER:
+            line = inp.get("prompt", "").partition("\n")[0].strip()
+            cwd = event.get("cwd")
+            try:
+                review_request(line)
+            except ValueError:
+                count, reason = None, f"The first line is not a valid REVIEW line: {line[:80]!r}."
+            else:
+                head = line.split()[2][:7]
+                try:
+                    full = full_sha(line.split()[2], cwd)
+                    known = re.fullmatch(r"[0-9a-f]{40}", full) and not git_out(cwd, "cat-file", "-e", full + "^{commit}").returncode
+                    count = review_state(full, cwd) if known else None
+                except (ValueError, OSError, subprocess.SubprocessError):
+                    count = None
+                reason = (f"No review yet for {head}." if count == 0 else
+                          f"Cannot resolve {head} in this checkout, so its review count is unknown." if count is None else "")
+            if reason:
+                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                      "permissionDecisionReason": reason + " Allow to run the reviewer, or deny and say to run the inspector."}}))
+            return
         if inp.get("subagent_type") in NAME:
             line = inp.get("prompt", "").partition("\n")[0].strip()
             request(line)
@@ -436,6 +556,14 @@ def hook(event):
                 raise ValueError("A matching PASS already exists. Reuse its evidence.")
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({**selection, "target": target}), encoding="utf-8")
+        return
+    if event.get("agent_type") in REVIEWER:
+        if event.get("hook_event_name") == "SubagentStop":
+            try:
+                line = original(event)
+            except ValueError:
+                return
+            record(event, line, event.get("last_assistant_message", ""))
         return
     if event.get("agent_type") not in NAME:
         return

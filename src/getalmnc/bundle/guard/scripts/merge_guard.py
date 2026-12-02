@@ -8,7 +8,7 @@ import time
 import guardlib
 from suite_guard import _segments, _strip_wrappers
 
-BLOCKED = "Merge only through `almnc ci-merge PR SHA` or `almnc inspect-merge OWNER/REPO#N`; direct merges and pushes to main/master are blocked."
+BLOCKED = "Merge only through `almnc ci-merge PR SHA`; direct merges and pushes to main/master are blocked."
 DEFAULT_BRANCHES = ("main", "master")
 MERGE_ENDPOINT = re.compile(r"/pulls/\d+/merge/?(\?.*)?$")
 GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}

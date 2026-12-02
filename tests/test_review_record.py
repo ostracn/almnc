@@ -1,0 +1,317 @@
+import types
+import json
+import os
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from getalmnc import cli
+from getalmnc import inspection as ins
+
+HOOKS = Path(ins.__file__).parent / "bundle" / "almnc" / "hooks" / "hooks.json"
+BASE, HEAD = "a" * 40, "b" * 40
+FINDING = {"path": "src/x.py", "line": 3, "issue": "returns the wrong value"}
+
+
+class Contract:
+    agent_type = ""
+    prefix = ""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, ALMNC_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.root = Path(tmp.name)
+        self.base, self.head = BASE, HEAD
+        self.changed = ["src/x.py"]
+        patcher = patch.object(ins, "changed_files", lambda base, head, cwd=None: list(self.changed))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def line(self):
+        return f"{self.prefix} {self.base} {self.head}"
+
+    def red(self, sha=HEAD):
+        (self.root / "reviews").mkdir(exist_ok=True)
+        (self.root / "reviews" / (sha + ".red")).write_text("red", encoding="utf-8")
+
+    def record_path(self, sha=HEAD):
+        return self.root / "reviews" / sha
+
+    def stored(self):
+        return json.loads(self.record_path().read_text(encoding="utf-8"))
+
+    def run_agent(self, verdict="PASS", sources=None, request=None, agent_type=None, prompt=None, findings=None, report=None, read="src/x.py", cwd=None, tool="Read"):
+        line = self.line()
+        if report is None:
+            report = dict(request=request or line, verdict=verdict, findings=[] if findings is None else findings,
+                          sources=[read] if sources is None else sources)
+        transcript = self.root / "rev.jsonl"
+        messages = [
+            {"role": "user", "content": (line + "\nPacket") if prompt is None else prompt},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "read1", "name": "Grep" if tool == "GrepFile" else tool,
+                                               "input": {"file_path": read} if tool == "Read" else {"pattern": "x", "path": read} if tool == "GrepFile" else {"pattern": "x"}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "read1",
+                                          "content": "file contents" if tool == "Read" else "12:    def x():" if tool == "GrepFile" else read}]},
+        ]
+        transcript.write_text("\n".join(json.dumps({"message": m}) for m in messages))
+        ins.hook(dict(session_id="session", agent_type=agent_type or self.agent_type, agent_id="rev", agent_transcript_path=str(transcript),
+                      hook_event_name="SubagentStop", cwd=cwd, last_assistant_message=report if isinstance(report, str) else json.dumps(report)))
+
+    def passed(self):
+        return ins.has_review_pass(HEAD)
+
+    def test_a_fail_whose_head_cannot_be_resolved_is_refused_not_dropped(self):
+        self.head = "b" * 7
+        with self.assertRaisesRegex(ValueError, "Cannot resolve the head commit"):
+            self.run_agent(verdict="FAIL", findings=[FINDING], cwd=str(self.root))
+
+    def test_pass_writes_a_json_record_with_count_verdict_files_and_agent(self):
+        self.red()
+        self.run_agent()
+        self.assertEqual(self.stored(), {"count": 1, "verdict": "PASS", "findings_files": [], "agent": "rev"})
+        self.assertTrue(self.passed())
+
+    def test_fail_writes_a_record_listing_the_files_of_its_findings(self):
+        self.run_agent(verdict="FAIL", findings=[FINDING, dict(FINDING, line=9), dict(FINDING, path="src/y.py")])
+        stored = self.stored()
+        self.assertEqual((stored["count"], stored["verdict"], sorted(stored["findings_files"])), (1, "FAIL", ["src/x.py", "src/y.py"]))
+        self.assertFalse(self.passed())
+
+    def test_a_later_fail_replaces_an_earlier_pass_and_a_later_pass_replaces_a_fail(self):
+        self.red()
+        self.run_agent()
+        self.run_agent(verdict="FAIL", findings=[FINDING])
+        self.assertFalse(self.passed())
+        self.run_agent()
+        self.assertTrue(self.passed())
+
+    def test_short_head_is_resolved_to_the_full_sha(self):
+        self.red()
+        self.head = "b" * 9
+        with patch.object(ins, "full_sha", lambda sha, cwd=None: HEAD if sha == "b" * 9 else sha):
+            self.run_agent()
+        self.assertTrue(self.passed())
+
+    def test_unresolvable_short_head_writes_nothing(self):
+        self.red()
+        self.head = "b" * 9
+        with patch.object(ins, "full_sha", lambda sha, cwd=None: sha):
+            with self.assertRaisesRegex(ValueError, "full SHA"):
+                self.run_agent()
+        self.assertFalse(self.passed())
+
+    def test_pass_without_a_red_record_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "red-check"):
+            self.run_agent()
+        self.assertFalse(self.record_path().exists())
+
+    def test_pass_needs_a_source_in_the_changed_files(self):
+        self.red()
+        self.changed = ["other.py"]
+        with self.assertRaisesRegex(ValueError, "changed files"):
+            self.run_agent()
+        self.assertFalse(self.record_path().exists())
+
+    def test_an_absolute_source_matches_a_repo_relative_changed_path_at_a_path_boundary(self):
+        self.red()
+        repo = self.root / "repo"
+        repo.mkdir()
+        self.run_agent(read=str(repo / "src" / "x.py"), cwd=str(repo))
+        self.assertTrue(self.passed())
+        self.record_path().unlink()
+        with self.assertRaisesRegex(ValueError, "changed files"):
+            self.run_agent(read=str(repo / "src" / "xx.py"), cwd=str(repo))
+
+    def test_an_absolute_source_in_another_checkout_does_not_match(self):
+        self.red()
+        repo = self.root / "repo"
+        repo.mkdir()
+        with self.assertRaisesRegex(ValueError, "changed files"):
+            self.run_agent(read=str(self.root / "other" / "src" / "x.py"), cwd=str(repo))
+
+    def test_findings_paths_are_stored_repo_relative(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+        spelled = [str(repo / "src" / "x.py"), "./src/y.py", "src\z.py"]
+        self.run_agent(verdict="FAIL", cwd=str(repo), findings=[dict(FINDING, path=p) for p in spelled])
+        self.assertEqual(self.stored()["findings_files"], ["src/x.py", "src/y.py", "src/z.py"])
+
+    def test_the_short_head_is_resolved_in_the_event_cwd(self):
+        seen = []
+        self.red()
+        self.head = "b" * 9
+        def fake(sha, cwd=None):
+            seen.append(cwd)
+            return HEAD if sha == "b" * 9 else sha
+        with patch.object(ins, "full_sha", fake):
+            self.run_agent(cwd=str(self.root))
+        self.assertIn(str(self.root), seen)
+
+    def test_fail_needs_no_source_in_the_changed_files_and_no_red_record(self):
+        self.changed = []
+        self.run_agent(verdict="FAIL", findings=[FINDING])
+        self.assertEqual(self.stored()["verdict"], "FAIL")
+
+    def test_unread_source_is_refused(self):
+        self.red()
+        for sources in ([], ["unread.py"]):
+            for verdict, findings in (("PASS", []), ("FAIL", [FINDING])):
+                with self.assertRaisesRegex(ValueError, "successfully opened with Read"):
+                    self.run_agent(verdict=verdict, sources=sources, findings=findings)
+        self.assertFalse(self.record_path().exists())
+
+    def test_a_source_matched_by_grep_counts_as_read(self):
+        self.red()
+        self.run_agent(tool="Grep")
+        self.assertTrue(self.passed())
+
+    def test_a_content_grep_of_one_file_counts_that_file_as_read(self):
+        self.red()
+        self.run_agent(tool="GrepFile")
+        self.assertTrue(self.passed())
+
+    def test_findings_must_be_a_list_of_path_line_issue(self):
+        self.red()
+        for findings in ("none", "1. text", [{"path": "a.py"}], [{"path": "a.py", "line": "3", "issue": "x"}],
+                         [{"path": "a.py", "line": 3, "issue": ""}], ["a.py:3 bad"]):
+            with self.subTest(findings=findings):
+                with self.assertRaisesRegex(ValueError, "findings"):
+                    self.run_agent(findings=findings)
+        self.assertFalse(self.record_path().exists())
+
+    def test_a_fail_must_carry_a_finding(self):
+        with self.assertRaisesRegex(ValueError, "findings"):
+            self.run_agent(verdict="FAIL", findings=[])
+
+    def test_the_old_evidence_format_and_blocked_verdict_are_refused(self):
+        self.red()
+        with self.assertRaises(ValueError):
+            self.run_agent(report=dict(request=self.line(), verdict="PASS", evidence={"behavior": "x"}, sources=["src/x.py"]))
+        with self.assertRaises(ValueError):
+            self.run_agent(verdict="BLOCKED")
+
+    def test_report_for_another_request_is_refused(self):
+        self.red()
+        other = f"{self.prefix} {BASE} {'c' * 40}"
+        with self.assertRaisesRegex(ValueError, "matching the original request"):
+            self.run_agent(request=other)
+        self.assertFalse(self.record_path().exists())
+
+    def test_bad_verdict_is_refused(self):
+        self.red()
+        with self.assertRaises(ValueError):
+            self.run_agent(verdict="MAYBE")
+
+    def test_dispatch_without_a_request_line_is_ignored(self):
+        self.red()
+        self.run_agent(prompt="please review the change")
+        self.assertFalse(self.record_path().exists())
+
+    def test_other_agents_cannot_write_a_record(self):
+        self.red()
+        self.run_agent(agent_type="almnc:builder")
+        self.assertFalse(self.record_path().exists())
+
+
+class ReviewerContract(Contract, unittest.TestCase):
+    agent_type = "almnc:reviewer"
+    prefix = "REVIEW"
+
+    def test_an_inspect_line_is_not_a_reviewer_request(self):
+        self.red()
+        self.prefix = "INSPECT example/app#7"
+        self.run_agent()
+        self.assertFalse(self.record_path().exists())
+
+
+class InspectorContract(Contract, unittest.TestCase):
+    agent_type = "almnc:inspector"
+    prefix = "INSPECT example/app#7"
+
+    def test_the_inspector_pass_also_saves_its_receipt(self):
+        self.red()
+        self.run_agent()
+        self.assertEqual(ins.saved(self.line())["report"]["verdict"], "PASS")
+
+    def test_the_inspector_is_refused_without_a_red_record_like_the_reviewer(self):
+        with self.assertRaisesRegex(ValueError, "red-check"):
+            self.run_agent()
+
+
+class DispatchAskTest(unittest.TestCase):
+    def dispatch(self, agent, line, count):
+        import io, contextlib
+        out = io.StringIO()
+        with patch.object(ins, "review_state", lambda head, cwd=None: count), patch.object(ins, "full_sha", lambda sha, cwd=None: sha),                 patch.object(ins, "git_out", lambda *a: types.SimpleNamespace(returncode=0)), \
+                patch.object(ins, "saved", side_effect=ValueError), patch.object(ins, "mode_file", lambda e: Path(tempfile.mkdtemp()) / "m.json"), \
+                contextlib.redirect_stdout(out):
+            ins.hook(dict(hook_event_name="PreToolUse", tool_name="Agent", session_id="s", cwd=".",
+                          tool_input={"subagent_type": agent, "prompt": line + "\nPacket"}))
+        return out.getvalue()
+
+    def test_a_reviewer_dispatch_with_no_review_yet_asks_the_owner_with_a_permission_prompt(self):
+        reply = json.loads(self.dispatch("almnc:reviewer", f"REVIEW {BASE} {HEAD}", 0))["hookSpecificOutput"]
+        self.assertEqual(reply["permissionDecision"], "ask")
+        self.assertIn("inspector", reply["permissionDecisionReason"])
+
+    def test_a_reviewer_dispatch_after_a_review_does_not_ask(self):
+        self.assertEqual(self.dispatch("almnc:reviewer", f"REVIEW {BASE} {HEAD}", 1), "")
+
+    def test_the_inspector_is_never_asked_or_blocked_on_a_new_head(self):
+        for count in (0, 1):
+            self.assertEqual(self.dispatch("almnc:inspector", f"INSPECT example/app#7 {BASE} {HEAD}", count), "")
+
+    def ask_in_empty_dir(self, line):
+        import io, contextlib
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as cwd, contextlib.redirect_stdout(out):
+            ins.hook(dict(hook_event_name="PreToolUse", tool_name="Agent", session_id="s", cwd=cwd,
+                          tool_input={"subagent_type": "almnc:reviewer", "prompt": line + "\nPacket"}))
+        reply = json.loads(out.getvalue())["hookSpecificOutput"]
+        self.assertEqual(reply["permissionDecision"], "ask")
+        self.assertNotIn("No review yet", reply["permissionDecisionReason"])
+        return reply["permissionDecisionReason"]
+
+    def test_an_unresolvable_head_asks_and_says_the_count_is_unknown(self):
+        self.assertIn("Cannot resolve bbbbbbb", self.ask_in_empty_dir(f"REVIEW {BASE} bbbbbbb"))
+
+    def test_a_full_head_missing_from_the_checkout_says_the_count_is_unknown(self):
+        self.assertIn(f"Cannot resolve {'c' * 7}", self.ask_in_empty_dir(f"REVIEW {BASE} {'c' * 40}"))
+
+    def test_a_malformed_review_line_still_asks(self):
+        self.assertIn("not a valid REVIEW line", self.ask_in_empty_dir("REVIEW nonsense"))
+
+
+class RequestShapeTest(unittest.TestCase):
+    def test_review_request_checks_its_shape(self):
+        ins.review_request(f"REVIEW {BASE} {HEAD}")
+        for bad in ("REVIEW a b", f"REVIEW {BASE}", f"REVIEW {BASE} {HEAD} extra", f"REVIEW {BASE} {'g' * 40}", f"INSPECT {BASE} {HEAD}"):
+            with self.assertRaises(ValueError):
+                ins.review_request(bad)
+
+    def test_the_review_pass_command_is_gone(self):
+        self.assertNotIn("review-pass", cli.COMMANDS)
+        self.assertFalse(hasattr(ins, "review_pass"))
+        self.assertFalse(hasattr(ins, "record_review"))
+        self.assertFalse(hasattr(ins, "FIELDS"))
+        self.assertNotIn("almnc review-pass", ins.NO_REVIEW)
+
+    def test_no_review_message_names_the_count_the_question_and_the_skill(self):
+        for text in ("review-count", "permission prompt", "inspector", "reviewer", "almnc:pr-merge-review"):
+            self.assertIn(text, ins.NO_REVIEW)
+        self.assertNotIn("Run almnc:inspector on this PR, or the reviewer?", ins.NO_REVIEW)
+
+    def test_stop_hook_is_registered_for_the_reviewer(self):
+        matcher = json.loads(HOOKS.read_text(encoding="utf-8"))["hooks"]["SubagentStop"][0]["matcher"]
+        for name in ("inspector", "almnc:inspector", "reviewer", "almnc:reviewer"):
+            self.assertTrue(re.search(matcher, name), name)
+        self.assertFalse(re.search(matcher, "builder"))
+
+
+if __name__ == "__main__":
+    unittest.main()

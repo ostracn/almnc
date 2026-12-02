@@ -14,7 +14,7 @@
     ],
     "SubagentStop": [
       {
-        "matcher": "^(almnc:)?inspector$",
+        "matcher": "^(almnc:)?(inspector|reviewer)$",
         "hooks": [
           {
             "type": "command",
