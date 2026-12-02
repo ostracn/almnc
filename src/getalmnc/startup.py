@@ -433,6 +433,7 @@ class ForceAgentsLayer:
                 continue
             desc = t.get("description")
             if not isinstance(desc, str) or SPAWN_RULE not in desc:
+                ctx.stats.setdefault("strip_spawn_rule", 0)
                 continue
             if SPAWN_RULE + "\n\n" in desc:
                 new = desc.replace(SPAWN_RULE + "\n\n", "", 1)

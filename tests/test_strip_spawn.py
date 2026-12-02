@@ -61,12 +61,12 @@ class StripSpawnRule(unittest.TestCase):
         self.assertEqual(c.stats["strip_spawn_rule"], 1)
         self.assertIn("force_agents", c.stats)
 
-    def test_no_paragraph_is_byte_identical_and_records_nothing(self):
+    def test_no_paragraph_is_byte_identical_and_records_a_miss(self):
         b = body(WITHOUT_RULE)
         before = json.dumps(b)
         _, c = run(b, ctx(force_agents=False))
         self.assertEqual(json.dumps(b), before)
-        self.assertNotIn("strip_spawn_rule", c.stats)
+        self.assertEqual(c.stats["strip_spawn_rule"], 0)
 
     def test_same_bytes_every_request_on_every_thread(self):
         for thread in ("main", "sub", "fork"):
@@ -86,7 +86,7 @@ class StripSpawnRule(unittest.TestCase):
             twice = copy.deepcopy(once)
             _, c = run(twice, ctx(**startup))
             self.assertEqual(json.dumps(once), json.dumps(twice))
-            self.assertNotIn("strip_spawn_rule", c.stats)
+            self.assertEqual(c.stats["strip_spawn_rule"], 0)
 
     def test_stripping_does_not_depend_on_the_force_note(self):
         forced, _ = run(body())
