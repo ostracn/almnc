@@ -1,4 +1,6 @@
+import contextlib
 import copy
+import io
 import json
 import unittest
 from types import SimpleNamespace
@@ -17,6 +19,11 @@ BEFORE = "Launch a new agent to handle a task.\n\nWhen to use it: any time.\n\n"
 AFTER = "Usage notes:\n- Always include a short description.\n"
 WITH_RULE = BEFORE + RULE + "\n\n" + AFTER
 WITHOUT_RULE = BEFORE + AFTER
+REAL_HEAD = ("Launch a new agent to handle complex, multi-step tasks. Each agent type has specific capabilities and tools "
+             "available to it.\n\nAvailable agent types are listed in messages from the system in the conversation.\n\n")
+REAL_TAIL = ("\n\nWhen using the Agent tool, specify a subagent_type to select an agent: `\"fork\"` forks yourself (the fork "
+             "inherits your full conversation context and always runs on your model — a `model` override is ignored); any "
+             "other type — or omitting it — starts a fresh agent (general-purpose by default).\n")
 FORCE_NOTE_MARK = "Almnc: subagent_type is required"
 
 
@@ -67,6 +74,24 @@ class StripSpawnRule(unittest.TestCase):
         _, c = run(b, ctx(force_agents=False))
         self.assertEqual(json.dumps(b), before)
         self.assertEqual(c.stats["strip_spawn_rule"], 0)
+
+    def test_real_claude_code_description_is_stripped(self):
+        b, c = run(body(REAL_HEAD + RULE + REAL_TAIL), ctx(force_agents=False))
+        self.assertEqual(description(b), REAL_HEAD + REAL_TAIL.lstrip("\n"))
+        self.assertEqual(c.stats["strip_spawn_rule"], 1)
+
+    def test_miss_warns_once_per_run(self):
+        ForceAgentsLayer._warned = False
+        log = SimpleNamespace(records=[])
+        log.write = log.records.append
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            for _ in range(2):
+                c = ctx(force_agents=False)
+                c.proxy = SimpleNamespace(log=log)
+                run(body(WITHOUT_RULE), c)
+        self.assertEqual(err.getvalue().count("strip_spawn_rule found no spawn-rule paragraph"), 1)
+        self.assertEqual([r["kind"] for r in log.records], ["warn"])
 
     def test_same_bytes_every_request_on_every_thread(self):
         for thread in ("main", "sub", "fork"):

@@ -7,6 +7,7 @@ still be invoked by name, and a deferred tool is loaded by the client's own tool
 search, which the API expands from the request's tool list.
 """
 import re
+import sys
 import time
 
 from . import request as rq
@@ -434,6 +435,7 @@ class ForceAgentsLayer:
             desc = t.get("description")
             if not isinstance(desc, str) or SPAWN_RULE not in desc:
                 ctx.stats.setdefault("strip_spawn_rule", 0)
+                ForceAgentsLayer._warn_miss(ctx)
                 continue
             if SPAWN_RULE + "\n\n" in desc:
                 new = desc.replace(SPAWN_RULE + "\n\n", "", 1)
@@ -443,6 +445,19 @@ class ForceAgentsLayer:
                 new = desc.replace(SPAWN_RULE, "", 1)
             t["description"] = new
             ctx.stats["strip_spawn_rule"] = 1
+
+    _warned = False
+
+    @classmethod
+    def _warn_miss(cls, ctx):
+        if cls._warned:
+            return
+        cls._warned = True
+        msg = "almnc: strip_spawn_rule found no spawn-rule paragraph in the Agent tool; Claude Code may have reworded it"
+        print(msg, file=sys.stderr)
+        log = getattr(getattr(ctx, "proxy", None), "log", None)
+        if log is not None:
+            log.write({"ts": time.time(), "kind": "warn", "where": "strip_spawn_rule", "error": msg})
 
     @staticmethod
     def _allowed(body, cfg, tool) -> list:
