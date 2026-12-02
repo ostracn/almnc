@@ -177,6 +177,14 @@ class NoteTest(Fresh):
         self.assertIn("HANDOVER: continue with a fresh <type>", rules)
         self.assertIn("do not resume the old agent", rules)
 
+    def test_every_thread_is_told_a_removed_result_is_read_back_by_id(self):
+        for sub in (False, True):
+            with self.subTest(sub=sub):
+                text = " ".join(b.get("text", "") for b in self.go(1000, sub=sub))
+                self.assertIn("Almnc removed this tool result", text)
+                self.assertIn("memory_read", text)
+                self.assertIn("never rebuild", text)
+
     def test_cold_note_follows_a_cold_compaction_only(self):
         self.assertNotIn(NOTE, json.dumps(self.go(1000, sub=False)))
         self.state.put("coldnote:a1", {"on": 1})

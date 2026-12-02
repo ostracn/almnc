@@ -32,3 +32,4 @@ you add, never about how much of the job you finish.
   whole new script) comes with one small test. A trivial change needs none.
 - When a reply changes code, end it with a line on what you chose to leave out
   and any risk the person has to know about.
+- A result replaced by 'Almnc removed this tool result' is not lost: read it back with memory_read using the given id; never rebuild or re-fetch it from another source.

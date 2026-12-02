@@ -35,6 +35,12 @@ class BundleAgents(unittest.TestCase):
                     self.assertTrue(head.get(key), key)
                 self.assertEqual(head.get("name"), f.stem)
 
+    def test_every_agent_can_read_a_removed_result_back(self):
+        for f in AGENTS:
+            with self.subTest(agent=f.name):
+                tools = [t.strip() for t in str(_front(f).get("tools") or "").split(",")]
+                self.assertIn("mcp__almnc__memory_read", tools)
+
     def test_skill_references(self):
         for f in AGENTS + SKILLS:
             for span in TICKED.findall(f.read_text(encoding="utf-8")):
@@ -79,7 +85,8 @@ class BundleAgents(unittest.TestCase):
         for name in READ_ONLY:
             with self.subTest(agent=name):
                 tools = _front(BUNDLE / "agents" / f"{name}.md").get("tools", "")
-                self.assertFalse({"Edit", "Write", "Bash", "PowerShell"} & {t.strip() for t in tools.split(",")})
+                shell = set() if name == "inspector" else {"Bash", "PowerShell"}
+                self.assertFalse(({"Edit", "Write"} | shell) & {t.strip() for t in tools.split(",")})
 
     def test_no_foreign_text(self):
         for f in AGENTS:

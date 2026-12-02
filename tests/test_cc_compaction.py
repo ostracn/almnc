@@ -10,6 +10,8 @@ CLEARED = "[Old tool result content cleared]"
 SUMMARY_PROMPT = ("Your task is to create a detailed summary of the conversation so far, paying close attention "
                   "to the user's explicit requests and your previous actions.")
 SUB = {"x-claude-code-agent-id": "a1"}
+SUB_THREAD = {"x-claude-code-agent-id": "a1", "x-claude-code-request-class": "subagent"}
+FORK = {"x-claude-code-agent-id": "f1", "x-claude-code-agent-type": "fork", "x-claude-code-request-class": "subagent"}
 
 
 def sent_results(messages):
@@ -27,9 +29,14 @@ class QuietCase(base.LayerCase):
         super().setUp()
         self.rig.cfg["compaction"].update(window_share=0, stub_tokens=0, sub_stub_tokens=0, agent_stub_tokens=0)
 
-    def go(self, messages, extra=None):
-        self.rig.messages(base.body(copy.deepcopy(messages)), extra=extra)
+    def go(self, messages, extra=None, tools=None):
+        self.rig.messages(base.body(copy.deepcopy(messages), tools), extra=extra)
         return self.rig.sent()["messages"]
+
+    def go_cold(self, messages, extra=None):
+        lane = self.rig.records()[-1]["lane"]
+        self.rig.proxy.last_seen[lane] -= 3700
+        return self.go(marked(messages, "5m"), extra=extra)
 
 
 class AgeStubTest(QuietCase):
@@ -57,12 +64,71 @@ class AgeStubTest(QuietCase):
         self.assertEqual(base.stubbed(sent), ["u0", "u1", "u2"])
 
     def test_a_stub_stays_byte_identical_and_nothing_before_the_next_one_changes(self):
-        first = self.go(base.long_turn(6, size=3100))
-        second = self.go(base.long_turn(8, size=3100))
+        first = self.go(marked(base.long_turn(6, size=3100), "5m"))
+        second = self.go_cold(base.long_turn(8, size=3100))
         self.assertEqual(base.stubbed(second), ["u0", "u1", "u2", "u3", "u4"])
         edge = next(i for i, m in enumerate(second) if any(b.get("tool_use_id") == "u3" for b in compact.rq.blocks(m)))
         self.assertEqual(json.dumps(second[:edge]), json.dumps(first[:edge]))
         self.assertEqual(first[edge]["content"][0]["content"].startswith("r3 "), True)
+
+
+def marked(messages, ttl):
+    out = copy.deepcopy(messages)
+    for message in out:
+        for block in message["content"]:
+            block.pop("cache_control", None)
+    out[0]["content"][-1]["cache_control"] = {"type": "ephemeral", "ttl": ttl}
+    return out
+
+
+class ColdStubTest(QuietCase):
+    def request(self, messages, ttl, extra=None, idle=0, tools=None):
+        if idle:
+            lane = self.rig.records()[-1]["lane"]
+            self.rig.proxy.last_seen[lane] -= idle
+        return self.go(marked(messages, ttl), extra=extra, tools=tools)
+
+    def test_a_warm_request_changes_nothing_before_its_new_tail(self):
+        first = self.request(base.long_turn(3, size=3100), "1h")
+        second = self.request(base.long_turn(6, size=3100), "1h", idle=600)
+        self.assertEqual(json.dumps(second[:len(first)]), json.dumps(first))
+        self.assertEqual(base.stubbed(second), [])
+
+    def test_a_warm_request_stubs_a_result_in_its_new_tail_but_not_before_it(self):
+        self.go(marked(base.long_turn(2, size=3100), "1h"))
+        second = self.request(base.long_turn(7, size=3100), "1h")
+        self.assertEqual(base.stubbed(second), ["u2", "u3"])
+
+    def test_a_gap_of_600_seconds_is_warm_for_the_main_thread_and_cold_for_a_sub_agent(self):
+        self.request(base.long_turn(3, size=3100), "1h")
+        main = self.request(base.long_turn(6, size=3100), "1h", idle=600)
+        self.assertEqual(base.stubbed(main), [])
+        self.request(base.long_turn(3, size=3100), "5m", extra=SUB_THREAD)
+        sub = self.request(base.long_turn(6, size=3100), "5m", extra=SUB_THREAD, idle=600)
+        self.assertEqual(base.stubbed(sub), ["u0", "u1", "u2"])
+
+    def test_a_main_thread_gap_past_an_hour_is_cold(self):
+        self.request(base.long_turn(3, size=3100), "1h")
+        second = self.request(base.long_turn(6, size=3100), "1h", idle=3700)
+        self.assertEqual(base.stubbed(second), ["u0", "u1", "u2"])
+
+    def test_stubs_already_decided_stay_stubbed_byte_for_byte_on_a_warm_request(self):
+        first = self.request(base.long_turn(6, size=3100), "1h")
+        second = self.request(base.long_turn(8, size=3100), "1h", idle=60)
+        self.assertEqual(base.stubbed(first), ["u0", "u1", "u2"])
+        self.assertEqual(base.stubbed(second), ["u0", "u1", "u2"])
+        self.assertEqual(json.dumps(second[:len(first)]), json.dumps(first))
+
+    def test_a_fork_does_not_stub_what_its_parent_sent_raw(self):
+        parent = self.request(base.long_turn(3, size=3100), "1h")
+        fork = self.request(base.long_turn(6, size=3100), "1h", extra=FORK)
+        self.assertEqual(json.dumps(fork[:len(parent)]), json.dumps(parent))
+
+    def test_the_stub_points_at_memory_read_only_when_the_request_has_that_tool(self):
+        with_tool = self.go(base.long_turn(6, size=3100))
+        self.assertEqual(sent_results(with_tool)[0]["content"], compact.STUB_RAW.format(n=3103, id="u0"))
+        without = self.go(base.long_turn(6, size=3100), extra=SUB_THREAD, tools=[base.BASH])
+        self.assertEqual(sent_results(without)[0]["content"], compact.STUB.format(n=3103))
 
 
 class OwnPassesOffTest(base.LayerCase):
@@ -96,7 +162,7 @@ class ClearedMarkerTest(QuietCase):
         self.memory.has_raw = has_raw
         for block in sent_results(messages) if lanes else []:
             self.memory.save_raw(lanes[0], block["tool_use_id"], "the real result of " + block["tool_use_id"])
-        return self.go(messages, extra=extra)
+        return self.go_cold(messages, extra=extra)
 
     def test_the_marker_becomes_the_memory_read_stub_for_its_own_id(self):
         sent = self.go_saved(self.messages((0, 1)))
@@ -126,7 +192,7 @@ class ClearedMarkerTest(QuietCase):
         self.go(self.messages((0,)))
         self.memory.has_raw = has_raw
         self.memory.save_raw(lanes[0], "u0", "x" * 9000, cleaned=True)
-        sent = self.go(self.messages((0,)))
+        sent = self.go_cold(self.messages((0,)))
         self.assertIn("(9000 characters)", sent_results(sent)[0]["content"])
 
     def test_a_marker_with_no_saved_raw_is_left_alone_and_nothing_is_saved(self):

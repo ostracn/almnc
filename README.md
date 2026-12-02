@@ -449,8 +449,8 @@ Almnc does not compact or summarize the conversation itself. Claude Code does,
 and Almnc sets when it happens:
 
 - The main chat: when Almnc starts Claude Code it sets
-  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=333000`, unless that variable is already set
-  in your environment, so the main chat compacts near 300K tokens.
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000`, unless that variable is already set
+  in your environment, so the main chat compacts near 120K tokens.
 - Almnc agents: their definitions carry `autoCompactWindow: 113000`, so they
   compact near 100K. The inspector is the exception and keeps Claude Code's
   default.

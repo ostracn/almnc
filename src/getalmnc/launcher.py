@@ -34,7 +34,7 @@ def find_claude():
 def child_env(url: str, parent=None, cfg=None) -> dict:
     """Claude Code's environment. Its login is left alone: no key or token is set here."""
     env = dict(os.environ if parent is None else parent)
-    env.setdefault("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "333000")
+    env.setdefault("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "120000")
     env["ANTHROPIC_BASE_URL"] = url
     # A custom base URL makes Claude Code hide model features it cannot verify through
     # a gateway. This relay changes none of them, so say it is the first-party API.
@@ -119,7 +119,7 @@ def https_session(cfg):
 def https_env(session, port: int, parent=None, cfg=None) -> dict:
     """Claude Code's environment in HTTPS-proxy mode: its base URL untouched, this proxy as HTTPS_PROXY."""
     env = dict(os.environ if parent is None else parent)
-    env.setdefault("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "333000")
+    env.setdefault("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "120000")
     for name in ("ANTHROPIC_BASE_URL", "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL", "https_proxy", "no_proxy"):
         env.pop(name, None)
     if cfg and cfg.get("code_mode"):
