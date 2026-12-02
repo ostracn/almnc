@@ -23,7 +23,9 @@ class CombinedGuard(unittest.TestCase):
         self.assertEqual(run("pre_tool.py", "Edit", file_path="a.py", old_string="a" + chr(10) + "b", new_string="c" + chr(10) + "d")[0], 0)
 
     def test_dispatches_tool_specific_guards(self):
-        self.assertEqual(run("pre_tool.py", "Bash", command='pytest "tests/test sample.py"', run_in_background=True)[0], 0)
+        payload = {"tool_name": "Bash", "agent_type": "almnc:builder",
+                   "tool_input": {"command": 'pytest "tests/test sample.py"', "run_in_background": True}}
+        self.assertEqual(run_raw("pre_tool.py", json.dumps(payload))[0], 0)
         self.assertEqual(run("pre_tool.py", "Bash", command="pytest tests/unit")[0], 2)
         self.assertEqual(run("pre_tool.py", "Bash", command="git config core.hooksPath")[0], 0)
         self.assertEqual(run("pre_tool.py", "Bash", command="git commit --no-verify -m test")[0], 2)
