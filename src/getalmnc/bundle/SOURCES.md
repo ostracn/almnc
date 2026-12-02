@@ -10,7 +10,7 @@ with a row in that folder's own `SOURCES.md`.
 |---|---|---|---|---|
 | `almnc` | written here | n/a | MIT | the `adopt` skill and the manifest |
 | `almnc/skills/find-skills` | github.com/vercel-labs/skills (`skills/find-skills`) | 57217cf8 | MIT (its `LICENSE` kept beside it) | description leads with what it does; installs go through `adopt` instead of `npx skills add`; search kept; `npx skills init` replaced by playbooks |
-| `almnc/agents/surveyor.md`, `almnc/agents/inspector.md` and `almnc/skills/reviewer` | github.com/affaan-m/ECC (`agents/code-explorer.md`, `agents/pr-test-analyzer.md`, via the owner's `crew` bundle) | d2ef2680 | MIT | renamed; surveyor kept on Haiku, inspector to Opus; regression testing is now optional |
+| `almnc/agents/surveyor.md`, `almnc/agents/inspector.md` and `almnc/skills/pr-merge-review` | github.com/affaan-m/ECC (`agents/code-explorer.md`, `agents/pr-test-analyzer.md`, via the owner's `crew` bundle) | d2ef2680 | MIT | renamed; surveyor kept on Haiku, inspector to Opus; regression testing is now optional |
 | `almnc/agents/builder.md`, `almnc/agents/architect.md` | written here | n/a | MIT | the owner's own agents |
 | `almnc/skills/error-handling`, `almnc/skills/python-testing` | github.com/affaan-m/ECC (via the owner's `crew-extra` and `crew-skills` bundles) | d2ef2680 | MIT | copied unchanged so the shipped agents have their skills |
 | review criteria folded into `almnc/agents/inspector.md` | ponytail plugin 5.3.3 (the owner's installed copy) | n/a | MIT | adopted and scanned SAFE; descriptions cut to what and when; session-mode, slash-command and level text removed; review checks memory first |
