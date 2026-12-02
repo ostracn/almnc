@@ -4,12 +4,10 @@ Claude Code starts this next to a session. It only reads the local SQLite file.
 """
 import json
 import os
-import subprocess
-from pathlib import PurePosixPath
 import sys
 import time
 
-from . import __version__, codemem, config, library, report
+from . import __version__, codemem, config, library, logimport, report
 from .memory import _BREAK, QUOTED, READ_CHARS, READ_LINES, Memory, _quote, ended, unreviewed
 from .store import Store
 
@@ -18,11 +16,12 @@ TOOLS = [
      "description": "Search earlier conversations stored by Almnc on this machine, including the text of tool output "
                     "(ids, errors, paths). Returns matching exchanges "
                     "(what was asked and how it ended) with an id for memory_read. Searches the current project "
-                    "unless `project` names another one, or is \"all\".",
+                    "unless `project` names another one, or is \"all\". With `kind` (code, inspection, error or review) it searches that stored kind instead.",
      "inputSchema": {"type": "object", "properties": {
          "query": {"type": "string", "description": "Words to look for. Optional with `conversation`: without it, that conversation's exchanges are listed"},
          "conversation": {"type": "integer", "minimum": 1, "description": "Search only this conversation (its number from memory_list), sub-agent work included"},
          "project": {"type": "string", "description": "A project name or key, or \"all\". Default: this folder's project"},
+         "kind": {"type": "string", "enum": ["conversation", "code", "inspection", "error", "review"], "description": "What to search: conversation (default), code, inspection, error or review"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 20}}}},
     {"name": "memory_read",
      "description": "Read one stored item in full by id: an exchange (the question, the final answer, tools and "
@@ -68,12 +67,6 @@ TOOLS = [
                     "done already, and read the exchange named in an entry with memory_read.",
      "inputSchema": {"type": "object", "required": ["query"], "properties": {
          "query": {"type": "string", "description": "The request, or the words that describe it"}}}},
-    {"name": "code_search",
-     "description": "Search committed source under the current repository directory at HEAD for literal text. Use Grep for uncommitted edits.",
-     "inputSchema": {"type": "object", "required": ["query"], "properties": {"query": {"type": "string"}}}},
-    {"name": "code_read",
-     "description": "Read a committed text file at HEAD by a path relative to the current repository directory. Use Read for working-tree edits.",
-     "inputSchema": {"type": "object", "required": ["path"], "properties": {"path": {"type": "string"}}}},
     {"name": "code_history",
      "description": "The recorded changes (edits and writes) to one file, newest first: time, kind, a short summary and the "
                     "exchange that made it (read it with memory_read for the reason). Use it instead of grep or git log "
@@ -267,28 +260,13 @@ def render_result(memory, call_id, start=1, end=None) -> str:
             "[result]" + _quote("\n" + "\n".join(shown)))
 
 
-def committed_source(name, args, cwd):
-    if name == "code_read":
-        path = str(args.get("path") or "").replace(chr(92), "/")
-        if not path or path.startswith("/") or ":" in path or ".." in PurePosixPath(path).parts or chr(0) in path:
-            return "Provide a relative path within the current repository directory."
-        command = ["cat-file", "blob", "HEAD:./" + path]
-    else:
-        query = str(args.get("query") or "")
-        if not query.strip() or chr(0) in query:
-            return "Provide nonempty literal text to search for."
-        command = ["grep", "-n", "-I", "-F", "-e", query, "HEAD", "--", "."]
-    with subprocess.Popen(["git", "--no-pager", *command], cwd=cwd, stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as proc:
-        data = proc.stdout.read(32769)
-        if len(data) > 32768:
-            proc.kill()
-        elif proc.wait() != 0:
-            return "No matching committed source." if name == "code_search" and proc.returncode == 1 else "Cannot read the requested committed source."
-    if b"\0" in data:
-        return "Binary file."
-    text = data[:32768].decode("utf-8", errors="replace")
-    return text + ("\n[output truncated at 32 KiB]" if len(data) > 32768 else "")
+def search_kind(memory, kind, query, limit, cwd) -> str:
+    if kind == "code":
+        top = codemem._git(cwd, "rev-parse", "--show-toplevel") if os.path.isdir(cwd or "") else None
+        return codemem.find(memory.store, query, root=top or None, limit=limit)
+    if kind in ("inspection", "error", "review"):
+        return logimport.find(memory.store, kind, query, limit)
+    return f"Unknown kind {kind!r}. The kinds are: conversation, code, inspection, error, review."
 
 
 def call(memory, name, args, cwd) -> str:
@@ -301,6 +279,9 @@ def call(memory, name, args, cwd) -> str:
                 return "No stored conversation has that number. memory_list shows them."
         elif not query.strip():
             return "memory_search needs a query (or a conversation number)."
+        kind = str(args.get("kind") or "")
+        if kind and kind != "conversation":
+            return search_kind(memory, kind, query, max(1, min(20, int(args.get("limit") or 8))), cwd)
         wanted = str(args.get("project") or "")
         if wanted.lower() == "all" or (convo_id is not None and not wanted):  # a conversation belongs to one project already
             project = None
@@ -348,8 +329,6 @@ def call(memory, name, args, cwd) -> str:
             query=str(args.get("query") or ""), limit=max(1, min(100, int(args.get("limit") or 30)))))
     if name == "library_find":
         return library.render_found(library.search(memory.store, str(args.get("query") or ""), memory.projects.see(cwd, touch=False) or "", limit=3, min_tools=library.min_tools()))
-    if name in ("code_read", "code_search"):
-        return committed_source(name, args, cwd)
     if name == "code_history":
         path = str(args.get("path") or "")
         if not path:
