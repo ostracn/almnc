@@ -287,10 +287,14 @@ def _memory(rest):
     search.add_argument("--project")
     search.add_argument("--all", action="store_true")
     search.add_argument("--limit", type=int, default=8)
+    kinds = search.add_mutually_exclusive_group()
+    for flag in ("code", "inspection", "error", "review"):
+        kinds.add_argument(f"--{flag}", dest="kind", action="store_const", const=flag)
     sub.add_parser("show").add_argument("id", type=int)
     sub.add_parser("recent")
     load = sub.add_parser("import")
-    load.add_argument("paths", nargs="+", metavar="FOLDER_OR_FILE")
+    load.add_argument("paths", nargs="*", metavar="FOLDER_OR_FILE")
+    load.add_argument("--logs", action="store_true", help="import the inspector, review and proxy error logs into memory")
     load.add_argument("--days", type=int, help="only sessions with a message in the last N days")
     load.add_argument("--dry-run", action="store_true", help="store nothing; print what would be stored")
     refine = sub.add_parser("summarize")
@@ -311,6 +315,8 @@ def _memory(rest):
     group.add_argument("--all", action="store_true")
     forget.add_argument("--force", action="store_true", help="also delete conversations changed in the last hour")
     args = parser.parse_args(rest)
+    if args.cmd == "import" and not (args.logs or args.paths):
+        load.error("the following arguments are required: FOLDER_OR_FILE")
     memory = _memory_handle()
 
     def project_key(word):
@@ -321,10 +327,19 @@ def _memory(rest):
         return key
 
     if args.cmd == "search":
-        project = None if args.all else (project_key(args.project) if args.project else memory.projects.see(os.getcwd(), touch=False))
-        _print(mcp.render_hits(memory.search(" ".join(args.words), project=project, limit=args.limit)))
+        if args.kind:
+            _print(mcp.search_kind(memory, args.kind, " ".join(args.words), args.limit, None if args.all else os.getcwd()))
+        else:
+            project = None if args.all else (project_key(args.project) if args.project else memory.projects.see(os.getcwd(), touch=False))
+            _print(mcp.render_hits(memory.search(" ".join(args.words), project=project, limit=args.limit)))
     elif args.cmd == "show":
         _print(mcp.render_node(memory, memory.read(args.id)))
+    elif args.cmd == "import" and args.logs:
+        from . import logimport
+
+        counts = logimport.run(memory.store)
+        print(", ".join(f"{name} {n}" for name, n in counts.items()))
+        return 0
     elif args.cmd == "import":
         from . import importer
 
@@ -902,7 +917,8 @@ def _code_mode(rest):
 COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "review-pass": _review_pass, "red-check": _red_check, "inspect-merge": _inspect_merge, "inspect-result": _inspect_result, "goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "eval": _eval, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
-            "playbook": _playbook, "library": _library, "code": _code, "lessons": _lessons, "review-gate": _review_gate}
+            "playbook": _playbook, "library": _library, "code": _code, "lessons": _lessons, "review-gate": _review_gate,
+            "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 
 
 def main(argv=None):
