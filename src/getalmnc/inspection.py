@@ -292,9 +292,9 @@ def record(event, line, text):
     check_sources(event, report)
     full = full_sha(head, event.get("cwd"))
     root = checkout_root(event.get("cwd"))
+    if not re.fullmatch(r"[0-9a-f]{40}", full):
+        raise ValueError("Cannot resolve the head commit to a full SHA; run from the PR's checkout.")
     if report["verdict"] == "PASS":
-        if not re.fullmatch(r"[0-9a-f]{40}", full):
-            raise ValueError("Cannot resolve the head commit to a full SHA; run from the PR's checkout.")
         if not (config.home() / "reviews" / (full + ".red")).is_file():
             raise ValueError(f"Run `almnc red-check {base}` first: no red record for {full[:7]}.")
         changed = changed_files(base, full, event.get("cwd"))
@@ -308,10 +308,9 @@ def record(event, line, text):
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
             json.dump(data, f)
         os.replace(f.name, path)
-    if re.fullmatch(r"[0-9a-f]{40}", full):
-        folder = config.home() / "reviews"
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / full).write_text(json.dumps({"count": 1, "verdict": report["verdict"], "findings_files": files,
+    folder = config.home() / "reviews"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / full).write_text(json.dumps({"count": 1, "verdict": report["verdict"], "findings_files": files,
                                                "agent": event["agent_id"]}), encoding="utf-8")
     if report["verdict"] == "FAIL":
         try:
@@ -547,12 +546,16 @@ def hook(event):
             line = inp.get("prompt", "").partition("\n")[0].strip()
             try:
                 review_request(line)
-                count = review_state(full_sha(line.split()[2], event.get("cwd")), event.get("cwd"))
+                full = full_sha(line.split()[2], event.get("cwd"))
+                count = review_state(full, event.get("cwd")) if re.fullmatch(r"[0-9a-f]{40}", full) else None
             except (ValueError, OSError, subprocess.SubprocessError):
                 return
-            if count == 0:
+            head = line.split()[2][:7]
+            reason = (f"No review yet for {head}." if count == 0 else
+                      f"Cannot resolve {head} in this checkout, so its review count is unknown." if count is None else "")
+            if reason:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                      "permissionDecisionReason": f"No review yet for {line.split()[2][:7]}. Allow to run the reviewer, or deny and say to run the inspector."}}))
+                      "permissionDecisionReason": reason + " Allow to run the reviewer, or deny and say to run the inspector."}}))
             return
         if inp.get("subagent_type") in NAME:
             line = inp.get("prompt", "").partition("\n")[0].strip()

@@ -62,6 +62,11 @@ class Contract:
     def passed(self):
         return ins.has_review_pass(HEAD)
 
+    def test_a_fail_whose_head_cannot_be_resolved_is_refused_not_dropped(self):
+        self.head = "b" * 7
+        with self.assertRaisesRegex(ValueError, "Cannot resolve the head commit"):
+            self.run_agent(verdict="FAIL", findings=[FINDING], cwd=str(self.root))
+
     def test_pass_writes_a_json_record_with_count_verdict_files_and_agent(self):
         self.red()
         self.run_agent()
@@ -252,6 +257,18 @@ class DispatchAskTest(unittest.TestCase):
     def test_the_inspector_is_never_asked_or_blocked_on_a_new_head(self):
         for count in (0, 1):
             self.assertEqual(self.dispatch("almnc:inspector", f"INSPECT example/app#7 {BASE} {HEAD}", count), "")
+
+
+    def test_an_unresolvable_head_asks_and_says_the_count_is_unknown(self):
+        import io, contextlib
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as cwd, contextlib.redirect_stdout(out):
+            ins.hook(dict(hook_event_name="PreToolUse", tool_name="Agent", session_id="s", cwd=cwd,
+                          tool_input={"subagent_type": "almnc:reviewer", "prompt": f"REVIEW {BASE} bbbbbbb\nPacket"}))
+        reply = json.loads(out.getvalue())["hookSpecificOutput"]
+        self.assertEqual(reply["permissionDecision"], "ask")
+        self.assertIn("Cannot resolve bbbbbbb", reply["permissionDecisionReason"])
+        self.assertNotIn("No review yet", reply["permissionDecisionReason"])
 
 
 class RequestShapeTest(unittest.TestCase):
