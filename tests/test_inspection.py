@@ -160,17 +160,6 @@ class InspectTest(unittest.TestCase):
             self.mark_passed(sha)
             ins.hook(self.spawn(repo))
 
-    def test_inspect_merge_without_a_review_pass_is_refused(self):
-        self.report()
-        (self.root / "reviews" / ("b" * 40)).unlink()
-        pr = dict(state="OPEN", baseRefOid=self.args[1], headRefOid=self.args[2])
-        run = Mock(side_effect=[Mock(stdout=json.dumps(pr)), Mock(stdout=json.dumps([{"bucket": "pass"}])), Mock(returncode=0)])
-        err = io.StringIO()
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
-            self.assertEqual(ins.merge(self.args[:1], run), 1)
-        self.assertIn("permission prompt", err.getvalue())
-        self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "merge"] for c in run.call_args_list))
-
     def test_result_prints_the_saved_report(self):
         self.report()
         out = io.StringIO()
@@ -199,33 +188,6 @@ class InspectTest(unittest.TestCase):
         self.report()
         with self.assertRaisesRegex(ValueError, "already exists"):
             ins.hook(spawn)
-
-    def test_delivery_cannot_switch_the_selected_pr(self):
-        ins.hook(dict(self.session, hook_event_name="UserPromptSubmit", prompt="/inspector example/app#7"))
-        for wrong in ("example/app#8", "other/app#7"):
-            with self.assertRaises(ValueError):
-                ins.enforce_delivery(self.session, "almnc inspect-merge " + wrong)
-        ins.enforce_delivery(self.session, "almnc inspect-merge example/app#7")
-
-    def test_merge_checks_live_identity_ci_and_head(self):
-        self.report()
-        pr = dict(state="OPEN", baseRefOid=self.args[1], headRefOid=self.args[2])
-        def run_with(checks):
-            return Mock(side_effect=[Mock(stdout=json.dumps(pr)), Mock(stdout=json.dumps(checks)), Mock(returncode=0)])
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            for checks in ([], [{"bucket":"pending"}], [{"bucket":"fail"}]):
-                run = run_with(checks)
-                self.assertEqual(ins.merge(self.args[:1], run), 1)
-                self.assertEqual(run.call_count, 2)
-            run = run_with([{"bucket":"pass"}])
-            self.assertEqual(ins.merge(self.args[:1], run), 0)
-            self.assertEqual(run.call_args.args[0][-3:], ["--merge","--match-head-commit",pr["headRefOid"]])
-            pr["baseRefOid"] = "f"*40
-            run = run_with([{"bucket":"pass"}])
-            self.assertEqual(ins.merge(self.args[:1], run), 1)
-            self.assertEqual(run.call_count, 1)
-            self.assertEqual(ins.merge(["review", self.args[0]], run), 2)
-
 
 class CiMergeTest(unittest.TestCase):
     SHA = "a" * 40

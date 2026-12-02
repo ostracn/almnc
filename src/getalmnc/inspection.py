@@ -337,33 +337,6 @@ def result(args):
         return 1
 
 
-def merge(args, run=subprocess.run):
-    """Merge through the checked PR identity. The lead calls this only for authorized delivery."""
-    if len(args) != 1 or not re.fullmatch(TARGET, args[0], re.ASCII):
-        print("usage: almnc inspect-merge OWNER/REPO#NUMBER", file=sys.stderr)
-        return 2
-    target = args[0]
-    repo, number = target.split("#")
-    common = [number, "--repo", repo]
-    try:
-        pr = json.loads(run(["gh", "pr", "view", *common, "--json", "baseRefOid,headRefOid,state"],
-                            capture_output=True, text=True, check=True).stdout)
-        if pr["state"] != "OPEN" or result([target, pr["baseRefOid"], pr["headRefOid"]]):
-            return 1
-        if not has_review_pass(pr["headRefOid"]):
-            print(NO_REVIEW.format(sha=pr["headRefOid"][:7]), file=sys.stderr)
-            return 1
-        checks = json.loads(run(["gh", "pr", "checks", *common, "--json", "name,bucket"],
-                                capture_output=True, text=True, check=True).stdout)
-        if not checks or any(c["bucket"] != "pass" for c in checks):
-            print("All reported PR checks must pass before shipment.", file=sys.stderr)
-            return 1
-        return run(["gh", "pr", "merge", *common, "--merge", "--match-head-commit", pr["headRefOid"]]).returncode
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
-        print(f"Cannot verify PR for shipment: {exc}", file=sys.stderr)
-        return 1
-
-
 FAILED_LINE = re.compile(r"FAIL:|ERROR:|Error")
 
 
@@ -520,10 +493,7 @@ def enforce_delivery(event, command):
         return
     selection = json.loads(path.read_text(encoding="utf-8"))
     if re.search(r"(?:^|[;&|]\s*)(?:rtk\s+)?gh(?:\.exe)?\s+pr\s+merge\b", command, re.I):
-        raise ValueError("Use the checked inspect-merge command for an inspected delivery.")
-    launch = re.search(r"\balmnc(?:\.exe)?\s+inspect-merge\s+([^\s;&|]+)", command, re.I)
-    if launch and selected_target(selection, event) != launch[1].strip("'\"").lower():
-        raise ValueError("Shipment must match the selected PR.")
+        raise ValueError("Use `almnc ci-merge PR SHA` for an inspected delivery.")
 
 
 

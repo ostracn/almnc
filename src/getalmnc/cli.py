@@ -21,7 +21,6 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc red-check BASE                         check the new tests fail without the fix
   almnc review-count SHA                       print 0 or 1: reviews recorded for this commit
   almnc ci-merge PR SHA                        wait for CI, then merge the reviewed head
-  almnc inspect-merge TARGET                   merge after checking the reviewed revisions and CI
   almnc claude [arguments]   the same, for arguments that clash with a command below
   almnc sandbox [--plugin PATH ...] [--list] [-- claude arguments]   plain Claude Code in ~/.claude-sandbox, no proxy and none of your plugins, loading only those plugins
   almnc serve [--port N]     run only the proxy, for clients you start yourself
@@ -873,12 +872,6 @@ def _version(_rest):
     return 0
 
 
-def _inspect_merge(rest):
-    from .inspection import merge
-
-    return merge(rest)
-
-
 def _ci_merge(rest):
     from .inspection import ci_merge
 
@@ -915,7 +908,7 @@ def _code_mode(rest):
     return launcher.run(rest, cfg)
 
 
-COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "red-check": _red_check, "review-count": _review_count, "inspect-merge": _inspect_merge, "inspect-result": _inspect_result, "goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
+COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "red-check": _red_check, "review-count": _review_count, "inspect-result": _inspect_result, "goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "eval": _eval, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
             "playbook": _playbook, "library": _library, "code": _code, "lessons": _lessons, "review-gate": _review_gate,

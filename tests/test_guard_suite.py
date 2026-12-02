@@ -119,13 +119,8 @@ class SuiteGuard(unittest.TestCase):
         self.assertIn("permissionDecision", json.dumps(data))
         self.assertIn("ask", json.dumps(data))
 
-    def test_inspect_merge_is_allowed(self):
-        code, out, _ = run("Bash", "almnc inspect-merge x#1")
-        self.assertEqual(code, 0)
-        self.assertEqual(out, "")
-
     def test_builder_bypasses_every_rule(self):
-        for command in ("gh pr merge 170 --merge", "almnc inspect-merge x#1"):
+        for command in ("gh pr merge 170 --merge",):
             self.assertEqual(run("Bash", command, agent_type="almnc:builder")[0], 0, command)
 
     def test_bad_input_is_allowed(self):

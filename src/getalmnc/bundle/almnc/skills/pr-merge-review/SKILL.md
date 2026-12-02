@@ -1,6 +1,6 @@
 ---
 name: pr-merge-review
-description: Runs the review gate before a merge. The almnc:verifier runs red-check, then the almnc:reviewer agent reviews the commit. Use before every merge (gh pr merge, almnc inspect-merge or ci-merge), not before gh pr create.
+description: Runs the review gate before a merge. The almnc:verifier runs red-check, then the almnc:reviewer agent reviews the commit. Use before every merge (gh pr merge or ci-merge), not before gh pr create.
 ---
 
 Before a merge, on the local commit:
@@ -13,6 +13,6 @@ Before a merge, on the local commit:
 
 Red-check must pass before `gh pr create`. Once a PR has a pass, edits are re-checked with this skill, not the inspector.
 
-The full inspector runs only when the owner picks it at the merge question or asks for it. Dispatch `almnc:inspector` with the brief's first line `INSPECT OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`. Run `almnc inspect-result` with the same arguments first to reuse a PASS for that revision. When the owner authorizes delivery, `almnc inspect-merge OWNER/REPO#NUMBER` merges pinned to the passed head.
+The full inspector runs only when the owner picks it at the merge question or asks for it. Dispatch `almnc:inspector` with the brief's first line `INSPECT OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`. Run `almnc inspect-result` with the same arguments first to reuse a PASS for that revision.
 
 Ask the owner before `almnc ci-merge`. For failing CI use `almnc:ci-diagnose`.

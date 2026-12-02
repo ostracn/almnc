@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "src", "getalmnc", "bundle", "guard", "scripts")
-REASON = "Merge only through `almnc ci-merge PR SHA` or `almnc inspect-merge OWNER/REPO#N`"
+REASON = "Merge only through `almnc ci-merge PR SHA`"
 
 
 def run(command, tool="Bash", cwd=None, script="merge_guard.py", agent_type=None, process_cwd=None):
@@ -63,7 +63,7 @@ class MergeGuard(unittest.TestCase):
             self.allowed(command)
 
     def test_allowed_commands(self):
-        for command in ("almnc ci-merge 5 abc123", "almnc inspect-merge o/r#5", "gh pr create --fill", "gh pr view 5",
+        for command in ("almnc ci-merge 5 abc123", "gh pr create --fill", "gh pr view 5",
                         "gh pr checks 5", "git status", "git merge main"):
             self.allowed(command)
 

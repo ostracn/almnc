@@ -708,7 +708,7 @@ whole bundle off, the package plugin too.
 
 ### Guard
 
-Guard runs one dispatcher for shell and edit events. Protected quality-config edits and recognized destructive commands request confirmation. Git hook and signing bypasses are blocked. `gh pr merge`, the API merge endpoint and pushes to main or master are blocked; merge through `almnc ci-merge` or `almnc inspect-merge`. Targeted test paths are unrestricted. Use `almnc config set guard.enabled false` to disable this plugin.
+Guard runs one dispatcher for shell and edit events. Protected quality-config edits and recognized destructive commands request confirmation. Git hook and signing bypasses are blocked. `gh pr merge`, the API merge endpoint and pushes to main or master are blocked; merge through `almnc ci-merge`. Targeted test paths are unrestricted. Use `almnc config set guard.enabled false` to disable this plugin.
 
 ### Native Code Mode
 
@@ -749,8 +749,7 @@ both are read-only and need no receipt.
 
 The inspector reads the packet and source. Almnc checks its report against
 the original dispatch and stores it locally. A passing review is reused for
-the same repository, PR, base and head. `almnc inspect-merge OWNER/REPO#NUMBER`
-merges only when that review passes for the current head and all checks pass.
+the same repository, PR, base and head.
 
 ## Playbooks
 

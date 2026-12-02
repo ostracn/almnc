@@ -233,7 +233,7 @@ class InspectorContract(Contract, unittest.TestCase):
     agent_type = "almnc:inspector"
     prefix = "INSPECT example/app#7"
 
-    def test_the_inspector_pass_also_saves_its_receipt_for_inspect_merge(self):
+    def test_the_inspector_pass_also_saves_its_receipt(self):
         self.red()
         self.run_agent()
         self.assertEqual(ins.saved(self.line())["report"]["verdict"], "PASS")
