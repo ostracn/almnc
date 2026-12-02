@@ -139,6 +139,9 @@ class FallbackTest(unittest.TestCase):
         self.allowed = mock.patch.object(accounts, "allowed", return_value=True)  # the fake upstream stands in for api.anthropic.com
         self.allowed.start()
         self.addCleanup(self.allowed.stop)
+        self.refreshed = mock.patch.object(accounts, "refresh", return_value=False)  # never start a real Claude Code here
+        self.refresh = self.refreshed.start()
+        self.addCleanup(self.refreshed.stop)
         self.limited = {A}  # which tokens the fake upstream answers with a usage limit
         self.reply = LIMIT
 
@@ -190,6 +193,26 @@ class FallbackTest(unittest.TestCase):
         status, headers, data = self.send(rig)
         self.assertEqual((status, data, headers["retry-after"]), (429, LIMIT, "60"))
         self.assertEqual(len(rig.upstream.requests), 1)
+
+    def test_expired_alternative_is_refreshed_then_used(self):
+        stale = folder(B, expires_in=10)
+
+        def renew(path, timeout=60):
+            with open(os.path.join(path, ".credentials.json"), "w") as handle:
+                json.dump({"claudeAiOauth": {"accessToken": B, "expiresAt": int((time.time() + 3600) * 1000)}}, handle)
+            return True
+        self.refresh.side_effect = renew
+        rig = self.rig(fallback=[stale, self.personal])
+        self.assertEqual(self.send(rig)[0], 200)
+        self.refresh.assert_called_once_with(stale)
+        self.assertEqual([bearer(r) for r in rig.upstream.requests], [A, B])
+
+    def test_failed_refresh_is_logged_and_original_returned(self):
+        rig = self.rig(fallback=[folder(B, expires_in=10), self.personal])
+        status, _, data = self.send(rig)
+        self.assertEqual((status, data), (429, LIMIT))
+        self.assertEqual(self.refresh.call_count, 1)
+        self.assertEqual([r["why"] for r in rig.records() if r.get("kind") == "no-switch"], ["no valid token"])
 
     def test_expired_alternative_returns_original(self):
         rig = self.rig(fallback=[folder(B, expires_in=10), self.personal])
@@ -279,3 +302,45 @@ class FallbackTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefreshTest(unittest.TestCase):
+    PROXY_ENV = {"ANTHROPIC_BASE_URL": "http://127.0.0.1:1", "HTTPS_PROXY": "http://p", "https_proxy": "http://p",
+                 "ALMNC_HOME": "/x", "KEEP_ME": "1"}
+
+    def test_child_gets_config_dir_and_no_proxy_variables(self):
+        path = folder(B, expires_in=10)
+        with mock.patch.dict(os.environ, self.PROXY_ENV),                 mock.patch("getalmnc.accounts.subprocess.run") as run:
+            accounts.refresh(path, timeout=5)
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["CLAUDE_CONFIG_DIR"], path)
+        self.assertEqual(env["KEEP_ME"], "1")
+        for name in ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "https_proxy", "ALMNC_HOME"):
+            self.assertNotIn(name, env)
+        self.assertEqual(run.call_args.kwargs["timeout"], 5)
+
+    def test_result_is_whether_the_token_is_valid_and_it_never_raises(self):
+        path = folder(B)
+        with mock.patch("getalmnc.accounts.subprocess.run"):
+            self.assertTrue(accounts.refresh(path))
+        stale = folder(B, expires_in=10)
+        with mock.patch("getalmnc.accounts.subprocess.run"):
+            self.assertFalse(accounts.refresh(stale))
+        for fail in (OSError("no claude"), accounts.subprocess.TimeoutExpired("claude", 1)):
+            with mock.patch("getalmnc.accounts.subprocess.run", side_effect=fail),                     mock.patch("getalmnc.accounts.log_error") as logged:
+                self.assertFalse(accounts.refresh(stale))
+            logged.assert_called_once()
+
+
+class RefreshPassTest(unittest.TestCase):
+    def test_only_tokens_near_expiry_are_refreshed(self):
+        fresh, soon, gone = folder(A, expires_in=7200), folder(B, expires_in=600), folder("x", expires_in=-5)
+        cfg = {"accounts": {"fallback": [fresh, soon, gone]}}
+        with mock.patch.object(accounts, "refresh") as refresh:
+            accounts.refresh_due(cfg)
+        self.assertEqual([c.args[0] for c in refresh.call_args_list], [soon, gone])
+
+    def test_nothing_runs_without_fallback(self):
+        with mock.patch.object(accounts, "refresh") as refresh:
+            accounts.refresh_due({"accounts": {"fallback": []}})
+        refresh.assert_not_called()
