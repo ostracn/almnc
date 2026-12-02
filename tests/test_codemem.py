@@ -467,6 +467,11 @@ class CodeRelatedTest(CodeSyncTest):
         self.assertIn("Purpose: Does a.", text)
         self.assertIn("Uses: " + other, text)
 
+    def test_related_keeps_case_where_the_file_system_does(self):
+        self.store.run("insert into coderel (project, src, dst) values (?, ?, ?)", (self.key, self.repo + "/A.py", self.repo + "/other.py"))
+        with mock.patch.object(codemem, "_NOCASE", False, create=True):
+            self.assertIn("Uses: none", codemem.related(self.store, self.repo + "/a.py"))
+
     def test_history_finds_edits_filed_under_a_merged_project(self):
         self.record("e1", "a.py", "a = 1", "a = 2", "2026-01-01T10:00:00+00:00")
         old = "git:github.com/someone/old-name"

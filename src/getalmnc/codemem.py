@@ -38,6 +38,7 @@ JS_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]
 PURPOSE_CHARS = 120
 MAX_TRIES = 3  # purpose attempts per file until one is written
 KEEP = 20000  # most characters of one piece of text (a Write's content, one side of an edit) kept; the hash covers all of it
+_NOCASE = os.name == "nt"
 
 
 def setup(store):
@@ -162,19 +163,19 @@ def history(store, path, limit=10):
                      f"(project in ({marks}) and rel = ? collate nocase)) order by ts desc, rowid desc limit ?", (path, *keys, rel, limit))
 
 
+def _merged(store, key):
+    for _ in range(8):
+        alias = store.run("select alias_of from project where key = ?", (key,))
+        if not alias or not alias[0]["alias_of"]:
+            break
+        key = alias[0]["alias_of"]
+    return key
+
+
 def _family(store, key):
     """`key` and every project key merged with it, in either direction."""
-    rows = store.run("select key, alias_of from project")
-    root = {r["key"]: r["alias_of"] for r in rows}
-
-    def top(k):
-        for _ in range(8):
-            if not root.get(k):
-                return k
-            k = root[k]
-        return k
-    want = top(key)
-    return sorted({key, want} | {k for k in root if top(k) == want})
+    want = _merged(store, key)
+    return sorted({key, want} | {r["key"] for r in store.run("select key from project") if _merged(store, r["key"]) == want})
 
 
 def hints(store, project, text, limit=3):
@@ -336,11 +337,7 @@ def sync(store, project, folder):
     """Tie the recorded edits of `project` to the commits of the git repository at `folder`. Returns a message.
 
     shortcut: an edit indexed after the last sync, with a time before that sync's newest commit, is never linked; replace if imports are late."""
-    for _ in range(8):
-        alias = store.run("select alias_of from project where key = ?", (project,))
-        if not alias or not alias[0]["alias_of"]:
-            break
-        project = alias[0]["alias_of"]
+    project = _merged(store, project)
     top = _git(folder, "rev-parse", "--show-toplevel") if os.path.isdir(folder or "") else None
     if not top:
         return f"{folder or 'This project'} is not a git repository, or git is not installed: nothing synced."
@@ -504,10 +501,12 @@ def _docline(path):
 def related(store, path):
     """What a file is for, what it imports, what imports it and its last recorded edit, as text."""
     path = normalize(path)
-    said = store.run("select text from codepurpose where path = ? collate nocase and text != '' order by ts desc limit 1", (path,))
+    nc = " collate nocase" if _NOCASE else ""
+    fold = str.lower if _NOCASE else str
+    said = store.run(f"select text from codepurpose where path = ?{nc} and text != '' order by ts desc limit 1", (path,))
     purpose = said[0]["text"] if said else _docline(path) if path.endswith(".py") else ""
-    uses = sorted({r["dst"].lower(): r["dst"] for r in store.run("select dst from coderel where src = ? collate nocase", (path,))}.values())
-    users = sorted({r["src"].lower(): r["src"] for r in store.run("select src from coderel where dst = ? collate nocase", (path,))}.values())
+    uses = sorted({fold(r["dst"]): r["dst"] for r in store.run(f"select dst from coderel where src = ?{nc}", (path,))}.values())
+    users = sorted({fold(r["src"]): r["src"] for r in store.run(f"select src from coderel where dst = ?{nc}", (path,))}.values())
     last = history(store, path, 1)
     edit = (f"{last[0]['ts']}, branch {last[0]['branch'] or '?'}, commit {(last[0]['commit_id'] or '?')[:7]}, exchange {last[0]['node']}"
             if last else "none recorded")
