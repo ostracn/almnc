@@ -50,7 +50,9 @@ def token(folder):
 
 
 REFRESH_WITHIN = 30 * 60  # the background pass renews a token with less than this left
-UNPROXIED = ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "https_proxy")
+UNPROXIED = ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "https_proxy", "no_proxy", "NO_PROXY", "ANTHROPIC_AUTH_TOKEN",
+             "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL")
+_folder_locks = {}
 
 
 def refresh(folder, timeout=60) -> bool:
@@ -58,14 +60,22 @@ def refresh(folder, timeout=60) -> bool:
 
     The child skips this proxy (it would call back into it) and never raises."""
     path = os.path.expanduser(str(folder))
-    env = {k: v for k, v in os.environ.items() if k not in UNPROXIED and not k.startswith("ALMNC_")}
-    env["CLAUDE_CONFIG_DIR"] = path
+    with _lock:
+        folder_lock = _folder_locks.setdefault(path, threading.Lock())
+    if not folder_lock.acquire(blocking=False):
+        with folder_lock:  # another caller is renewing this login: wait for it, then use what it wrote
+            return token(path) is not None
     try:
-        subprocess.run([shutil.which("claude") or "claude", "-p", "ok", "--model", "haiku"], env=env, timeout=timeout,
-                       stdin=subprocess.DEVNULL, capture_output=True, check=False)
-    except (OSError, subprocess.SubprocessError) as exc:
-        log_error("accounts.refresh", exc)
-    return token(path) is not None
+        env = {k: v for k, v in os.environ.items() if k not in UNPROXIED and not k.startswith("ALMNC_")}
+        env["CLAUDE_CONFIG_DIR"] = path
+        try:
+            subprocess.run([shutil.which("claude") or "claude", "-p", "ok", "--model", "haiku"], env=env, cwd=path,
+                           timeout=timeout, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+        except (OSError, subprocess.SubprocessError) as exc:
+            log_error("accounts.refresh", exc)
+        return token(path) is not None
+    finally:
+        folder_lock.release()
 
 
 def _expires_within(folder, seconds) -> bool:
@@ -84,14 +94,17 @@ _failed = {}
 def try_refresh(folder):
     """refresh(), but not again for RETRY_AFTER seconds after it failed on this folder."""
     key = os.path.expanduser(str(folder))
-    last = _failed.get(key)
+    with _lock:
+        last = _failed.get(key)
     if last is not None and time.monotonic() - last < RETRY_AFTER:
         return False
-    if refresh(folder):
-        _failed.pop(key, None)
-        return True
-    _failed[key] = time.monotonic()
-    return False
+    renewed = refresh(folder)
+    with _lock:
+        if renewed:
+            _failed.pop(key, None)
+        else:
+            _failed[key] = time.monotonic()
+    return renewed
 
 
 def refresh_due(cfg):
@@ -101,15 +114,17 @@ def refresh_due(cfg):
             refresh(folder)
 
 
-def start_refresh(proxy, every=15 * 60):
+def start_refresh(proxy, every=15 * 60, stop=None):
+    stop = stop or threading.Event()
+
     def loop():
-        while True:
+        while not stop.is_set():
             try:
                 if proxy.cfg["accounts"]["fallback"] and allowed(proxy):
                     refresh_due(proxy.cfg)
             except Exception as exc:
                 log_error("accounts.refresh", exc)
-            time.sleep(every)
+            stop.wait(every)
     thread = threading.Thread(target=loop, name="accounts-refresh", daemon=True)
     thread.start()
     return thread

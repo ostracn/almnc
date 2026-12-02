@@ -88,6 +88,7 @@ def _serve(rest):
     cfg = config.load()
     try:
         server = proxy.build(cfg).serve(port=args.port or cfg["port"])
+        accounts.start_refresh(server.proxy)
     except OSError as exc:
         print(f"Almnc: cannot listen on port {args.port or cfg['port']}: {exc}", file=sys.stderr)
         return 1
