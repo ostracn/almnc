@@ -1,0 +1,127 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "src", "getalmnc", "bundle", "guard", "scripts")
+REASON = "Merge only through `almnc ci-merge PR SHA` or `almnc inspect-merge OWNER/REPO#N`"
+
+
+def run(command, tool="Bash", cwd=None, script="merge_guard.py", agent_type=None):
+    payload = {"tool_name": tool, "tool_input": {"command": command}}
+    if cwd:
+        payload["cwd"] = str(cwd)
+    if agent_type:
+        payload["agent_type"] = agent_type
+    done = subprocess.run([sys.executable, os.path.join(SCRIPTS, script)], input=json.dumps(payload),
+                          capture_output=True, text=True)
+    return done.returncode, done.stderr
+
+
+def make_repo(parent, name, branch):
+    path = Path(parent) / name
+    path.mkdir()
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(path)]
+    subprocess.run([*git, "init", "-q", "-b", branch], check=True)
+    subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], check=True)
+    return path
+
+
+class MergeGuard(unittest.TestCase):
+    def blocked(self, command, **kwargs):
+        code, err = run(command, **kwargs)
+        self.assertEqual(code, 2, command)
+        self.assertIn(REASON, err)
+
+    def allowed(self, command, **kwargs):
+        self.assertEqual(run(command, **kwargs), (0, ""), command)
+
+    def test_gh_pr_merge_is_blocked(self):
+        for command in ("gh pr merge 5", "gh pr merge 5 --squash --admin", "rtk gh pr merge 5"):
+            self.blocked(command)
+
+    def test_gh_api_merge_endpoint_is_blocked(self):
+        self.blocked("gh api -X PUT repos/o/r/pulls/5/merge")
+        self.blocked("gh api repos/o/r/pulls/5/merge -f merge_method=squash --method PUT")
+
+    def test_gh_api_other_paths_are_allowed(self):
+        self.allowed("gh api repos/o/r/pulls/5")
+        self.allowed("gh api repos/o/r/pulls/5/comments")
+
+    def test_explicit_main_refspecs_are_blocked(self):
+        for command in ("git push origin main", "git push origin master", "git push --force-with-lease origin main",
+                        "git push origin HEAD:main", "git push origin abc123:refs/heads/main", "git push origin +main",
+                        "git push -u origin feat/x main", "git push origin HEAD:refs/heads/master"):
+            self.blocked(command)
+
+    def test_other_branch_pushes_are_allowed(self):
+        for command in ("git push origin feat/x", "git push --force-with-lease origin feat/x",
+                        "git push -u origin HEAD:feat/main", "git push origin maintenance", "git push origin feat/x:feat/y"):
+            self.allowed(command)
+
+    def test_allowed_commands(self):
+        for command in ("almnc ci-merge 5 abc123", "almnc inspect-merge o/r#5", "gh pr create --fill", "gh pr view 5",
+                        "gh pr checks 5", "git status", "git merge main"):
+            self.allowed(command)
+
+    def test_compound_commands_are_checked(self):
+        self.blocked("cd x && gh pr merge 5")
+        self.blocked("git status; git push origin main")
+        self.blocked("echo hi | gh pr merge 5")
+        self.allowed("cd x && git push origin feat/x && gh pr view 5")
+
+    def test_powershell_forms(self):
+        self.blocked("gh pr merge 5", tool="PowerShell")
+        self.blocked("git status; git push origin HEAD:main", tool="PowerShell")
+        self.allowed("git push origin feat/x", tool="PowerShell")
+
+    def test_agents_get_no_exemption(self):
+        self.blocked("gh pr merge 5", agent_type="almnc:builder")
+
+    def test_quoted_text_is_not_a_command(self):
+        self.allowed('git commit -m "gh pr merge 5"')
+        self.allowed("grep 'git push origin main' notes.txt")
+
+
+class BarePush(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.on_main = make_repo(tmp.name, "m", "main")
+        self.on_master = make_repo(tmp.name, "ms", "master")
+        self.on_feature = make_repo(tmp.name, "f", "feat/x")
+        self.plain = Path(tmp.name) / "plain"
+        self.plain.mkdir()
+
+    def test_bare_push_on_default_branch_is_blocked(self):
+        for command in ("git push", "git push origin", "git push --force", "git push --force-with-lease origin",
+                        "git push -u origin HEAD"):
+            for repo in (self.on_main, self.on_master):
+                code, err = run(command, cwd=repo)
+                self.assertEqual(code, 2, (command, repo))
+                self.assertIn(REASON, err)
+
+    def test_bare_push_on_other_branch_is_allowed(self):
+        for command in ("git push", "git push origin", "git push --force-with-lease"):
+            self.assertEqual(run(command, cwd=self.on_feature), (0, ""), command)
+
+    def test_cd_in_the_command_sets_the_directory(self):
+        self.assertEqual(run(f'cd "{self.on_main}" && git push', cwd=self.on_feature)[0], 2)
+        self.assertEqual(run(f'cd "{self.on_feature}" && git push', cwd=self.on_main), (0, ""))
+
+    def test_git_dash_c_sets_the_directory(self):
+        self.assertEqual(run(f'git -C "{self.on_main}" push', cwd=self.on_feature)[0], 2)
+        self.assertEqual(run(f'git -C "{self.on_feature}" push origin', cwd=self.on_main), (0, ""))
+
+    def test_unresolvable_directory_is_allowed(self):
+        self.assertEqual(run("git push", cwd=self.plain), (0, ""))
+        self.assertEqual(run(f'git -C "{self.plain / "nope"}" push'), (0, ""))
+        self.assertEqual(run("git push", cwd=None), (0, ""))
+
+    def test_pre_tool_blocks_through_the_dispatcher(self):
+        self.assertEqual(run("git push", cwd=self.on_main, script="pre_tool.py")[0], 2)
+        self.assertEqual(run("gh pr merge 5", script="pre_tool.py")[0], 2)
+        self.assertEqual(run("git push origin feat/x", script="pre_tool.py"), (0, ""))
