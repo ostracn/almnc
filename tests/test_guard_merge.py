@@ -136,3 +136,46 @@ class BarePush(unittest.TestCase):
         self.assertEqual(run("git push", cwd=self.on_main, script="pre_tool.py")[0], 2)
         self.assertEqual(run("gh pr merge 5", script="pre_tool.py")[0], 2)
         self.assertEqual(run("git push origin feat/x", script="pre_tool.py"), (0, ""))
+
+
+class SlowGit(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, SCRIPTS)
+        self.addCleanup(sys.path.remove, SCRIPTS)
+        import merge_guard
+        self.guard = merge_guard
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.on_main = make_repo(tmp.name, "m", "main")
+        self.on_feature = make_repo(tmp.name, "f", "feat-x")
+        self.plain = Path(tmp.name) / "plain"
+        self.plain.mkdir()
+
+    def check(self, directory):
+        return self.guard.check("Bash", {"command": "git push"}, {"cwd": str(directory)})
+
+    def timeout(self, *args, **kwargs):
+        raise subprocess.TimeoutExpired("git", 5)
+
+    def test_timeout_does_not_allow_a_push_from_main(self):
+        from unittest import mock
+        with mock.patch("subprocess.run", self.timeout):
+            self.assertIn("almnc ci-merge", self.check(self.on_main))
+            self.assertIsNone(self.check(self.on_feature))
+
+    def test_unreadable_head_with_git_timeout_blocks(self):
+        from unittest import mock
+        with mock.patch("subprocess.run", self.timeout), mock.patch.object(self.guard, "_read_head", return_value=None):
+            self.assertIn("almnc ci-merge", self.check(self.on_feature))
+
+    def test_not_a_repository_is_allowed(self):
+        from unittest import mock
+        with mock.patch("subprocess.run", self.timeout):
+            self.assertIsNone(self.check(self.plain))
+
+    def test_worktree_head_is_read_without_git(self):
+        from unittest import mock
+        worktree = self.on_main.parent / "wt"
+        subprocess.run(["git", "-C", str(self.on_main), "worktree", "add", "-q", "-b", "side", str(worktree)], check=True)
+        with mock.patch("subprocess.run", self.timeout):
+            self.assertIsNone(self.check(worktree))

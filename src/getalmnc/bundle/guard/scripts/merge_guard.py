@@ -63,12 +63,55 @@ def _candidate_directories(bases, token, raw):
     return found
 
 
-def _current_branch(directory):
+GIT_TIMEOUT_SECONDS = 15
+HEAD_REF = "ref: refs/heads/"
+
+
+def _find_git_entry(directory):
+    path = os.path.abspath(directory)
+    while True:
+        entry = os.path.join(path, ".git")
+        if os.path.exists(entry):
+            return entry
+        parent = os.path.dirname(path)
+        if parent == path:
+            return None
+        path = parent
+
+
+def _read_head(entry):
+    """Branch named by HEAD, "" when detached, None when it cannot be read."""
     try:
-        done = subprocess.run(["git", "-C", directory, "branch", "--show-current"], capture_output=True, text=True, timeout=5)
-    except (OSError, subprocess.SubprocessError):
+        if os.path.isfile(entry):
+            with open(entry, encoding="utf-8") as pointer:
+                line = pointer.read().strip()
+            if not line.startswith("gitdir:"):
+                return None
+            entry = os.path.join(os.path.dirname(entry), line[len("gitdir:"):].strip())
+        with open(os.path.join(entry, "HEAD"), encoding="utf-8") as head:
+            content = head.read().strip()
+    except OSError:
         return None
-    return done.stdout.strip() if done.returncode == 0 else None
+    return content[len(HEAD_REF):] if content.startswith(HEAD_REF) else ""
+
+
+def _current_branch(directory):
+    """None only when the directory is not in a git repository; a repo whose branch cannot be read counts as main."""
+    entry = _find_git_entry(directory)
+    if entry is None:
+        return None
+    branch = _read_head(entry)
+    if branch is not None:
+        return branch
+    for _ in range(2):
+        try:
+            done = subprocess.run(["git", "-C", directory, "branch", "--show-current"], capture_output=True, text=True,
+                                  timeout=GIT_TIMEOUT_SECONDS)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if done.returncode == 0:
+            return done.stdout.strip()
+    return DEFAULT_BRANCHES[0]
 
 
 def _pushes_to_default(args, directory):
