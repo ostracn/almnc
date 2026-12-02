@@ -33,6 +33,11 @@ class QuietCase(base.LayerCase):
         self.rig.messages(base.body(copy.deepcopy(messages), tools), extra=extra)
         return self.rig.sent()["messages"]
 
+    def go_cold(self, messages, extra=None):
+        lane = self.rig.records()[-1]["lane"]
+        self.rig.proxy.last_seen[lane] -= 3700
+        return self.go(marked(messages, "5m"), extra=extra)
+
 
 class AgeStubTest(QuietCase):
     def test_the_config_keys_default_to_1000_tokens_and_3_calls(self):
@@ -59,8 +64,8 @@ class AgeStubTest(QuietCase):
         self.assertEqual(base.stubbed(sent), ["u0", "u1", "u2"])
 
     def test_a_stub_stays_byte_identical_and_nothing_before_the_next_one_changes(self):
-        first = self.go(base.long_turn(6, size=3100))
-        second = self.go(base.long_turn(8, size=3100))
+        first = self.go(marked(base.long_turn(6, size=3100), "5m"))
+        second = self.go_cold(base.long_turn(8, size=3100))
         self.assertEqual(base.stubbed(second), ["u0", "u1", "u2", "u3", "u4"])
         edge = next(i for i, m in enumerate(second) if any(b.get("tool_use_id") == "u3" for b in compact.rq.blocks(m)))
         self.assertEqual(json.dumps(second[:edge]), json.dumps(first[:edge]))
@@ -69,6 +74,9 @@ class AgeStubTest(QuietCase):
 
 def marked(messages, ttl):
     out = copy.deepcopy(messages)
+    for message in out:
+        for block in message["content"]:
+            block.pop("cache_control", None)
     out[0]["content"][-1]["cache_control"] = {"type": "ephemeral", "ttl": ttl}
     return out
 
@@ -154,7 +162,7 @@ class ClearedMarkerTest(QuietCase):
         self.memory.has_raw = has_raw
         for block in sent_results(messages) if lanes else []:
             self.memory.save_raw(lanes[0], block["tool_use_id"], "the real result of " + block["tool_use_id"])
-        return self.go(messages, extra=extra)
+        return self.go_cold(messages, extra=extra)
 
     def test_the_marker_becomes_the_memory_read_stub_for_its_own_id(self):
         sent = self.go_saved(self.messages((0, 1)))
@@ -184,7 +192,7 @@ class ClearedMarkerTest(QuietCase):
         self.go(self.messages((0,)))
         self.memory.has_raw = has_raw
         self.memory.save_raw(lanes[0], "u0", "x" * 9000, cleaned=True)
-        sent = self.go(self.messages((0,)))
+        sent = self.go_cold(self.messages((0,)))
         self.assertIn("(9000 characters)", sent_results(sent)[0]["content"])
 
     def test_a_marker_with_no_saved_raw_is_left_alone_and_nothing_is_saved(self):

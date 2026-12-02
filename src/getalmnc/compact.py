@@ -91,8 +91,11 @@ class CompactLayer:
         self._hint(messages)
 
     @staticmethod
-    def _wording(ctx, kept, ids) -> str:
-        return kept.get("tpl") or (STUB if ids else STUB_RAW if ctx.cfg["memory"]["enabled"] and ctx.cfg["memory"].get("tools", True) else STUB)  # memory_read only when its server is loaded
+    def _wording(ctx, kept, ids, body) -> str:
+        if kept.get("tpl"):
+            return kept["tpl"]
+        named = any(isinstance(t, dict) and str(t.get("name") or "").endswith("memory_read") for t in body.get("tools") or [])
+        return STUB_RAW if not ids and ctx.cfg["memory"]["enabled"] and named else STUB
 
     @staticmethod
     def _hint(out) -> bool:
@@ -109,7 +112,12 @@ class CompactLayer:
         key = f"stubs:{ctx.lane}"
         kept = ctx.state.get(key) or {}
         ids = dict(kept.get("ids") or {})
-        tpl = self._wording(ctx, kept, ids)
+        tpl = self._wording(ctx, kept, ids, body)
+        tail_key = f"stubtail:{ctx.lane}"
+        seen = ctx.state.get(tail_key)
+        first_new = seen if isinstance(seen, int) and not ctx.cold else len(out) if ctx.thread == "fork" and not ctx.cold else 0
+        if seen != len(out):
+            ctx.state.put(tail_key, len(out))
         later, calls = [0] * len(out), 0
         for i in range(len(out) - 1, -1, -1):
             later[i] = calls
@@ -123,6 +131,8 @@ class CompactLayer:
                 if uid in ids:
                     block["content"] = tpl.format(n=ids[uid], id=uid)
                     count += 1
+                    continue
+                if i < first_new:
                     continue
                 text = result_text(block)
                 if not _cleared(block.get("content")) and (later[i] < after or len(text) <= over):
