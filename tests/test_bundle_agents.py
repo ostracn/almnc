@@ -35,6 +35,12 @@ class BundleAgents(unittest.TestCase):
                     self.assertTrue(head.get(key), key)
                 self.assertEqual(head.get("name"), f.stem)
 
+    def test_every_agent_can_read_a_removed_result_back(self):
+        for f in AGENTS:
+            with self.subTest(agent=f.name):
+                tools = [t.strip() for t in str(_front(f).get("tools") or "").split(",")]
+                self.assertIn("mcp__almnc__memory_read", tools)
+
     def test_skill_references(self):
         for f in AGENTS + SKILLS:
             for span in TICKED.findall(f.read_text(encoding="utf-8")):

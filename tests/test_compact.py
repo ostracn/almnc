@@ -12,7 +12,9 @@ from getalmnc.memory import Memory, MemoryLayer, ProjectLayer
 from getalmnc.store import State, Store
 
 SESSION_TEXT = "# Environment\n - Primary working directory: /nowhere/demo\n"
-TOOLS = [{"name": "Bash", "description": "run", "input_schema": {"type": "object"}}]
+BASH = {"name": "Bash", "description": "run", "input_schema": {"type": "object"}}
+MEMORY_READ = {"name": "mcp__almnc__memory_read", "description": "read", "input_schema": {"type": "object"}}
+TOOLS = [BASH, MEMORY_READ]
 
 
 def human(text, marker=False):
@@ -43,8 +45,8 @@ def history(turns, last="And what about the exporter?"):
     return messages + [human(last, marker=True)]
 
 
-def body(messages):
-    return {"model": "m", "system": "You are Claude Code", "tools": TOOLS, "messages": messages}
+def body(messages, tools=None):
+    return {"model": "m", "system": "You are Claude Code", "tools": TOOLS if tools is None else tools, "messages": messages}
 
 
 class EstimateTest(unittest.TestCase):
