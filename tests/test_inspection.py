@@ -272,7 +272,7 @@ class CiMergeTest(unittest.TestCase):
         run = self.fake([{"name": "t", "bucket": "pass", "link": ""}], self.SHA)
         code, _, err = self.call(run)
         self.assertEqual(code, 1)
-        self.assertIn("permission prompt", err)
+        self.assertIn("AskUserQuestion", err)
         self.assertIn("review-count", err)
         self.assertIn("inspector", err)
         self.assertNotIn("almnc review-pass", err)

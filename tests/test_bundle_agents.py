@@ -38,7 +38,7 @@ class BundleAgents(unittest.TestCase):
 
     def test_pr_merge_review_skill_explains_the_review_count(self):
         text = (BUNDLE / "skills" / "pr-merge-review" / "SKILL.md").read_text(encoding="utf-8")
-        for needle in ("almnc review-count", "permission prompt", "inspector"):
+        for needle in ("red-check", "AskUserQuestion", "inspector"):
             self.assertIn(needle, text)
 
     def test_agents_exist(self):

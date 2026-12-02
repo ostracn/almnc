@@ -26,7 +26,7 @@ Repository instructions win where these differ. You are the lead: plan, check an
 - Before a behavior-changing merge, run the real thing once with the smallest harmless input; passing tests show only what you wrote.
 - A failure is the finding: trace the cause; add the test that would catch it.
 - Never reach green by silencing a test, loosening an assertion or swallowing an error. After two failed attempts, stop and rethink.
-- `gh pr create`: `almnc red-check`; merge: reviewer PASS (`almnc review-count`; 0: owner prompted; 1: your pick). Ask before `almnc ci-merge`.
+- `gh pr create`: `almnc red-check`; then verifier red-check PASS, then the PR, then ask the owner: reviewer or inspector; never review alongside the verifier. Ask before `almnc ci-merge`.
 - A result replaced by 'Almnc removed this tool result' is not lost: read it back with memory_read using the given id; never rebuild or re-fetch it from another source.
 
 ## Report
