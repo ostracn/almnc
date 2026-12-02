@@ -369,8 +369,9 @@ class RedCheckTest(unittest.TestCase):
 
     def test_a_fix_with_a_new_test_turns_red_without_the_fix(self):
         head = self.fix_with_test()
-        code, _ = self.check([self.base])
+        code, out = self.check([self.base])
         self.assertEqual(code, 0)
+        self.assertIn("red-check PASS: tests failed without the fix", out)
         self.assertTrue(self.record(head).is_file())
         self.assertEqual(self.status(), "")
         self.assertEqual(self.read("src/pkg_rc/m.py"), FIXED)
@@ -382,6 +383,7 @@ class RedCheckTest(unittest.TestCase):
         code, out = self.check([self.base])
         self.assertEqual(code, 1)
         self.assertIn("no test failed without the fix", out)
+        self.assertIn("red-check FAIL", out)
         self.assertFalse(self.record(head).exists())
         self.assertEqual(self.status(), "")
         self.assertEqual(self.read("src/pkg_rc/m.py"), BUGGY + "\ndef two(): return 2\n")
@@ -415,7 +417,7 @@ class RedCheckTest(unittest.TestCase):
         head = self.commit("docs")
         code, out = self.check([self.base])
         self.assertEqual(code, 0)
-        self.assertIn("nothing to turn red", out)
+        self.assertIn("red-check PASS: no red-check run (nothing to turn red)", out)
         self.assertTrue(self.record(head).is_file())
 
     def test_a_source_change_without_a_test_is_refused(self):

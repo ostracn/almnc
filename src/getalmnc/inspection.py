@@ -425,7 +425,7 @@ def red_check(args, run=subprocess.run, cwd=None):
         print("no changed test covers the changed source", file=sys.stderr)
         return 1
     if not sources:
-        print("nothing to turn red: no changed source file with a changed test")
+        print("red-check PASS: no red-check run (nothing to turn red)")
         record.parent.mkdir(parents=True, exist_ok=True)
         record.write_text("nothing to turn red", encoding="utf-8")
         return 0
@@ -460,6 +460,7 @@ def red_check(args, run=subprocess.run, cwd=None):
         return 1
     if result.returncode == 0:
         print("no test failed without the fix")
+        print("red-check FAIL")
         try:
             file_lesson("A test added for the change passed without the fix, so it did not test the change. Changed tests: "
                         + ", ".join(modules), changed)
@@ -469,6 +470,7 @@ def red_check(args, run=subprocess.run, cwd=None):
     for line in result.stderr.splitlines():
         if line.startswith(("FAIL:", "ERROR:")):
             print(line)
+    print("red-check PASS: tests failed without the fix")
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_text("red", encoding="utf-8")
     return 0

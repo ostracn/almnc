@@ -4,6 +4,7 @@ import sys
 
 import config_guard
 import guardlib
+import lead_guard
 import merge_guard
 import no_verify_guard
 import reviews_guard
@@ -24,9 +25,11 @@ def check(tool, args, event):
     if tool in ("Bash", "PowerShell"):
         checks = (lambda: config_guard.check(tool, args), lambda: no_verify_guard.check(tool, args),
                   lambda: _merge_check(tool, args, event), lambda: suite_guard.check(tool, args, event),
-                  lambda: reviews_guard.check(tool, args, event.get("cwd")))
+                  lambda: reviews_guard.check(tool, args, event.get("cwd")),
+                  lambda: lead_guard.check(tool, args, event))
     else:
-        checks = (lambda: config_guard.check(tool, args), lambda: reviews_guard.check(tool, args, event.get("cwd")))
+        checks = (lambda: config_guard.check(tool, args), lambda: reviews_guard.check(tool, args, event.get("cwd")),
+                  lambda: lead_guard.check(tool, args, event))
     ask = None
     for guard in checks:
         try:
