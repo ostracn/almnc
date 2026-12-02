@@ -66,6 +66,11 @@ class TextTest(Fresh):
         self.assertNotIn("## Lean changes", want)
         self.assertLessEqual(len(cheatsheet.read("lead").split()), 520)
 
+    def test_lead_sheet_sends_checking_to_the_agents(self):
+        text = cheatsheet.read("lead")
+        for needle in ("verifier", "reviewer", "do not resume the old agent", "real sample"):
+            self.assertIn(needle, text)
+
     def test_every_sheet_points_at_the_code_tools(self):
         for model in (LARGE, MEDIUM, SMALL, "claude-fable-1"):
             for sub in (False, True):
