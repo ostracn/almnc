@@ -7,10 +7,10 @@ Before a merge, on the local commit:
 
 1. Run the `almnc:verifier` agent. It runs `almnc red-check BASE` on HEAD. Wait for it to finish with a red-check PASS. Never run the reviewer or inspector alongside it.
 2. Open the PR (`gh pr create`) if there is none.
-3. Ask the owner with AskUserQuestion: reviewer or inspector. Run only what they choose.
+3. Ask the owner once with AskUserQuestion: reviewer or inspector. Run only the one they choose; this is the only review of this head.
 4. Reviewer: dispatch `almnc:reviewer` with the brief's first line `REVIEW <base sha> <head sha>`, the head red-check ran on. A hook records its JSON PASS as the review-pass. Inspector: see below.
 5. If the lead commits again, or a review FAILs and is fixed, repeat steps 1 to 4.
 
-The full inspector runs only when the owner picks it at the merge question or asks for it. Dispatch `almnc:inspector` with the brief's first line `INSPECT OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`. Run `almnc inspect-result` with the same arguments first to reuse a PASS for that revision.
+The full inspector runs only when the owner picks it at step 3 or asks for it. Dispatch `almnc:inspector` with the brief's first line `INSPECT OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`. Run `almnc inspect-result` with the same arguments first to reuse a PASS for that revision.
 
 Ask the owner before `almnc ci-merge`. For failing CI use `almnc:ci-diagnose`.
