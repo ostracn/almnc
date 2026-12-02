@@ -1,10 +1,13 @@
 ---
 name: reviewer
-description: Runs a short code review of a local commit or PR diff yourself. Use it before every gh pr create, gh pr merge or almnc inspect-merge, even when the full inspector was declined.
+description: Runs a short code review of a local commit or PR diff through the almnc:verifier and almnc:reviewer agents. Use it before every gh pr create, gh pr merge or almnc inspect-merge, even when the full inspector was declined.
 ---
 
-Run this yourself; do not spawn an agent. Review the local commit before the
-push: read the actual diff between the base and HEAD, then check:
+Dispatch the `almnc:verifier` agent, then the `almnc:reviewer` agent, on the
+local commit before the push. The verifier runs the targeted tests, `almnc
+red-check <base sha>` (returns 1 when the new tests do not prove the fix) and
+the real run. The reviewer reads the actual diff between the base and HEAD and
+checks:
 
 - correctness of the changed logic
 - edge cases and bad input
@@ -12,16 +15,14 @@ push: read the actual diff between the base and HEAD, then check:
 - missing or weak tests for the changed behavior
 - what could break for other callers of the changed code
 
-Report numbered findings, each with its file and line and its consequence, then a
-verdict of pass or fail. Any open finding is a fail: fix it and review the new
-diff before merging.
+Read their verdicts. Each finding names its file and line and its consequence.
+Any FAIL, from either agent, means fix it and re-run that agent on the new diff
+before merging.
 
-Before `almnc review-pass`, run `almnc red-check <base sha>`; if it returns 1
-the review fails, because the new tests do not prove the fix. On a pass, run
-`almnc review-pass`. It records HEAD; the guard blocks
-`gh pr create` until the current HEAD has that record. Then push, run
-`gh pr create`, and run `almnc ci-merge PR SHA` in the background; on red,
-diagnose.
+On a PASS from both, the lead runs `almnc review-pass`, which records HEAD; the
+guard blocks `gh pr create` until the current HEAD has that record. Then the lead
+pushes, runs `gh pr create`, and runs `almnc ci-merge PR SHA` in the background;
+on red, diagnose.
 
 The full inspector is separate. `almnc:inspector` runs only when the owner
 asks for it, with the line `INSPECT OWNER/REPO#NUMBER BASE_SHA HEAD_SHA` first

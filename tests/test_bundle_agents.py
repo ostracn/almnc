@@ -104,8 +104,8 @@ class BundleAgents(unittest.TestCase):
             names = set(_front(f)["tools"].split(", "))
             grants = {n.removeprefix("mcp__almnc__") for n in names if n.startswith("mcp__almnc__")}
             with self.subTest(f=f.name):
-                if f.stem == "builder":
-                    continue  # Its exact allowlist is checked below.
+                if f.stem in ("builder", "verifier"):
+                    continue  # Their exact allowlists are checked below.
                 self.assertIn("Skill", names)
                 self.assertTrue(available - writes <= grants <= available)
                 if f.stem in READ_ONLY:
@@ -121,6 +121,33 @@ class BundleAgents(unittest.TestCase):
         self.assertIs(front.get("omitClaudeMd"), True)
         self.assertEqual(front.get("effort"), "low")
         self.assertEqual(set(front["tools"].split(", ")), {"Read", "Edit", "Write", "Bash", "mcp__almnc__memory_search", "mcp__almnc__memory_read"})
+
+    def test_verifier_runs_checks_and_cannot_edit(self):
+        path = BUNDLE / "agents" / "verifier.md"
+        front = _front(path)
+        self.assertEqual((front.get("model"), front.get("effort")), ("haiku", "low"))
+        self.assertEqual(set(front["tools"].split(", ")), {"Read", "Bash", "Grep", "Glob", "mcp__almnc__memory_search", "mcp__almnc__memory_read"})
+        text = path.read_text(encoding="utf-8")
+        self.assertIn("almnc red-check", text)
+        self.assertIn("PYTHONPATH=../src", text)
+
+    def test_reviewer_agent_reads_and_runs_git_only(self):
+        path = BUNDLE / "agents" / "reviewer.md"
+        front = _front(path)
+        self.assertEqual((front.get("model"), front.get("effort")), ("sonnet", "medium"))
+        names = set(front["tools"].split(", "))
+        self.assertFalse({"Edit", "Write", "PowerShell"} & names)
+        self.assertTrue({"Read", "Grep", "Glob", "Bash", "Skill"} <= names)
+        writes = {"memory_review", "memory_runbook_add", "memory_pin_add", "memory_pin_done"}
+        grants = {n.removeprefix("mcp__almnc__") for n in names if n.startswith("mcp__almnc__")}
+        self.assertFalse(grants & writes)
+        self.assertIn("git diff", path.read_text(encoding="utf-8"))
+
+    def test_reviewer_skill_dispatches_the_agents(self):
+        text = " ".join((BUNDLE / "skills" / "reviewer" / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertNotIn("do not spawn an agent", text.lower())
+        self.assertIn("almnc:verifier", text)
+        self.assertIn("almnc:reviewer", text)
 
 
 if __name__ == "__main__":
