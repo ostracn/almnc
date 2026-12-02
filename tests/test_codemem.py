@@ -668,3 +668,19 @@ class PurposeTest(ts.Case):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CodeFindTest(Case):
+    def test_find_lists_path_purpose_and_last_edit_for_matching_code_memory(self):
+        key = "dir:" + self.alpha.lower()
+        self.store.run("insert into codepurpose (project, path, text, chash, ts) values (?, ?, ?, ?, ?)",
+                       (key, self.alpha + "/src/retry.py", "Retries a failed call with backoff.", "h", "2026-01-01T10:00:00+00:00"))
+        self.store.run("insert into codeedit (tool_use_id, ts, project, convo, node, path, kind, tool, status, chash, branch, commit_id, rel)"
+                       " values ('e1', '2026-01-02T10:00:00+00:00', ?, 1, 7, ?, 'edit', 'Edit', 'ok', 'h', 'feat/x', 'abc1234def', 'src/retry.py')",
+                       (key, self.alpha + "/src/retry.py"))
+        found = codemem.find(self.store, "backoff", root=self.alpha)
+        self.assertIn("src/retry.py", found)
+        self.assertNotIn(self.alpha, found)
+        for part in ("Retries a failed call with backoff.", "feat/x", "abc1234", "exchange 7"):
+            self.assertIn(part, found)
+        self.assertNotIn("retry.py", codemem.find(self.store, "unrelatedwords", root=self.alpha))
