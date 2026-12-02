@@ -10,14 +10,14 @@ SCRIPTS = os.path.join(os.path.dirname(__file__), "..", "src", "getalmnc", "bund
 REASON = "Merge only through `almnc ci-merge PR SHA` or `almnc inspect-merge OWNER/REPO#N`"
 
 
-def run(command, tool="Bash", cwd=None, script="merge_guard.py", agent_type=None):
+def run(command, tool="Bash", cwd=None, script="merge_guard.py", agent_type=None, process_cwd=None):
     payload = {"tool_name": tool, "tool_input": {"command": command}}
     if cwd:
         payload["cwd"] = str(cwd)
     if agent_type:
         payload["agent_type"] = agent_type
     done = subprocess.run([sys.executable, os.path.join(SCRIPTS, script)], input=json.dumps(payload),
-                          capture_output=True, text=True)
+                          capture_output=True, text=True, cwd=process_cwd)
     return done.returncode, done.stderr
 
 
@@ -118,8 +118,8 @@ class BarePush(unittest.TestCase):
 
     def test_unresolvable_directory_is_allowed(self):
         self.assertEqual(run("git push", cwd=self.plain), (0, ""))
-        self.assertEqual(run(f'git -C "{self.plain / "nope"}" push'), (0, ""))
-        self.assertEqual(run("git push", cwd=None), (0, ""))
+        self.assertEqual(run(f'git -C "{self.plain / "nope"}" push', cwd=self.plain), (0, ""))
+        self.assertEqual(run("git push", process_cwd=self.plain), (0, ""))
 
     def test_unquoted_backslash_cd_with_semicolon_is_blocked(self):
         command = f"cd {self.on_feature}; git push --force-with-lease; echo done"
