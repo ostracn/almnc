@@ -45,7 +45,7 @@ class Contract:
     def stored(self):
         return json.loads(self.record_path().read_text(encoding="utf-8"))
 
-    def run_agent(self, verdict="PASS", sources=None, request=None, agent_type=None, prompt=None, findings=None, report=None, read="src/x.py", cwd=None, tool="Read"):
+    def run_agent(self, verdict="PASS", sources=None, request=None, agent_type=None, prompt=None, findings=None, report=None, read="src/x.py", cwd=None, tool="Read", handback=False, closing=None):
         line = self.line()
         if report is None:
             report = dict(request=request or line, verdict=verdict, findings=[] if findings is None else findings,
@@ -59,11 +59,28 @@ class Contract:
                                           "content": "file contents" if tool == "Read" else "12:    def x():" if tool == "GrepFile" else read}]},
         ]
         transcript.write_text("\n".join(json.dumps({"message": m}) for m in messages))
-        ins.hook(dict(session_id="session", agent_type=agent_type or self.agent_type, agent_id="rev", agent_transcript_path=str(transcript),
-                      hook_event_name="SubagentStop", cwd=cwd, last_assistant_message=report if isinstance(report, str) else json.dumps(report)))
+        text = report if isinstance(report, str) else json.dumps(report)
+        event = dict(session_id="session", agent_type=agent_type or self.agent_type, agent_id="rev", agent_transcript_path=str(transcript), cwd=cwd)
+        if handback:
+            ins.hook(dict(event, hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input={"message": text}))
+        ins.hook(dict(event, hook_event_name="SubagentStop", last_assistant_message=text if closing is None else closing))
 
     def passed(self):
         return ins.has_review_pass(HEAD)
+
+    def test_a_handback_records_and_the_closing_text_does_not_error(self):
+        self.red()
+        self.run_agent(handback=True, closing="Done.")
+        self.assertEqual(self.stored(), {"count": 1, "verdict": "PASS", "findings_files": [], "agent": "rev"})
+
+    def test_a_rejected_handback_raises(self):
+        with self.assertRaisesRegex(ValueError, "red-check"):
+            self.run_agent(handback=True, closing="Done.")
+
+    def test_a_stop_with_no_report_and_no_record_raises(self):
+        self.red()
+        with self.assertRaises(ValueError):
+            self.run_agent(report="Done.")
 
     def test_a_fail_whose_head_cannot_be_resolved_is_refused_not_dropped(self):
         self.head = "b" * 7
@@ -254,37 +271,17 @@ class DispatchAskTest(unittest.TestCase):
                           tool_input={"subagent_type": agent, "prompt": line + "\nPacket"}))
         return out.getvalue()
 
-    def test_a_reviewer_dispatch_with_no_review_yet_asks_the_owner_with_a_permission_prompt(self):
-        reply = json.loads(self.dispatch("almnc:reviewer", f"REVIEW {BASE} {HEAD}", 0))["hookSpecificOutput"]
-        self.assertEqual(reply["permissionDecision"], "ask")
-        self.assertIn("inspector", reply["permissionDecisionReason"])
-
-    def test_a_reviewer_dispatch_after_a_review_does_not_ask(self):
-        self.assertEqual(self.dispatch("almnc:reviewer", f"REVIEW {BASE} {HEAD}", 1), "")
+    def test_a_reviewer_dispatch_never_asks_whatever_the_count(self):
+        for count in (0, 1, None):
+            self.assertEqual(self.dispatch("almnc:reviewer", f"REVIEW {BASE} {HEAD}", count), "")
 
     def test_the_inspector_is_never_asked_or_blocked_on_a_new_head(self):
         for count in (0, 1):
             self.assertEqual(self.dispatch("almnc:inspector", f"INSPECT example/app#7 {BASE} {HEAD}", count), "")
 
-    def ask_in_empty_dir(self, line):
-        import io, contextlib
-        out = io.StringIO()
-        with tempfile.TemporaryDirectory() as cwd, contextlib.redirect_stdout(out):
-            ins.hook(dict(hook_event_name="PreToolUse", tool_name="Agent", session_id="s", cwd=cwd,
-                          tool_input={"subagent_type": "almnc:reviewer", "prompt": line + "\nPacket"}))
-        reply = json.loads(out.getvalue())["hookSpecificOutput"]
-        self.assertEqual(reply["permissionDecision"], "ask")
-        self.assertNotIn("No review yet", reply["permissionDecisionReason"])
-        return reply["permissionDecisionReason"]
-
-    def test_an_unresolvable_head_asks_and_says_the_count_is_unknown(self):
-        self.assertIn("Cannot resolve bbbbbbb", self.ask_in_empty_dir(f"REVIEW {BASE} bbbbbbb"))
-
-    def test_a_full_head_missing_from_the_checkout_says_the_count_is_unknown(self):
-        self.assertIn(f"Cannot resolve {'c' * 7}", self.ask_in_empty_dir(f"REVIEW {BASE} {'c' * 40}"))
-
-    def test_a_malformed_review_line_still_asks(self):
-        self.assertIn("not a valid REVIEW line", self.ask_in_empty_dir("REVIEW nonsense"))
+    def test_a_malformed_review_line_is_refused(self):
+        with self.assertRaises(ValueError):
+            self.dispatch("almnc:reviewer", "REVIEW nonsense", 0)
 
 
 class RequestShapeTest(unittest.TestCase):
@@ -302,7 +299,7 @@ class RequestShapeTest(unittest.TestCase):
         self.assertNotIn("almnc review-pass", ins.NO_REVIEW)
 
     def test_no_review_message_names_the_count_the_question_and_the_skill(self):
-        for text in ("review-count", "permission prompt", "inspector", "reviewer", "almnc:pr-merge-review"):
+        for text in ("red-check", "AskUserQuestion", "inspector", "reviewer", "almnc:pr-merge-review"):
             self.assertIn(text, ins.NO_REVIEW)
         self.assertNotIn("Run almnc:inspector on this PR, or the reviewer?", ins.NO_REVIEW)
 

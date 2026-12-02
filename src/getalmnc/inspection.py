@@ -15,7 +15,7 @@ from . import config
 TARGET = r"[\w.-]+/[\w.-]+#[1-9]\d*"
 NAME = {"inspector", "almnc:inspector"}
 REVIEWER = {"reviewer", "almnc:reviewer"}
-NO_REVIEW = ("No review-pass for {sha}. Check `almnc review-count {sha}`. At 0, dispatch the reviewer: its dispatch raises a permission prompt where the owner allows it or picks the inspector. At 1, choose yourself: the inspector for a new feature or many files, else the reviewer. "
+NO_REVIEW = ("No review-pass for {sha}. Order: the verifier finishes with a red-check PASS, then open the PR, then ask the owner (AskUserQuestion) whether to run the reviewer or the inspector. Never run a review alongside the verifier. "
              "If it passed review earlier, re-check the edits with the almnc:pr-merge-review skill; its PASS records the review-pass.")
 
 
@@ -323,6 +323,17 @@ def record(event, line, text):
             print(f"lessons not filed: {exc}", file=sys.stderr)
 
 
+def delivered(event, line):
+    if event.get("agent_type") in REVIEWER:
+        sha = full_sha(line.split()[-1], event.get("cwd"))
+        data = review_record(sha)
+        return data is not None and data.get("agent") == event["agent_id"]
+    try:
+        return json.loads(receipt(line).read_text(encoding="utf-8")).get("agent") == event["agent_id"]
+    except (OSError, ValueError):
+        return False
+
+
 def result(args):
     if len(args) != 3 or not re.fullmatch(TARGET, args[0], re.ASCII):
         print("usage: almnc inspect-result OWNER/REPO#NUMBER BASE_SHA HEAD_SHA", file=sys.stderr)
@@ -517,25 +528,7 @@ def hook(event):
         return
     if tool in ("Agent", "Task"):
         if inp.get("subagent_type") in REVIEWER:
-            line = inp.get("prompt", "").partition("\n")[0].strip()
-            cwd = event.get("cwd")
-            try:
-                review_request(line)
-            except ValueError:
-                count, reason = None, f"The first line is not a valid REVIEW line: {line[:80]!r}."
-            else:
-                head = line.split()[2][:7]
-                try:
-                    full = full_sha(line.split()[2], cwd)
-                    known = re.fullmatch(r"[0-9a-f]{40}", full) and not git_out(cwd, "cat-file", "-e", full + "^{commit}").returncode
-                    count = review_state(full, cwd) if known else None
-                except (ValueError, OSError, subprocess.SubprocessError):
-                    count = None
-                reason = (f"No review yet for {head}." if count == 0 else
-                          f"Cannot resolve {head} in this checkout, so its review count is unknown." if count is None else "")
-            if reason:
-                print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
-                      "permissionDecisionReason": reason + " Allow to run the reviewer, or deny and say to run the inspector."}}))
+            review_request(inp.get("prompt", "").partition("\n")[0].strip())
             return
         if inp.get("subagent_type") in NAME:
             line = inp.get("prompt", "").partition("\n")[0].strip()
@@ -557,30 +550,22 @@ def hook(event):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({**selection, "target": target}), encoding="utf-8")
         return
-    if event.get("agent_type") in REVIEWER:
-        if event.get("hook_event_name") == "SubagentStop":
-            try:
-                line = original(event)
-            except ValueError:
-                return
-            record(event, line, event.get("last_assistant_message", ""))
-        return
-    if event.get("agent_type") not in NAME:
+    if event.get("agent_type") not in REVIEWER and event.get("agent_type") not in NAME:
         return
     if tool != "SubagentHandback" and event.get("hook_event_name") != "SubagentStop":
         return
     try:
         line = original(event)
-    except ValueError:
+    except ValueError as error:
+        print(f"Not recorded: {error}", file=sys.stderr)
         return
     if tool == "SubagentHandback":
         record(event, line, inp.get("message", ""))
-    else:
-        # A hand-back can already have delivered the report before the closing text.
-        path = receipt(line)
-        if not event.get("last_assistant_message", "").lstrip().startswith("{") and path.exists() and json.loads(path.read_text(encoding="utf-8")).get("agent") == event["agent_id"]:
-            return
-        record(event, line, event.get("last_assistant_message", ""))
+        return
+    closing = event.get("last_assistant_message", "")
+    if not closing.lstrip().startswith("{") and delivered(event, line):
+        return
+    record(event, line, closing)
 
 
 if __name__ == "__main__":
