@@ -179,3 +179,93 @@ class SlowGit(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.on_main), "worktree", "add", "-q", "-b", "side", str(worktree)], check=True)
         with mock.patch("subprocess.run", self.timeout):
             self.assertIsNone(self.check(worktree))
+
+    def test_git_time_stays_under_the_hook_timeout(self):
+        from unittest import mock
+        hooks = Path(SCRIPTS).parent / "hooks" / "hooks.json"
+        hook_timeout = json.loads(hooks.read_text(encoding="utf-8"))["hooks"]["PreToolUse"][0]["hooks"][0]["timeout"]
+        seen = []
+
+        def slow(*args, **kwargs):
+            seen.append(kwargs["timeout"])
+            raise subprocess.TimeoutExpired("git", kwargs["timeout"])
+
+        command = f'cd "{self.on_feature}"; git -C "{self.on_feature}" push'
+        with mock.patch("subprocess.run", slow), mock.patch.object(self.guard, "_read_head", return_value=None):
+            reason = self.guard.check("Bash", {"command": command}, {"cwd": str(self.on_main)})
+        self.assertIn("almnc ci-merge", reason)
+        self.assertTrue(seen)
+        self.assertLess(sum(seen), hook_timeout)
+
+
+class DispatcherFailsClosed(unittest.TestCase):
+    def pre_tool(self, command, cwd):
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": cwd}
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "pre_tool.py")], input=json.dumps(payload),
+                              capture_output=True, text=True)
+        return done.returncode, done.stderr
+
+    def test_a_crash_in_the_merge_guard_blocks_a_push_or_merge(self):
+        for command in ("git push", "gh pr merge 5"):
+            code, err = self.pre_tool(command, 123)
+            self.assertEqual(code, 2, command)
+            self.assertIn("almnc ci-merge", err)
+
+    def test_a_crash_in_the_merge_guard_allows_other_commands(self):
+        self.assertEqual(self.pre_tool("git status", 123)[0], 0)
+
+
+class PushFlags(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.on_main = make_repo(tmp.name, "m", "main")
+
+    def test_pushes_that_do_not_move_main_are_allowed_from_main(self):
+        for command in ("git push --tags", "git push origin --tags", "git push origin --delete feat/x",
+                        "git push -n", "git push --dry-run origin", "git push -d origin feat/x"):
+            self.assertEqual(run(command, cwd=self.on_main), (0, ""), command)
+
+    def test_pushes_that_move_main_stay_blocked(self):
+        for command in ("git push --follow-tags", "git push origin --delete main", "git push origin :main",
+                        "git push --tags origin main"):
+            self.assertEqual(run(command, cwd=self.on_main)[0], 2, command)
+
+
+class GhForms(unittest.TestCase):
+    def test_global_flags_before_the_subcommand_are_skipped(self):
+        for command in ("gh -R o/r pr merge 5", "gh --repo o/r pr merge 5", "gh --repo=o/r pr merge 5",
+                        "gh -R o/r api repos/o/r/pulls/5/merge -X PUT", "gh pr -R o/r merge 5"):
+            self.assertEqual(run(command)[0], 2, command)
+
+    def test_graphql_merge_mutation_is_blocked(self):
+        command = "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'"
+        self.assertEqual(run(command)[0], 2)
+        self.assertEqual(run("gh api graphql -f query='{ viewer { login } }'"), (0, ""))
+
+    def test_read_only_gh_with_flags_is_allowed(self):
+        self.assertEqual(run("gh -R o/r pr view 5"), (0, ""))
+
+
+class DirectoryTracking(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.on_main = make_repo(tmp.name, "m", "main")
+        self.on_feature = make_repo(tmp.name, "f", "feat-x")
+
+    def test_powershell_location_commands_set_the_directory(self):
+        for verb in ("Set-Location", "sl", "Push-Location", "pushd", "Push-Location -Path", "Set-Location -LiteralPath"):
+            command = f'{verb} "{self.on_main}"; git push'
+            self.assertEqual(run(command, tool="PowerShell", cwd=self.on_feature)[0], 2, command)
+            command = f'{verb} "{self.on_feature}"; git push'
+            self.assertEqual(run(command, tool="PowerShell", cwd=self.on_main), (0, ""), command)
+
+    def test_quoted_cd_text_in_another_command_is_not_paired(self):
+        command = f'echo "cd foo"; cd {self.on_main}; git push'
+        self.assertEqual(run(command, cwd=self.on_feature)[0], 2)
+
+    def test_relative_missing_target_falls_back_to_cwd(self):
+        self.assertEqual(run("cd nope; git push", cwd=self.on_main)[0], 2)
+        self.assertEqual(run("cd nope; git push", cwd=self.on_feature), (0, ""))
+        self.assertEqual(run("cd ../f; git push", cwd=self.on_main), (0, ""))
