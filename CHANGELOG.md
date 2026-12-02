@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **The Agent tool no longer tells the model to avoid spawning.** Almnc cuts Claude Code's
+  "Do not spawn agents unless the user asks" paragraph from the Agent tool's description,
+  so the lead delegates by default. Turn it off with `startup.strip_spawn_rule`.
 - **Almnc hands compaction to Claude Code.** Claude Code now compacts on its own:
   `almnc` caps its window at 333K tokens, and sub-agents compact near 100K. Almnc
   still stubs an old tool result over `compaction.stub_over_tokens` (1,000 tokens)
