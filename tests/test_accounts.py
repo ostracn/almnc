@@ -143,6 +143,8 @@ class FallbackTest(unittest.TestCase):
         self.refreshed = mock.patch.object(accounts, "refresh", return_value=False)  # never start a real Claude Code here
         self.refresh = self.refreshed.start()
         self.addCleanup(self.refreshed.stop)
+        accounts._failed.clear()
+        self.addCleanup(accounts._failed.clear)
         self.limited = {A}  # which tokens the fake upstream answers with a usage limit
         self.reply = LIMIT
 
@@ -220,6 +222,14 @@ class FallbackTest(unittest.TestCase):
         self.send(rig)
         self.send(rig)
         self.assertEqual(self.refresh.call_count, 1)
+
+    def test_ticket_is_released_before_the_refresh(self):
+        order = []
+        self.refresh.side_effect = lambda path, timeout=60: order.append("refresh") or False
+        with mock.patch("getalmnc.swarm.Ticket.done", lambda ticket, ok: order.append("done")):
+            rig = self.rig(fallback=[folder(B, expires_in=10), self.personal])
+            self.send(rig)
+        self.assertIn("done", order[:order.index("refresh")])
 
     def test_expired_alternative_returns_original(self):
         rig = self.rig(fallback=[folder(B, expires_in=10), self.personal])
@@ -313,7 +323,9 @@ if __name__ == "__main__":
 
 class RefreshTest(unittest.TestCase):
     PROXY_ENV = {"ANTHROPIC_BASE_URL": "http://127.0.0.1:1", "HTTPS_PROXY": "http://p", "https_proxy": "http://p",
-                 "ALMNC_HOME": "/x", "KEEP_ME": "1"}
+                 "ALMNC_HOME": "/x", "KEEP_ME": "1",
+                 "ANTHROPIC_AUTH_TOKEN": "t", "ANTHROPIC_API_KEY": "k", "CLAUDE_CODE_OAUTH_TOKEN": "o",
+                 "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL": "1", "no_proxy": "h", "NO_PROXY": "h"}
 
     def test_child_gets_config_dir_and_no_proxy_variables(self):
         path = folder(B, expires_in=10)
@@ -322,8 +334,10 @@ class RefreshTest(unittest.TestCase):
         env = run.call_args.kwargs["env"]
         self.assertEqual(env["CLAUDE_CONFIG_DIR"], path)
         self.assertEqual(env["KEEP_ME"], "1")
-        for name in ("ANTHROPIC_BASE_URL", "HTTPS_PROXY", "https_proxy", "ALMNC_HOME"):
-            self.assertNotIn(name, env)
+        for name in self.PROXY_ENV:
+            if name != "KEEP_ME":
+                self.assertNotIn(name, env)
+        self.assertEqual(run.call_args.kwargs["cwd"], path)
         self.assertEqual(run.call_args.kwargs["timeout"], 5)
 
     def test_result_is_whether_the_token_is_valid_and_it_never_raises(self):
@@ -337,6 +351,32 @@ class RefreshTest(unittest.TestCase):
             with mock.patch("getalmnc.accounts.subprocess.run", side_effect=fail),                     mock.patch("getalmnc.accounts.log_error") as logged:
                 self.assertFalse(accounts.refresh(stale))
             logged.assert_called_once()
+
+
+class RefreshLockTest(unittest.TestCase):
+    def test_concurrent_refreshes_of_one_folder_spawn_one_child(self):
+        path = folder(B, expires_in=10)
+
+        def child(*args, **kwargs):
+            time.sleep(0.3)
+            with open(os.path.join(path, ".credentials.json"), "w") as handle:
+                json.dump({"claudeAiOauth": {"accessToken": B, "expiresAt": int((time.time() + 3600) * 1000)}}, handle)
+        with mock.patch("getalmnc.accounts.subprocess.run", side_effect=child) as run:
+            results = []
+            threads = [threading.Thread(target=lambda: results.append(accounts.refresh(path))) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual((run.call_count, results), (1, [True, True]))
+
+
+class LauncherTest(unittest.TestCase):
+    def test_refresh_thread_starts_with_the_server_not_with_build(self):
+        from getalmnc import launcher
+        with mock.patch("getalmnc.launcher.proxy_mod.build", return_value=mock.MagicMock()),                 mock.patch.object(accounts, "start_refresh") as start:
+            launcher.start({})
+        start.assert_called_once()
 
 
 class RefreshPassTest(unittest.TestCase):
@@ -358,9 +398,15 @@ class StartRefreshTest(unittest.TestCase):
         ran = threading.Event()
         proxy = mock.Mock()
         proxy.cfg = {"accounts": {"fallback": ["x"]}}
+        stop = threading.Event()
+        self.addCleanup(stop.set)
         with mock.patch.object(accounts, "allowed", return_value=True),                 mock.patch.object(accounts, "refresh_due", side_effect=lambda cfg: ran.set()):
-            accounts.start_refresh(proxy, every=3600)
+            accounts.start_refresh(proxy, every=3600, stop=stop)
             self.assertTrue(ran.wait(5))
+
+    def setUp(self):
+        accounts._failed.clear()
+        self.addCleanup(accounts._failed.clear)
 
     def test_try_refresh_skips_a_folder_that_just_failed(self):
         with mock.patch.object(accounts, "refresh", return_value=False) as refresh:
