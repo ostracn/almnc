@@ -336,10 +336,18 @@ def sync(store, project, folder):
     """Tie the recorded edits of `project` to the commits of the git repository at `folder`. Returns a message.
 
     shortcut: an edit indexed after the last sync, with a time before that sync's newest commit, is never linked; replace if imports are late."""
+    for _ in range(8):
+        alias = store.run("select alias_of from project where key = ?", (project,))
+        if not alias or not alias[0]["alias_of"]:
+            break
+        project = alias[0]["alias_of"]
     top = _git(folder, "rev-parse", "--show-toplevel") if os.path.isdir(folder or "") else None
     if not top:
         return f"{folder or 'This project'} is not a git repository, or git is not installed: nothing synced."
     top = normalize(top)
+    for other in [k for k in _family(store, project) if k != project]:
+        store.run("delete from coderel where project = ?", (other,))
+        store.run("delete from codesync where project = ?", (other,))
     _tidy(store, project)
     head = _git(top, "rev-parse", "HEAD")
     roots = _rels(top)
