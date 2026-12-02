@@ -323,6 +323,17 @@ def record(event, line, text):
             print(f"lessons not filed: {exc}", file=sys.stderr)
 
 
+def delivered(event, line):
+    if event.get("agent_type") in REVIEWER:
+        sha = full_sha(line.split()[-1], event.get("cwd"))
+        data = review_record(sha)
+        return data is not None and data.get("agent") == event["agent_id"]
+    try:
+        return json.loads(receipt(line).read_text(encoding="utf-8")).get("agent") == event["agent_id"]
+    except (OSError, ValueError):
+        return False
+
+
 def result(args):
     if len(args) != 3 or not re.fullmatch(TARGET, args[0], re.ASCII):
         print("usage: almnc inspect-result OWNER/REPO#NUMBER BASE_SHA HEAD_SHA", file=sys.stderr)
@@ -539,30 +550,22 @@ def hook(event):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps({**selection, "target": target}), encoding="utf-8")
         return
-    if event.get("agent_type") in REVIEWER:
-        if event.get("hook_event_name") == "SubagentStop":
-            try:
-                line = original(event)
-            except ValueError:
-                return
-            record(event, line, event.get("last_assistant_message", ""))
-        return
-    if event.get("agent_type") not in NAME:
+    if event.get("agent_type") not in REVIEWER and event.get("agent_type") not in NAME:
         return
     if tool != "SubagentHandback" and event.get("hook_event_name") != "SubagentStop":
         return
     try:
         line = original(event)
-    except ValueError:
+    except ValueError as error:
+        print(f"Not recorded: {error}", file=sys.stderr)
         return
     if tool == "SubagentHandback":
         record(event, line, inp.get("message", ""))
-    else:
-        # A hand-back can already have delivered the report before the closing text.
-        path = receipt(line)
-        if not event.get("last_assistant_message", "").lstrip().startswith("{") and path.exists() and json.loads(path.read_text(encoding="utf-8")).get("agent") == event["agent_id"]:
-            return
-        record(event, line, event.get("last_assistant_message", ""))
+        return
+    closing = event.get("last_assistant_message", "")
+    if not closing.lstrip().startswith("{") and delivered(event, line):
+        return
+    record(event, line, closing)
 
 
 if __name__ == "__main__":

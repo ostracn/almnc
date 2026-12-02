@@ -45,7 +45,7 @@ class Contract:
     def stored(self):
         return json.loads(self.record_path().read_text(encoding="utf-8"))
 
-    def run_agent(self, verdict="PASS", sources=None, request=None, agent_type=None, prompt=None, findings=None, report=None, read="src/x.py", cwd=None, tool="Read"):
+    def run_agent(self, verdict="PASS", sources=None, request=None, agent_type=None, prompt=None, findings=None, report=None, read="src/x.py", cwd=None, tool="Read", handback=False, closing=None):
         line = self.line()
         if report is None:
             report = dict(request=request or line, verdict=verdict, findings=[] if findings is None else findings,
@@ -59,11 +59,28 @@ class Contract:
                                           "content": "file contents" if tool == "Read" else "12:    def x():" if tool == "GrepFile" else read}]},
         ]
         transcript.write_text("\n".join(json.dumps({"message": m}) for m in messages))
-        ins.hook(dict(session_id="session", agent_type=agent_type or self.agent_type, agent_id="rev", agent_transcript_path=str(transcript),
-                      hook_event_name="SubagentStop", cwd=cwd, last_assistant_message=report if isinstance(report, str) else json.dumps(report)))
+        text = report if isinstance(report, str) else json.dumps(report)
+        event = dict(session_id="session", agent_type=agent_type or self.agent_type, agent_id="rev", agent_transcript_path=str(transcript), cwd=cwd)
+        if handback:
+            ins.hook(dict(event, hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input={"message": text}))
+        ins.hook(dict(event, hook_event_name="SubagentStop", last_assistant_message=text if closing is None else closing))
 
     def passed(self):
         return ins.has_review_pass(HEAD)
+
+    def test_a_handback_records_and_the_closing_text_does_not_error(self):
+        self.red()
+        self.run_agent(handback=True, closing="Done.")
+        self.assertEqual(self.stored(), {"count": 1, "verdict": "PASS", "findings_files": [], "agent": "rev"})
+
+    def test_a_rejected_handback_raises(self):
+        with self.assertRaisesRegex(ValueError, "red-check"):
+            self.run_agent(handback=True, closing="Done.")
+
+    def test_a_stop_with_no_report_and_no_record_raises(self):
+        self.red()
+        with self.assertRaises(ValueError):
+            self.run_agent(report="Done.")
 
     def test_a_fail_whose_head_cannot_be_resolved_is_refused_not_dropped(self):
         self.head = "b" * 7
