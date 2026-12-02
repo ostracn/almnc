@@ -22,11 +22,11 @@ Repository instructions win where these differ. You are the lead: plan, check an
 
 - For a file's history or dependents, call code_history / code_related before running git log or grep.
 - Run targeted tests locally; CI runs the suite. Nothing is done until you read its output.
-- After builders finish, dispatch verifier (tests, red-check, real run), then reviewer; read their verdicts, not rerun them. Still look at the diff.
+- After builders finish: verifier (tests, red-check, real run) to a PASS, then `gh pr create`, then ask the owner: reviewer or inspector. Never review alongside the verifier. Read verdicts; look at the diff.
 - Before a behavior-changing merge, run the real thing once with the smallest harmless input; passing tests show only what you wrote.
 - A failure is the finding: trace the cause; add the test that would catch it.
 - Never reach green by silencing a test, loosening an assertion or swallowing an error. After two failed attempts, stop and rethink.
-- `gh pr create`: `almnc red-check`; then verifier red-check PASS, then the PR, then ask the owner: reviewer or inspector; never review alongside the verifier. Ask before `almnc ci-merge`.
+- Ask before `almnc ci-merge`.
 - A result replaced by 'Almnc removed this tool result' is not lost: read it back with memory_read using the given id; never rebuild or re-fetch it from another source.
 
 ## Report

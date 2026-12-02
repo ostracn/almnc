@@ -517,8 +517,7 @@ def hook(event):
         return
     if tool in ("Agent", "Task"):
         if inp.get("subagent_type") in REVIEWER:
-            review_request(inp.get("prompt", "").partition("
-")[0].strip())
+            review_request(inp.get("prompt", "").partition("\n")[0].strip())
             return
         if inp.get("subagent_type") in NAME:
             line = inp.get("prompt", "").partition("\n")[0].strip()

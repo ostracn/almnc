@@ -66,9 +66,10 @@ class TextTest(Fresh):
         self.assertNotIn("## Lean changes", want)
         self.assertLessEqual(len(cheatsheet.read("lead").split()), 520)
 
-    def test_lead_sheet_names_the_review_count(self):
+    def test_lead_sheet_orders_verifier_pr_then_owner_choice(self):
         text = cheatsheet.read("lead")
-        self.assertIn("review-count", text)
+        self.assertLess(text.index("verifier ("), text.index("gh pr create"))
+        self.assertLess(text.index("gh pr create"), text.index("reviewer or inspector"))
         self.assertNotIn("none: AskUserQuestion", text)
 
     def test_lead_sheet_sends_checking_to_the_agents(self):
