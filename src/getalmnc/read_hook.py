@@ -1,9 +1,11 @@
 """PostToolUse hook on Read: add the file's stored code memory (purpose, links, recent edits) to the model's context."""
 import json
 import os
+import re
 import sys
 
 from . import codemem, config
+from .project import repo_root
 from .store import Store
 
 
@@ -18,7 +20,11 @@ def note_for(store, event):
     related = codemem.related(store, path)
     if not edits and "Uses: none" in related and "Used by: none" in related:
         return None
-    return related + "\nRecent edits:\n" + codemem.render(edits, path)
+    note = related + "\nRecent edits:\n" + codemem.render(edits, path)
+    root = repo_root(path)
+    if root:
+        note = re.sub(re.escape(root.rstrip("/") + "/"), "", note, flags=re.IGNORECASE if os.name == "nt" else 0)
+    return note
 
 
 def main(store=None):

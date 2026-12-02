@@ -26,7 +26,8 @@ class ReadHookTest(CodeSyncTest):
         self.assertEqual(code, 0)
         out = json.loads(text)["hookSpecificOutput"]
         self.assertEqual(out["hookEventName"], "PostToolUse")
-        self.assertIn("Used by: " + self.repo + "/b.py", out["additionalContext"])
+        self.assertIn("Used by: b.py", out["additionalContext"])
+        self.assertNotIn(self.repo, out["additionalContext"])
         self.assertIn("Recent edits", out["additionalContext"])
 
     def test_file_with_nothing_stored_prints_nothing(self):
