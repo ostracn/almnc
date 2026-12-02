@@ -24,7 +24,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import accounts, autoimport, config, keepalive, swarm
+from . import accounts, autoimport, compact, config, keepalive, swarm
 from . import request as rq
 from . import sse
 from . import upstream
@@ -134,6 +134,7 @@ class Proxy:
         self.last_seen = {}  # lane -> start time of its previous request; state.db keeps it across a restart
         self.lane_login = {}
         self.fused = {}  # lane -> why its rewrites were switched off
+        self.baseline = {}  # lane -> its smallest main-thread size in tokens; a compaction starts a new lane
         self.tls = None  # a tls.Session when running as an HTTPS proxy
         self.keepalive = keepalive.Keepalive(self)  # opt-in cache pings for paused conversations (keepalive.py)
         self.started, self.count = time.time(), 0
@@ -226,6 +227,23 @@ class Proxy:
             return raw, orig
         ctx.after = work
         return sent, orig
+
+    def too_long(self, ctx, orig) -> int:
+        """The size in tokens of a main-thread request that has grown compaction.working_tokens past its baseline, else 0."""
+        cfg = self.cfg["compaction"]
+        room = cfg.get("working_tokens") or 0
+        if not (ctx and orig and ctx.kind == "messages" and ctx.thread == "main" and ctx.lane and cfg["enabled"] and room):
+            return 0
+        messages = orig["messages"]
+        if compact.SUMMARY_TASK in "\n".join(b.get("text", "") for b in rq.blocks(messages[-1] if messages else None)):
+            self.baseline.pop(ctx.lane, None)
+            return 0
+        tokens = compact.estimate(orig, ctx, messages, seen=False if self.state is not None else None)
+        base = self.baseline.get(ctx.lane)
+        if base is None or tokens < base:
+            self.baseline[ctx.lane] = tokens
+            return 0
+        return tokens if tokens > base + room else 0
 
     def seen(self, lane):
         """When the lane's previous request started, from memory or else from before the last restart."""
@@ -672,6 +690,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             sent, orig = proxy.rewrite(raw, ctx) if ctx else (raw, None)
         except Exception:  # fail open, whatever went wrong
             sent, orig = raw, None
+        try:
+            tokens = proxy.too_long(ctx, orig)
+        except Exception:  # fail open
+            tokens = 0
+        if tokens:
+            proxy.log.write({"ts": round(started, 3), "kind": "messages", "session": ctx.session, "lane": ctx.lane,
+                             "status": 400, "too_long": tokens, "baseline": proxy.baseline.get(ctx.lane)})
+            proxy.count += 1
+            limit = proxy.baseline[ctx.lane] + proxy.cfg["compaction"]["working_tokens"]
+            return self._reply(400, {"type": "error", "error": {"type": "invalid_request_error",
+                                     "message": f"prompt is too long: {tokens} tokens > {limit} maximum"}})
         self._beta0 = self.headers.get("anthropic-beta")  # what the client sent, to put back when a rewrite is refused
         self._beta(ctx.beta if ctx else "")
         proxy.keepalive.begin(ctx.lane if ctx else "")  # a tick of the cache keepalive waits while a real request is in flight

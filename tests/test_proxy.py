@@ -229,13 +229,16 @@ class LauncherTest(unittest.TestCase):
         self.assertNotIn("ANTHROPIC_API_KEY", env)
         self.assertNotIn("ANTHROPIC_AUTH_TOKEN", env)
 
-    def test_claude_codes_compaction_window_is_capped_at_120k(self):
-        env = launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x"})
-        self.assertEqual(env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "120000")
-        self.assertNotIn("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE", env)
-        self.assertNotIn("DISABLE_AUTO_COMPACT", env)
-        own = launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000"})
+    def test_claude_code_compacts_only_near_1m_and_idle_from_100k(self):
+        for env in (launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x"}),
+                    launcher.https_env(mock.MagicMock(), 1, parent={}, cfg={})):
+            self.assertEqual(env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "1000000")
+            self.assertEqual(env["CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS"], "100000")
+            self.assertNotIn("DISABLE_AUTO_COMPACT", env)
+        own = launcher.child_env("http://127.0.0.1:1", parent={"PATH": "x", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000",
+                                                              "CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "300000"})
         self.assertEqual(own["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "500000")
+        self.assertEqual(own["CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS"], "300000")
 
     def test_code_mode_requests_native_tools_over_https(self):
         with mock.patch.object(launcher, "run", return_value=0) as launch:

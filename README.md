@@ -449,8 +449,13 @@ Almnc does not compact or summarize the conversation itself. Claude Code does,
 and Almnc sets when it happens:
 
 - The main chat: when Almnc starts Claude Code it sets
-  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=120000`, unless that variable is already set
-  in your environment, so the main chat compacts near 120K tokens.
+  `CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000` and
+  `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS=100000`, unless you set them yourself.
+  Claude Code's own trigger then fires only near 1M, and idle compaction
+  (after about an hour away) still runs from 100K. The proxy decides the rest:
+  once a main-chat request grows past the smallest size seen since the last
+  compaction plus `compaction.working_tokens` (120,000), it answers with a
+  "prompt is too long" error, and Claude Code compacts and retries.
 - Almnc agents: their definitions carry `autoCompactWindow: 113000`, so they
   compact near 100K. The inspector is the exception and keeps Claude Code's
   default.
