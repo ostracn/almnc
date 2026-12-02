@@ -42,6 +42,27 @@ def _destination(refspec):
     return refspec.lstrip("+").rsplit(":", 1)[-1].removeprefix("refs/heads/")
 
 
+def _raw_arguments(command, pattern):
+    return [match.strip("\"'") for match in re.findall(pattern, command)]
+
+
+def _resolve(base, candidate):
+    if not candidate:
+        return None
+    path = os.path.join(base or os.getcwd(), os.path.expanduser(candidate))
+    return path if os.path.isdir(path) else None
+
+
+def _candidate_directories(bases, token, raw):
+    """Where the shell may really be: the token's directory, else unchanged (a failed cd), plus the raw-text directory."""
+    found = []
+    for base in bases:
+        for path in (_resolve(base, token) or base, _resolve(base, raw)):
+            if path not in found and (path or base is None):
+                found.append(path)
+    return found
+
+
 def _current_branch(directory):
     try:
         done = subprocess.run(["git", "-C", directory, "branch", "--show-current"], capture_output=True, text=True, timeout=5)
@@ -59,14 +80,21 @@ def _pushes_to_default(args, directory):
     return bool(directory) and _current_branch(directory) in DEFAULT_BRANCHES
 
 
+RAW_CD = r"cd\s+(?:/d\s+)?(\"[^\"]*\"|'[^']*'|[^;&|\s]+)"
+RAW_GIT_C = r"git\s+-C\s+(\"[^\"]*\"|'[^']*'|[^;&|\s]+)"
+
+
 def check(tool_name, tool_input, payload):
     if tool_name not in ("Bash", "PowerShell"):
         return None
-    cwd = payload.get("cwd")
-    for words in _segments(str(tool_input.get("command") or "")):
+    directories = [payload.get("cwd")]
+    command = str(tool_input.get("command") or "")
+    raw_cds = iter(_raw_arguments(command, RAW_CD))
+    raw_git_dirs = iter(_raw_arguments(command, RAW_GIT_C))
+    for words in _segments(command):
         words = _strip_wrappers(words)
         if words[:1] == ["cd"] and len(words) > 1:
-            cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(words[1]))
+            directories = _candidate_directories(directories, words[1], next(raw_cds, None))
             continue
         if words[:3] == ["gh", "pr", "merge"]:
             return BLOCKED
@@ -74,12 +102,11 @@ def check(tool_name, tool_input, payload):
             return BLOCKED
         if words[:1] != ["git"]:
             continue
-        directory, rest = _split_git(words)
-        if rest[:1] != ["push"]:
-            continue
-        if directory and cwd:
-            directory = os.path.join(cwd, directory)
-        if _pushes_to_default(rest[1:], directory or cwd):
+        given, rest = _split_git(words)
+        targets = directories
+        if given:
+            targets = _candidate_directories(directories, given, next(raw_git_dirs, None))
+        if rest[:1] == ["push"] and any(_pushes_to_default(rest[1:], target) for target in targets):
             return BLOCKED
     return None
 

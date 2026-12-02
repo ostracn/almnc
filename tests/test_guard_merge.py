@@ -121,6 +121,17 @@ class BarePush(unittest.TestCase):
         self.assertEqual(run(f'git -C "{self.plain / "nope"}" push'), (0, ""))
         self.assertEqual(run("git push", cwd=None), (0, ""))
 
+    def test_unquoted_backslash_cd_with_semicolon_is_blocked(self):
+        command = f"cd {self.on_feature}; git push --force-with-lease; echo done"
+        self.assertEqual(run(command, cwd=self.on_main)[0], 2)
+
+    def test_missing_cd_target_falls_back_to_payload_cwd(self):
+        self.assertEqual(run("cd /no/such/dir; git push", cwd=self.on_main)[0], 2)
+        self.assertEqual(run("cd /no/such/dir; git push", cwd=self.on_feature), (0, ""))
+
+    def test_missing_git_dash_c_target_falls_back_to_payload_cwd(self):
+        self.assertEqual(run("git -C /no/such/dir push", cwd=self.on_main)[0], 2)
+
     def test_pre_tool_blocks_through_the_dispatcher(self):
         self.assertEqual(run("git push", cwd=self.on_main, script="pre_tool.py")[0], 2)
         self.assertEqual(run("gh pr merge 5", script="pre_tool.py")[0], 2)
