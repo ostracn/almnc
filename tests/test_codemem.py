@@ -457,6 +457,88 @@ class CodeRelatedTest(CodeSyncTest):
     def links(self, name):
         return sorted(r["dst"][len(self.repo) + 1:] for r in self.store.run("select dst from coderel where src = ?", (f"{self.repo}/{name}",)))
 
+    @unittest.skipUnless(os.name == "nt", "case-insensitive file system")
+    def test_related_ignores_path_case(self):
+        other = self.repo + "/b.py"
+        self.store.run("insert into coderel (project, src, dst) values (?, ?, ?)", (self.key, self.repo + "/a.py", other))
+        self.store.run("insert into codepurpose (project, path, text, chash, ts, tries) values (?, ?, 'Does a.', '', '', 0)",
+                       (self.key, self.repo + "/a.py"))
+        text = codemem.related(self.store, self.repo[:3] + self.repo[3:].swapcase() + "/a.py")
+        self.assertIn("Purpose: Does a.", text)
+        self.assertIn("Uses: " + other, text)
+
+    def test_related_keeps_case_where_the_file_system_does(self):
+        self.store.run("insert into coderel (project, src, dst) values (?, ?, ?)", (self.key, self.repo + "/A.py", self.repo + "/other.py"))
+        with mock.patch.object(codemem, "_NOCASE", False, create=True):
+            self.assertIn("Uses: none", codemem.related(self.store, self.repo + "/a.py"))
+
+    def test_history_finds_edits_filed_under_a_merged_project(self):
+        self.record("e1", "a.py", "a = 1", "a = 2", "2026-01-01T10:00:00+00:00")
+        old = "git:github.com/someone/old-name"
+        self.store.run("update codeedit set project = ?, path = ?", (old, "/elsewhere/a.py"))
+        projects = project.Projects(self.store)
+        projects.store.run("insert into project (key, name, root, alias_of, first_seen, last_seen) values (?, 'old', '', '', 0, 0)", (old,))
+        projects.see(self.repo)
+        projects.merge(self.key, old)
+        self.assertEqual([r["tool_use_id"] for r in codemem.history(self.store, self.repo + "/a.py")], ["e1"])
+
+    def test_sync_files_imports_under_the_merged_project_and_drops_the_alias_copy(self):
+        old = "git:github.com/someone/old-name"
+        projects = project.Projects(self.store)
+        projects.store.run("insert into project (key, name, root, alias_of, first_seen, last_seen) values (?, 'old', '', '', 0, 0)", (old,))
+        projects.see(self.repo)
+        projects.merge(self.key, old)
+        self.put("a.py", "from . import b\n")
+        self.put("b.py", "")
+        self.put("__init__.py", "")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "files")
+        self.store.run("insert into coderel (project, src, dst) values (?, ?, ?)", (self.key, self.repo + "/stale.py", self.repo + "/b.py"))
+        self.sync()
+        self.assertEqual({r["project"] for r in self.store.run("select project from coderel")}, {old})
+        self.assertEqual(self.store.run("select project from codesync")[0]["project"], f"{old}|{self.repo}")
+
+    def merged_under_old(self):
+        old = "git:github.com/someone/old-name"
+        projects = project.Projects(self.store)
+        projects.store.run("insert into project (key, name, root, alias_of, first_seen, last_seen) values (?, 'old', '', '', 0, 0)", (old,))
+        projects.see(self.repo)
+        projects.merge(old, self.key)
+        return old
+
+    def test_history_finds_edits_filed_under_the_alias_when_the_current_key_is_the_target(self):
+        self.record("e1", "a.py", "a = 1", "a = 2", "2026-01-01T10:00:00+00:00")
+        old = "git:github.com/someone/old-name"
+        self.store.run("update codeedit set project = ?, path = ?", (old, "/elsewhere/a.py"))
+        projects = project.Projects(self.store)
+        projects.store.run("insert into project (key, name, root, alias_of, first_seen, last_seen) values (?, 'old', '', '', 0, 0)", (old,))
+        projects.see(self.repo)
+        projects.merge(old, self.key)
+        self.assertEqual([r["tool_use_id"] for r in codemem.history(self.store, self.repo + "/a.py")], ["e1"])
+
+    def test_syncing_one_root_of_a_merged_project_keeps_the_links_of_the_other_root(self):
+        old = self.merged_under_old()
+        stale = self.repo + "/gone.py"
+        self.store.run("insert into coderel (project, src, dst) values (?, ?, ?)", (old, stale, stale))
+        other = project.normalize(os.path.realpath(os.path.join(self.tmp, "second")))
+        os.makedirs(other)
+        env = {**os.environ, **GIT_ENV}
+        for name, text in (("a.py", "from . import b\n"), ("b.py", ""), ("__init__.py", "")):
+            self.put(name, text)
+            with open(os.path.join(other, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+        self.git("add", "-A")
+        self.git("commit", "-qm", "x")
+        for args in (("init", "-q", "-b", "main"), ("add", "-A"), ("commit", "-qm", "y")):
+            subprocess.run(["git", "-C", other, *args], env=env, check=True, capture_output=True)
+        self.record("e1", "a.py", "x", "y", "2026-01-01T10:00:00+00:00")
+        for folder in (self.repo, other, self.repo, other):
+            codemem.sync(self.store, self.key, folder)
+        pairs = {(r["src"], r["dst"]) for r in self.store.run("select src, dst from coderel")}
+        for root in (self.repo, other):
+            self.assertIn((root + "/a.py", root + "/b.py"), pairs)
+        self.assertNotIn((stale, stale), pairs)
+
     def test_python_relative_and_package_imports_and_js_relative_imports_are_linked(self):
         self.put("pkg/__init__.py", "")
         self.put("pkg/a.py", '"""Does the a thing.\n\nMore."""\nfrom . import b\nfrom .c import x\nimport pkg.d\nimport os\nfrom pkg import e\n')

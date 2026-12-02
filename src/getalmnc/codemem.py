@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import report
 from .memory import clean
-from .project import describe, normalize
+from .project import Projects, describe, normalize
 
 SCHEMA = """
 create table if not exists codeedit (
@@ -38,6 +38,7 @@ JS_IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]
 PURPOSE_CHARS = 120
 MAX_TRIES = 3  # purpose attempts per file until one is written
 KEEP = 20000  # most characters of one piece of text (a Write's content, one side of an edit) kept; the hash covers all of it
+_NOCASE = os.name == "nt"
 
 
 def setup(store):
@@ -156,8 +157,17 @@ def history(store, path, limit=10):
         key = describe(os.path.dirname(path))[0] if rel else None  # the project key; describe runs git, so any failure means no match by rel
     except Exception:
         key = None
-    return store.run("select * from codeedit where status != 'duplicate' and (path = ? collate nocase or (project = ? and rel = ? collate nocase)) "
-                     "order by ts desc, rowid desc limit ?", (path, key, rel, limit))
+    keys = _family(store, key) if key else []
+    marks = ", ".join("?" * len(keys)) or "null"
+    return store.run("select * from codeedit where status != 'duplicate' and (path = ? collate nocase or "
+                     f"(project in ({marks}) and rel = ? collate nocase)) order by ts desc, rowid desc limit ?", (path, *keys, rel, limit))
+
+
+def _family(store, key):
+    """`key` and every project key merged with it, in either direction."""
+    resolve = Projects(store).resolve
+    want = resolve(key)
+    return sorted({key, want} | {r["key"] for r in store.run("select key from project") if resolve(r["key"]) == want})
 
 
 def hints(store, project, text, limit=3):
@@ -319,10 +329,16 @@ def sync(store, project, folder):
     """Tie the recorded edits of `project` to the commits of the git repository at `folder`. Returns a message.
 
     shortcut: an edit indexed after the last sync, with a time before that sync's newest commit, is never linked; replace if imports are late."""
+    project = Projects(store).resolve(project)
     top = _git(folder, "rev-parse", "--show-toplevel") if os.path.isdir(folder or "") else None
     if not top:
         return f"{folder or 'This project'} is not a git repository, or git is not installed: nothing synced."
     top = normalize(top)
+    for other in [k for k in _family(store, project) if k != project]:
+        for row in store.run("select distinct src from coderel where project = ?", (other,)):
+            if _inside(top, row["src"]):
+                store.run("delete from coderel where project = ? and src = ?", (other, row["src"]))
+        store.run("delete from codesync where project in (?, ?)", (other, f"{other}|{top}"))
     _tidy(store, project)
     head = _git(top, "rev-parse", "HEAD")
     roots = _rels(top)
@@ -330,7 +346,8 @@ def sync(store, project, folder):
         store.run("update codeedit set rel = ? where rowid = ?", (_legacy_rel(row["path"], roots, top), row["rowid"]))
     made = {"linked": 0, "outside": 0, "uncommitted": 0}
     since = None
-    marker = store.run("select sha, ts from codesync where project = ?", (project,))
+    mark = f"{project}|{top}"
+    marker = store.run("select sha, ts from codesync where project = ?", (mark,))
     if marker:
         since = _when(marker[0]["ts"]).timestamp()  # files not touched since the last sync keep their import rows
     first = store.run("select min(ts) as ts from codeedit where project = ? and kind != 'outside'", (project,))[0]["ts"]
@@ -379,7 +396,7 @@ def sync(store, project, folder):
     if head:
         store.run("insert into codesync (project, sha, ts) values (?, ?, ?) "
                   "on conflict (project) do update set sha = excluded.sha, ts = excluded.ts",
-                  (project, head, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+                  (mark, head, datetime.now(timezone.utc).isoformat(timespec="seconds")))
     return (f"Synced {top}: {made['linked']} edit(s) linked to commits, {made['outside']} outside commit change(s), "
             f"{made['uncommitted']} new uncommitted change(s), {parsed} file(s) read for imports.")
 
@@ -443,7 +460,7 @@ def _imports(store, project, top, since):
         return 0
     files = {normalize(top + "/" + n): n for n in names.splitlines() if n.endswith((".py",) + JS_EXT)}
     for row in store.run("select distinct src from coderel where project = ?", (project,)):
-        if row["src"] not in files:
+        if row["src"] not in files and _inside(top, row["src"]):
             store.run("delete from coderel where project = ? and src = ?", (project, row["src"]))  # deleted or no longer tracked
     done = 0
     for path in files:
@@ -479,10 +496,12 @@ def _docline(path):
 def related(store, path):
     """What a file is for, what it imports, what imports it and its last recorded edit, as text."""
     path = normalize(path)
-    said = store.run("select text from codepurpose where path = ? and text != '' order by ts desc limit 1", (path,))
+    nc = " collate nocase" if _NOCASE else ""
+    fold = str.lower if _NOCASE else str
+    said = store.run(f"select text from codepurpose where path = ?{nc} and text != '' order by ts desc limit 1", (path,))
     purpose = said[0]["text"] if said else _docline(path) if path.endswith(".py") else ""
-    uses = [r["dst"] for r in store.run("select distinct dst from coderel where src = ? order by dst", (path,))]
-    users = [r["src"] for r in store.run("select distinct src from coderel where dst = ? order by src", (path,))]
+    uses = sorted({fold(r["dst"]): r["dst"] for r in store.run(f"select dst from coderel where src = ?{nc}", (path,))}.values())
+    users = sorted({fold(r["src"]): r["src"] for r in store.run(f"select src from coderel where dst = ?{nc}", (path,))}.values())
     last = history(store, path, 1)
     edit = (f"{last[0]['ts']}, branch {last[0]['branch'] or '?'}, commit {(last[0]['commit_id'] or '?')[:7]}, exchange {last[0]['node']}"
             if last else "none recorded")

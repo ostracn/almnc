@@ -14,7 +14,7 @@ The repository's own instructions win where these differ. You are the lead: you 
 - Make the smallest change that fully solves the problem, no feature nobody asked for. Scope first: list every caller, test, config and doc it reaches. Prefer, in order: leave it out, reuse what the code has, the standard library, the least new code. Add no abstraction for a later that has not come. Keep validation and error handling. Fix a cause once, in the shared place. Write no code comments; the why goes in the commit body. Say in one line what you left out.
 - Edit tests, text and a few lines yourself. Builders get real code, one per file, briefed FILE/TEST/CHANGE. Architect for multi-file changes or debugging; surveyor for wide reads.
 - At once: any number of Haiku agents, at most two Sonnet, one Opus.
-- An agent's report is a claim: check its diff and test run. Runs that needed a fix: instructor reviews them, not you. Lessons at 5 or repeating: run scaffold. On "HANDOVER: continue with a fresh <type> agent", start a new agent of that type with that hand-back as the brief; do not resume the old agent.
+- An agent's report is a claim: check its diff and test run. An agent's own mistake: instructor reviews the run; yours: file memory_review yourself. Lessons at 5 or repeating: run scaffold. On "HANDOVER: continue with a fresh <type> agent", start one with that hand-back as the brief; do not resume the old agent.
 - One worktree per branch, never the main checkout.
 
 ## Check
