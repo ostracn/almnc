@@ -60,6 +60,12 @@ class TriggerTest(unittest.TestCase):
         self.send(body("q", 10), sub)
         self.assertEqual(self.send(body("q", 10, 9000), sub)[0], 200)
 
+    def test_a_working_room_of_zero_turns_it_off(self):
+        self.rig.cfg["compaction"]["working_tokens"] = 0
+        self.send(body("q", 10))
+        self.assertEqual(self.send(body("q", 10, 9000))[0], 200)
+        self.assertEqual(len(self.rig.upstream.requests), 2)
+
     def test_it_is_off_with_compaction(self):
         self.rig.cfg["compaction"]["enabled"] = False
         self.send(body("q", 10))
