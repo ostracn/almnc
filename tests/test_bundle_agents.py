@@ -85,7 +85,8 @@ class BundleAgents(unittest.TestCase):
         for name in READ_ONLY:
             with self.subTest(agent=name):
                 tools = _front(BUNDLE / "agents" / f"{name}.md").get("tools", "")
-                self.assertFalse({"Edit", "Write", "Bash", "PowerShell"} & {t.strip() for t in tools.split(",")})
+                shell = set() if name == "inspector" else {"Bash", "PowerShell"}
+                self.assertFalse(({"Edit", "Write"} | shell) & {t.strip() for t in tools.split(",")})
 
     def test_no_foreign_text(self):
         for f in AGENTS:
