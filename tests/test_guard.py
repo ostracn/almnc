@@ -13,7 +13,8 @@ def run(script, tool, **tool_input):
 
 
 def run_raw(script, text):
-    done = subprocess.run([sys.executable, os.path.join(SCRIPTS, script)], input=text, capture_output=True, text=True)
+    done = subprocess.run([sys.executable, os.path.join(SCRIPTS, script)], input=text, capture_output=True, text=True,
+                          cwd=tempfile.gettempdir())
     return done.returncode, done.stderr
 
 
@@ -36,7 +37,8 @@ class ConfigGuard(unittest.TestCase):
     def asks(self, tool, **args):
         data = json.dumps({"tool_name": tool, "tool_input": args})
         for name in ("config_guard.py", "pre_tool.py"):
-            done = subprocess.run([sys.executable, os.path.join(SCRIPTS, name)], input=data, capture_output=True, text=True)
+            done = subprocess.run([sys.executable, os.path.join(SCRIPTS, name)], input=data, capture_output=True, text=True,
+                                  cwd=tempfile.gettempdir())
             self.assertEqual(done.returncode, 0)
             self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
 
