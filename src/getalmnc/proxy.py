@@ -507,6 +507,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
             accounts.mark(cfg, used, accounts.reset_at(cfg, original.getheader, body))
             alt = accounts.alternative(cfg, used)
             if not alt:
+                for fallback in cfg["accounts"]["fallback"]:
+                    if not accounts.token(fallback):
+                        held, self.ticket = self.ticket, None  # a refresh can take a minute: do not hold the gate for it
+                        if held:
+                            held.done(False)
+                        accounts.try_refresh(fallback)
+                alt = accounts.alternative(cfg, used)
+            if not alt:
+                valid = [t for t in map(accounts.token, cfg["accounts"]["fallback"]) if t and t != used]
+                why = "cooling" if any(valid) else "no valid token"
+                self.server.proxy.log.write({"ts": time.time(), "kind": "no-switch", "why": why})
                 return original, folder, sent
             sent = self._rewarm(self.server.proxy, ctx, raw, sent, alt[1], force=True)
             held, self.ticket = self.ticket, None
