@@ -24,6 +24,11 @@ RAW_GIT_DIRECTORY = re.compile(r"\bgit\b.*?\s-C\s+(\"[^\"]*\"|'[^']*'|[^\s;&|]+)
 SEPARATORS = ";&|\n"
 
 
+def _program(word):
+    name = re.split(r"[\\/]", word)[-1].lower()
+    return name[:-len(".exe")] if name.endswith(".exe") else name
+
+
 def _raw_segments(command):
     segment, quote = [], None
     for char in command:
@@ -172,6 +177,8 @@ def _current_branch(directory):
 def _pushes_to_default(args, directory):
     if {"--dry-run", "-n"} & set(args):
         return False
+    if {"--all", "--mirror"} & set(args):
+        return True
     refspecs = _positionals(args)[1:]
     if any(_destination(spec) in DEFAULT_BRANCHES for spec in refspecs):
         return True
@@ -186,10 +193,12 @@ def check(tool_name, tool_input, payload):
     if tool_name not in ("Bash", "PowerShell"):
         return None
     _git_spent[0] = 0.0
-    directories = [payload.get("cwd")]
+    directories = [payload.get("cwd") or os.getcwd()]
     for raw_segment in _raw_segments(str(tool_input.get("command") or "")):
         for words in _segments(raw_segment):
             words = _strip_wrappers(words)
+            if words:
+                words = [_program(words[0]), *words[1:]]
             target = _location_target(words)
             if target:
                 raw = _raw_argument(RAW_LOCATION, raw_segment)

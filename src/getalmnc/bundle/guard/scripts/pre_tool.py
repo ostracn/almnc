@@ -13,7 +13,8 @@ def _merge_check(tool, args, event):
     try:
         return merge_guard.check(tool, args, event)
     except Exception:
-        if re.search("push|merge", str(args.get("command"))):
+        command = args.get("command") if isinstance(args, dict) else args
+        if re.search("push|merge", str(command), re.I):
             return merge_guard.BLOCKED  # A crash must not let a push or merge through.
         raise
 

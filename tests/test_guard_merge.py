@@ -247,6 +247,60 @@ class GhForms(unittest.TestCase):
         self.assertEqual(run("gh -R o/r pr view 5"), (0, ""))
 
 
+class PushEverything(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.on_feature = make_repo(tmp.name, "f", "feat-x")
+
+    def test_all_and_mirror_are_blocked_from_any_branch(self):
+        for command in ("git push --all", "git push --mirror", "git push --all origin", "git push origin --mirror"):
+            self.assertEqual(run(command, cwd=self.on_feature)[0], 2, command)
+
+    def test_dry_run_of_all_is_allowed(self):
+        self.assertEqual(run("git push --all --dry-run", cwd=self.on_feature), (0, ""))
+
+
+class ExecutableNames(unittest.TestCase):
+    def test_windows_and_mixed_case_names_are_recognised(self):
+        for command in ("git.exe push origin main", "gh.exe pr merge 5", "Git push origin main", "GH pr merge 5",
+                        '"C:/Program Files/Git/cmd/git.exe" push origin main', "'C:/Program Files/GitHub CLI/gh.exe' pr merge 5"):
+            self.assertEqual(run(command)[0], 2, command)
+
+    def test_other_executables_are_not_confused(self):
+        for command in ("gitx push origin main", "git.exe push origin feat/x", "gh.exe pr view 5"):
+            self.assertEqual(run(command), (0, ""), command)
+
+
+class MissingPayloadCwd(unittest.TestCase):
+    def test_a_bare_push_uses_the_process_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            on_main = make_repo(tmp, "m", "main")
+            on_feature = make_repo(tmp, "f", "feat-x")
+            payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": "git push"}})
+            script = os.path.abspath(os.path.join(SCRIPTS, "merge_guard.py"))
+            codes = [subprocess.run([sys.executable, script], input=payload, capture_output=True, text=True,
+                                    cwd=path).returncode for path in (on_main, on_feature)]
+        self.assertEqual(codes, [2, 0])
+
+
+class DispatcherBadInput(unittest.TestCase):
+    def pre_tool(self, tool_input):
+        payload = {"tool_name": "Bash", "tool_input": tool_input}
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "pre_tool.py")], input=json.dumps(payload),
+                              capture_output=True, text=True)
+        return done.returncode, done.stderr
+
+    def test_non_dict_tool_input_with_a_push_or_merge_is_blocked(self):
+        for tool_input in ("git push origin main", "GH PR MERGE 5", ["git", "push"]):
+            code, err = self.pre_tool(tool_input)
+            self.assertEqual(code, 2, tool_input)
+            self.assertIn("almnc ci-merge", err)
+
+    def test_non_dict_tool_input_without_push_or_merge_is_allowed(self):
+        self.assertEqual(self.pre_tool("git status")[0], 0)
+
+
 class DirectoryTracking(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
