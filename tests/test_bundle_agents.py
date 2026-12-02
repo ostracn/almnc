@@ -24,6 +24,23 @@ def _front(path):
 
 
 class BundleAgents(unittest.TestCase):
+    def test_reviewer_and_inspector_share_one_output_format(self):
+        sections = []
+        for name in ("reviewer", "inspector"):
+            text = (BUNDLE / "agents" / (name + ".md")).read_text(encoding="utf-8")
+            self.assertIn("## Output Format", text, name)
+            sections.append(text.split("## Output Format", 1)[1].split("\n## ", 1)[0].strip())
+            for gone in ("evidence", "BLOCKED", "Required evidence keys"):
+                self.assertNotIn(gone, text, (name, gone))
+        self.assertEqual(sections[0], sections[1])
+        for needle in ('"findings": [{"path"', '"line"', '"issue"', '"sources"', "<REVIEW BASE_SHA HEAD_SHA", "INSPECT OWNER/REPO#N"):
+            self.assertIn(needle, sections[0])
+
+    def test_pr_merge_review_skill_explains_the_review_count(self):
+        text = (BUNDLE / "skills" / "pr-merge-review" / "SKILL.md").read_text(encoding="utf-8")
+        for needle in ("almnc review-count", "permission prompt", "inspector"):
+            self.assertIn(needle, text)
+
     def test_agents_exist(self):
         self.assertTrue(AGENTS)
 
@@ -149,8 +166,12 @@ class BundleAgents(unittest.TestCase):
         self.assertFalse(grants & writes)
         self.assertIn("git diff", path.read_text(encoding="utf-8"))
 
-    def test_reviewer_skill_dispatches_the_agents(self):
-        text = " ".join((BUNDLE / "skills" / "reviewer" / "SKILL.md").read_text(encoding="utf-8").split())
+    def test_pr_merge_review_skill_dispatches_the_agents(self):
+        self.assertFalse((BUNDLE / "skills" / "reviewer").exists())
+        text = " ".join((BUNDLE / "skills" / "pr-merge-review" / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("name: pr-merge-review", text)
+        self.assertIn("REVIEW <base", text)
+        self.assertIn("INSPECT ", text)
         self.assertNotIn("do not spawn an agent", text.lower())
         self.assertIn("almnc:verifier", text)
         self.assertIn("almnc:reviewer", text)

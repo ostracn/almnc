@@ -27,14 +27,14 @@ where they differ.
   no assistant attribution.
 - Before every commit run `git status` and `git diff --staged`. Stage the
   named files, not `git add .`, so no stray file (a secret, a local note)
-  gets in. Review a large diff with `almnc:reviewer` first.
+  gets in. Review a large diff with `almnc:pr-merge-review` first.
 
 ## Pull requests
 
-- Review the local commit with `almnc:reviewer` first, then push and open the pull request from the branch once its tests pass. The title
+- Run `almnc red-check` on the local commit first, then push and open the pull request from the branch once its tests pass. The title
   follows the commit subject format.
 - The description says what changed, why, and which test command was run.
-- Merge only after review and passing checks: run `almnc ci-merge PR SHA` in the background; on red, diagnose.
+- Merge only after a review-pass and passing checks: run `almnc ci-merge PR SHA` in the background; on red, diagnose.
   Use a merge commit to preserve the branch commits.
 
 ## Conflicts

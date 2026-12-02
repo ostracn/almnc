@@ -13,7 +13,7 @@ BACKGROUND = "Run tests in the background (run_in_background: true); you are not
 MERGE = "Merge with `almnc ci-merge PR SHA` after the reviewed commit is pushed; it waits for green CI and pins the head."
 
 
-UNREVIEWED = "Run the almnc:reviewer skill on this commit, then `almnc review-pass`, before opening the pull request."
+UNREVIEWED = "Run the almnc:verifier on this commit (`almnc red-check BASE`) before opening the pull request: no red record for HEAD."
 
 OPERATORS = {"&&", "||", ";", "|", "&"}
 PYTHON_NAMES = ("python", "python3", "py")
@@ -97,7 +97,7 @@ def _unreviewed(cwd):
     if head.returncode:
         return False
     home = Path(os.environ.get("ALMNC_HOME") or Path.home() / ".almnc")
-    return not (home / "reviews" / head.stdout.strip()).is_file()
+    return not (home / "reviews" / (head.stdout.strip() + ".red")).is_file()
 
 
 def check(tool_name, tool_input, payload):

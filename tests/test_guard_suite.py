@@ -159,19 +159,25 @@ class PrCreateNeedsReview(unittest.TestCase):
                               capture_output=True, text=True, env=env)
         return done.returncode, done.stderr
 
-    def record(self, sha):
-        (self.home / "reviews").mkdir(parents=True)
-        (self.home / "reviews" / sha).write_text("pass")
+    def record(self, sha, suffix=".red"):
+        (self.home / "reviews").mkdir(parents=True, exist_ok=True)
+        (self.home / "reviews" / (sha + suffix)).write_text("red")
 
-    def test_unreviewed_head_blocks_pr_create(self):
+    def test_head_without_a_red_record_blocks_pr_create(self):
         for command in ("gh pr create --fill", "git push && gh pr create", "rtk gh pr create -t x"):
             code, err = self.create(command)
             self.assertEqual(code, 2, command)
-            self.assertIn("review", err)
+            self.assertIn("red-check", err)
 
-    def test_reviewed_head_allows_pr_create(self):
+    def test_red_record_allows_pr_create_without_a_review_pass(self):
         self.record(self.sha)
         self.assertEqual(self.create("gh pr create --fill")[0], 0)
+
+    def test_a_review_pass_alone_no_longer_allows_pr_create(self):
+        self.record(self.sha, "")
+        code, err = self.create("gh pr create --fill")
+        self.assertEqual(code, 2)
+        self.assertIn("red-check", err)
 
     def test_a_record_for_another_head_does_not_count(self):
         self.record("0" * 40)

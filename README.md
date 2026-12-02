@@ -742,7 +742,7 @@ The verifier agent uses Read, Bash, Grep, Glob, memory_search and memory_read to
 
 The lead dispatches an Opus inspector when the owner types `/inspector [target]`,
 which runs one full PR review: behavior, tests, risks, findings, commits and CI
-for the exact base and head. Before a merge the lead dispatches the verifier and reviewer agents through the short `almnc:reviewer` skill. Routine PRs use CI. Intermediate commits and
+for the exact base and head. Before a merge the lead dispatches the verifier and reviewer agents through the short `almnc:pr-merge-review` skill. Routine PRs use CI. Intermediate commits and
 builder reports do not launch reviewers. A failing check is diagnosed with
 `almnc:ci-diagnose` and an issue is triaged with `almnc:issue-triage`;
 both are read-only and need no receipt.

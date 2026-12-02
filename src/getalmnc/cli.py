@@ -18,8 +18,8 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc code-mode [args]    launch native Claude Code Mode over Almnc HTTPS
   almnc goal [condition]     launch Claude Code with its native /goal command
   almnc inspect-result TARGET BASE HEAD        read verified inspector evidence
-  almnc review-pass                            record a passing local review of HEAD
   almnc red-check BASE                         check the new tests fail without the fix
+  almnc review-count SHA                       print 0 or 1: reviews recorded for this commit
   almnc ci-merge PR SHA                        wait for CI, then merge the reviewed head
   almnc inspect-merge TARGET                   merge after checking the reviewed revisions and CI
   almnc claude [arguments]   the same, for arguments that clash with a command below
@@ -885,16 +885,16 @@ def _ci_merge(rest):
     return ci_merge(rest)
 
 
-def _review_pass(rest):
-    from .inspection import review_pass
-
-    return review_pass(rest)
-
-
 def _red_check(rest):
     from .inspection import red_check
 
     return red_check(rest)
+
+
+def _review_count(rest):
+    from .inspection import review_count
+
+    return review_count(rest)
 
 
 def _inspect_result(rest):
@@ -915,7 +915,7 @@ def _code_mode(rest):
     return launcher.run(rest, cfg)
 
 
-COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "review-pass": _review_pass, "red-check": _red_check, "inspect-merge": _inspect_merge, "inspect-result": _inspect_result, "goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
+COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "red-check": _red_check, "review-count": _review_count, "inspect-merge": _inspect_merge, "inspect-result": _inspect_result, "goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "eval": _eval, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
             "playbook": _playbook, "library": _library, "code": _code, "lessons": _lessons, "review-gate": _review_gate,

@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Sonnet agent that reviews a diff (base..HEAD) and the code connected to it, and reports numbered findings and a pass/fail verdict. Read-only.
+description: Sonnet agent that reviews a diff (base..HEAD) and the code connected to it, and returns its findings and a PASS/FAIL verdict as JSON. Read-only.
 model: sonnet
 tools: Read, Grep, Glob, Bash, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors
 effort: medium
@@ -43,16 +43,10 @@ Start with `memory_search` on the change's files or subject and answer from memo
 
 ## Output Format
 
-Numbered findings, each with its file path, line number and consequence:
+Your final message is exactly one JSON object, with no text before or after it. A hook parses it whole.
 
-1. `path/to/file.py:42` - what is wrong, and what it breaks for whom.
+{"request": "<REVIEW BASE_SHA HEAD_SHA | INSPECT OWNER/REPO#N BASE_SHA HEAD_SHA>", "verdict": "PASS" or "FAIL", "findings": [{"path": "<file>", "line": <number>, "issue": "<what is wrong and what it breaks>"}], "sources": ["<paths you opened with Read or matched with Grep>"]}
 
-Then exactly one verdict line:
-
-Verdict: PASS
-
-or
-
-Verdict: FAIL
+Copy "request" verbatim from the REVIEW or INSPECT line that opens your brief. Every source must be a file you opened with Read or that Grep matched; a PASS needs at least one source among the files changed between base and head. A FAIL needs at least one finding; a PASS has findings [].
 
 Any open finding means FAIL. Report no finding you have not verified in the code, and never guess a line number.

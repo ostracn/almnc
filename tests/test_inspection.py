@@ -21,14 +21,20 @@ class InspectTest(unittest.TestCase):
         self.root = Path(tmp.name)
         self.args = ["example/app#7", "a"*40, "b"*40]
         self.session = {"session_id": "session"}
+        (self.root / "reviews").mkdir()
+        (self.root / "reviews" / ("b" * 40 + ".red")).write_text("red", encoding="utf-8")
+        patcher = patch.object(ins, "changed_files", lambda base, head, cwd=None: ["test_api.py"])
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def line(self):
         return " ".join(["INSPECT", *self.args])
 
-    def report(self, agent="first", missing=None, verdict="PASS", handback=False, sources=None):
+    def report(self, agent="first", findings=None, verdict="PASS", handback=False, sources=None):
         line = self.line()
-        evidence = {k: "test_api.py::test_response verifies this behavior" for k in ins.FIELDS if k != missing}
-        report = json.dumps(dict(request=line, verdict=verdict, evidence=evidence, sources=["test_api.py"] if sources is None else sources))
+        if findings is None:
+            findings = [] if verdict == "PASS" else [{"path": "test_api.py", "line": 4, "issue": "test_response does not verify this behavior"}]
+        report = json.dumps(dict(request=line, verdict=verdict, findings=findings, sources=["test_api.py"] if sources is None else sources))
         transcript = self.root / (agent + ".jsonl")
         messages = [
             {"role": "user", "content": line+"\nPacket"},
@@ -44,17 +50,17 @@ class InspectTest(unittest.TestCase):
             event["last_assistant_message"] = ""
         ins.hook(event)
 
-    def test_report_fields_are_required(self):
-        for field in ins.FIELDS:
+    def test_findings_are_required_in_the_shared_shape(self):
+        for findings in ("none", [{"path": "test_api.py"}]):
             with self.assertRaises(ValueError):
-                self.report(missing=field)
+                self.report(findings=findings)
         self.report(handback=True)
         self.assertEqual(ins.saved(self.line())["report"]["verdict"], "PASS")
         self.assertIn("v3", str(ins.receipt(self.line())))
 
     def test_short_shas_are_accepted_and_saved_under_the_full_line(self):
         full = {"a"*7: "a"*40, "b"*9: "b"*40}
-        with patch.object(ins, "full_sha", lambda sha: full.get(sha, sha)):
+        with patch.object(ins, "full_sha", lambda sha, cwd=None: full.get(sha, sha)):
             self.args = ["example/app#7", "a"*7, "b"*9]
             self.report()
             self.args = ["example/app#7", "a"*40, "b"*40]
@@ -87,10 +93,9 @@ class InspectTest(unittest.TestCase):
                 self.report(sources=sources)
 
     def test_a_fail_verdict_files_its_note_as_a_lesson(self):
-        with patch.object(ins, "file_lesson") as filed, patch.object(ins.subprocess, "run", return_value=Mock(stdout="src/x.py\n")) as git:
+        with patch.object(ins, "file_lesson") as filed:
             self.report(verdict="FAIL")
-        self.assertEqual(filed.call_args.args, ("test_api.py::test_response verifies this behavior", ["src/x.py"]))
-        self.assertEqual(git.call_args.args[0], ["git", "diff", "--name-only", "a"*40, "b"*40])
+        self.assertEqual(filed.call_args.args, ("test_api.py:4 test_response does not verify this behavior", ["test_api.py"]))
         self.assertEqual(json.loads(ins.receipt(self.line()).read_text(encoding="utf-8"))["report"]["verdict"], "FAIL")
 
     def test_a_pass_verdict_files_no_lesson(self):
@@ -100,10 +105,71 @@ class InspectTest(unittest.TestCase):
 
     def test_a_lesson_error_leaves_the_fail_verdict_saved(self):
         err = io.StringIO()
-        with patch.object(ins, "file_lesson", side_effect=RuntimeError("boom")), patch.object(ins.subprocess, "run", return_value=Mock(stdout="src/x.py\n")), contextlib.redirect_stderr(err):
+        with patch.object(ins, "file_lesson", side_effect=RuntimeError("boom")), contextlib.redirect_stderr(err):
             self.report(verdict="FAIL")
         self.assertIn("lessons not filed: boom", err.getvalue())
         self.assertEqual(json.loads(ins.receipt(self.line()).read_text(encoding="utf-8"))["report"]["verdict"], "FAIL")
+
+    def test_inspector_pass_records_a_review_pass_for_the_head(self):
+        self.report()
+        record = json.loads((self.root / "reviews" / ("b" * 40)).read_text(encoding="utf-8"))
+        self.assertEqual((record["count"], record["verdict"], record["agent"]), (1, "PASS", "first"))
+
+    def test_inspector_pass_with_an_unresolved_short_head_records_no_review_pass(self):
+        self.args = ["example/app#7", "a"*40, "b"*7]
+        with patch.object(ins, "full_sha", lambda sha, cwd=None: sha):
+            with self.assertRaisesRegex(ValueError, "full SHA"):
+                self.report()
+        self.assertEqual(sorted(p.name for p in (self.root / "reviews").iterdir()), ["b" * 40 + ".red"])
+        self.assertFalse(ins.receipt(self.line()).exists())
+
+    def test_inspector_fail_records_a_fail_that_is_no_review_pass(self):
+        with patch.object(ins, "file_lesson"):
+            self.report(verdict="FAIL")
+        self.assertEqual(json.loads((self.root / "reviews" / ("b" * 40)).read_text(encoding="utf-8"))["verdict"], "FAIL")
+        self.assertFalse(ins.has_review_pass("b" * 40))
+
+    def pr_repo(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(repo)]
+        subprocess.run([*git, "init", "-q"], check=True)
+        shas = []
+        for number in range(3):
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", str(number)], check=True)
+            shas.append(subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip())
+        self.args = ["example/app#7", shas[0], shas[2]]
+        return repo, shas
+
+    def spawn(self, repo):
+        return dict(self.session, tool_name="Agent", cwd=str(repo),
+                    tool_input={"subagent_type": "almnc:inspector", "prompt": self.line()})
+
+    def mark_passed(self, sha):
+        (self.root / "reviews").mkdir(exist_ok=True)
+        (self.root / "reviews" / sha).write_text(json.dumps({"count": 1, "verdict": "PASS", "findings_files": [], "agent": "rev"}), encoding="utf-8")
+
+    def test_inspector_is_allowed_on_a_pr_with_no_review_pass(self):
+        repo, shas = self.pr_repo()
+        self.mark_passed(shas[0])
+        ins.hook(self.spawn(repo))
+
+    def test_inspector_is_always_allowed_after_a_review(self):
+        repo, shas = self.pr_repo()
+        for sha in (shas[1], shas[2]):
+            self.mark_passed(sha)
+            ins.hook(self.spawn(repo))
+
+    def test_inspect_merge_without_a_review_pass_is_refused(self):
+        self.report()
+        (self.root / "reviews" / ("b" * 40)).unlink()
+        pr = dict(state="OPEN", baseRefOid=self.args[1], headRefOid=self.args[2])
+        run = Mock(side_effect=[Mock(stdout=json.dumps(pr)), Mock(stdout=json.dumps([{"bucket": "pass"}])), Mock(returncode=0)])
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            self.assertEqual(ins.merge(self.args[:1], run), 1)
+        self.assertIn("permission prompt", err.getvalue())
+        self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "merge"] for c in run.call_args_list))
 
     def test_result_prints_the_saved_report(self):
         self.report()
@@ -163,6 +229,19 @@ class InspectTest(unittest.TestCase):
 
 class CiMergeTest(unittest.TestCase):
     SHA = "a" * 40
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, ALMNC_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.root = Path(tmp.name)
+        self.review(self.SHA)
+
+    def review(self, sha):
+        (self.root / "reviews").mkdir(exist_ok=True)
+        (self.root / "reviews" / sha).write_text(json.dumps({"count": 1, "verdict": "PASS", "findings_files": [], "agent": "rev"}), encoding="utf-8")
 
     def fake(self, checks, head, log=""):
         def run(cmd, **kw):
@@ -226,35 +305,29 @@ class CiMergeTest(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(ins.ci_merge(["x", "y"], Mock()), 2)
 
+    def test_merge_without_a_review_pass_is_refused_with_the_owner_question(self):
+        (self.root / "reviews" / self.SHA).unlink()
+        run = self.fake([{"name": "t", "bucket": "pass", "link": ""}], self.SHA)
+        code, _, err = self.call(run)
+        self.assertEqual(code, 1)
+        self.assertIn("permission prompt", err)
+        self.assertIn("review-count", err)
+        self.assertIn("inspector", err)
+        self.assertNotIn("almnc review-pass", err)
+        self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "merge"] for c in run.call_args_list))
 
-class ReviewPassTest(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        env = patch.dict(os.environ, ALMNC_HOME=tmp.name)
-        env.start()
-        self.addCleanup(env.stop)
-        self.root = Path(tmp.name)
+    def test_a_fail_record_for_the_head_does_not_satisfy_the_merge(self):
+        (self.root / "reviews" / self.SHA).write_text(json.dumps({"count": 1, "verdict": "FAIL", "findings_files": ["a.py"], "agent": "rev"}), encoding="utf-8")
+        run = self.fake([{"name": "t", "bucket": "pass", "link": ""}], self.SHA)
+        self.assertEqual(self.call(run)[0], 1)
+        self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "merge"] for c in run.call_args_list))
 
-    def test_record_is_written_for_the_current_head(self):
-        (self.root / "reviews").mkdir()
-        (self.root / "reviews" / ("c" * 40 + ".red")).write_text("red", encoding="utf-8")
-        run = Mock(return_value=Mock(returncode=0, stdout="c" * 40 + "\n"))
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(ins.review_pass([], run), 0)
-        self.assertTrue((self.root / "reviews" / ("c" * 40)).is_file())
-
-    def test_git_failure_writes_nothing(self):
-        run = Mock(return_value=Mock(returncode=128, stdout=""))
-        with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(ins.review_pass([], run), 1)
-        self.assertFalse((self.root / "reviews").exists())
-
-    def test_review_pass_without_a_red_record_is_refused(self):
-        run = Mock(return_value=Mock(returncode=0, stdout="d" * 40 + "\n"))
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(ins.review_pass([], run), 1)
-        self.assertFalse((self.root / "reviews" / ("d" * 40)).exists())
+    def test_a_review_pass_for_another_head_does_not_count(self):
+        (self.root / "reviews" / self.SHA).unlink()
+        self.review("c" * 40)
+        run = self.fake([{"name": "t", "bucket": "pass", "link": ""}], self.SHA)
+        self.assertEqual(self.call(run)[0], 1)
+        self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "merge"] for c in run.call_args_list))
 
 
 BUGGY = "def add(a, b): return a - b\n"
@@ -488,6 +561,11 @@ class CitedSourcesTest(unittest.TestCase):
         self.addCleanup(env.stop)
         self.root = Path(tmp.name)
         self.line = "INSPECT example/app#7 " + "a" * 40 + " " + "b" * 40
+        (self.root / "reviews").mkdir()
+        (self.root / "reviews" / ("b" * 40 + ".red")).write_text("red", encoding="utf-8")
+        patcher = patch.object(ins, "changed_files", lambda base, head, cwd=None: ["a.py"])
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def run_record(self, calls, sources):
         messages = [{"role": "user", "content": self.line}]
@@ -497,16 +575,16 @@ class CitedSourcesTest(unittest.TestCase):
             messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": ident, "content": content, "is_error": is_error}]})
         transcript = self.root / "t.jsonl"
         transcript.write_text("\n".join(json.dumps({"message": m}) for m in messages))
-        evidence = {k: "checked" for k in ins.FIELDS}
-        report = json.dumps(dict(request=self.line, verdict="PASS", evidence=evidence, sources=sources))
-        ins.record({"agent_id": "t", "agent_transcript_path": str(transcript)}, self.line, report)
+        report = json.dumps(dict(request=self.line, verdict="PASS", findings=[], sources=sources))
+        ins.record({"agent_id": "t", "agent_transcript_path": str(transcript), "cwd": str(self.root)}, self.line, report)
 
     def test_read_path_is_compared_normalized(self):
         target = str(self.root / "sub" / "a.py")
         cited = str(self.root / "sub" / "x" / ".." / "a.py").replace("\\", "/")
         if os.name == "nt":
             cited = cited.swapcase()
-        self.run_record([("Read", {"file_path": target}, "text", False)], [cited])
+        with patch.object(ins, "changed_files", lambda base, head, cwd=None: ["sub/a.py"]):
+            self.run_record([("Read", {"file_path": target}, "text", False)], [cited])
 
     def test_grep_match_counts_as_read(self):
         target = str(self.root / "a.py")
