@@ -12,9 +12,7 @@ whose own definition names a model keeps exactly that model; others are routed b
 task, though never below the model they start on, and one that names no model and
 carries no difficulty line, so would only inherit the main thread's large model,
 starts on medium instead. The main thread is routed only in mode
-"all", from the prompt in hand when it is first seen. The one response to a failure, on
-any thread, is effort "high" said in a last message (see `_hold`), until `calm_after`
-requests in a row come back clean.
+"all", from the prompt in hand when it is first seen. A failure never changes the model.
 
 The decision reads the request Claude Code sent, never the clock. If the upstream
 refuses a routed request, the same request goes out again without routing and, if that
@@ -26,8 +24,8 @@ import re
 import time
 
 from . import request as rq
-from . import report, summarize
-from .compact import COLD_FLOOR, estimate
+from . import summarize
+from .compact import estimate
 from .memory import clean
 
 TIERS = ("small", "medium", "large")
@@ -128,46 +126,6 @@ def classify(text: str, agent=False) -> tuple:
     if files:
         return "medium", "names a file", True
     return "inherit", "no clear signal", size > 120
-
-
-# ---- Failure tracking, read from the request itself. ------------------------------------------
-
-def _errors(messages) -> list:
-    """(tool name, input) of every tool call that came back as an error, in order, with None between successes."""
-    uses, out = {}, []
-    for msg in messages:
-        for block in rq.blocks(msg):
-            if block.get("type") == "tool_use":
-                uses[block.get("id")] = (block.get("name"), json.dumps(block.get("input"), sort_keys=True)[:300])
-            elif block.get("type") == "tool_result":
-                out.append(uses.get(block.get("tool_use_id"), ("?", "")) if block.get("is_error") else None)
-    return out
-
-
-def strikes(messages, after: int) -> int:
-    """How often this stretch went wrong: `after` errors in a row, or one call failing `after` times, counted afresh after each."""
-    run, count, seen = 0, 0, {}
-    for item in _errors(messages):
-        run = run + 1 if item else 0
-        if item:
-            seen[item] = seen.get(item, 0) + 1
-        if run >= after or seen.get(item, 0) >= after:
-            count, run, seen = count + 1, 0, {}
-    return count
-
-
-def settled(messages, calm: int) -> list:
-    """The messages after the last run of `calm` requests in a row whose tool results all came back clean:
-    failures before that no longer count, so a raised thread drops back once it is working again."""
-    start, run = 0, 0
-    for i, msg in enumerate(messages):
-        results = [b for b in rq.blocks(msg) if b.get("type") == "tool_result"] if isinstance(msg, dict) else []
-        if not results:
-            continue
-        run = 0 if any(b.get("is_error") for b in results) else run + 1
-        if calm and run >= calm:
-            start, run = i + 1, 0
-    return messages[start:]
 
 
 # ---- Models. -----------------------------------------------------------------------------------
@@ -277,43 +235,6 @@ class RoutingLayer:
                     self._log(ctx.state, dec)
             if not dec.get("skip"):
                 self._apply(body, ctx, cfg, dec, first)
-        try:
-            self._hold(body, ctx, cfg, messages, turns[turn], text)
-        except Exception as exc:  # fail open: the request goes out as the client sent it
-            report.log_error("routing:hold", exc, ctx)
-
-    @staticmethod
-    def _hold(body, ctx, cfg, messages, at, text):
-        """The one failure response, on every thread: say "high" in a last message from a failure (`escalate_after`
-        tool errors, or the person or task at index `at` saying it went wrong) until `calm_after` requests in a row come
-        back clean. Read from the request alone, so a replay is answered the same way."""
-        sent = (body.get("output_config") or {}).get("effort")
-        if sent not in EFFORTS or EFFORTS.index(sent) >= EFFORTS.index("high") or ctx.state.get(pin_key(ctx.project)) in TIERS:
-            return
-        since = settled(messages, cfg["calm_after"])
-        said = failed(text) and len(messages) - len(since) <= at  # no calm run since that message
-        if said or strikes(since, cfg["escalate_after"]):
-            RoutingLayer._effort(body, ctx, "high")
-
-    @staticmethod
-    def _effort(body, ctx, effort):
-        """Raise effort by a last system message under the beta; on a lane whose upstream refused that, in output_config,
-        which rewrites the cached prefix anyway, so a large history is compacted first (see Proxy.rewrite)."""
-        if not ctx.state.get(f"nobeta:{ctx.lane}"):
-            body["messages"] = body["messages"] + [{"role": "system", "content": [], "output_config": {"effort": effort}}]
-            ctx.beta = EFFORT_BETA
-            ctx.stats["beta"] = True  # under this mark a refused body is retried without the message
-            return
-        cfg = ctx.cfg["compaction"]
-        if (not (ctx.cold or ctx.recompact) and cfg["enabled"] and cfg.get("on_cold", True)
-                and estimate(body, ctx, body["messages"]) >= COLD_FLOOR * cfg["target_tokens"]):
-            ctx.recompact = "ask"
-        body["output_config"]["effort"] = effort
-
-    def unbeta(self, ctx):
-        """The upstream refused the effort message: this lane says its effort in output_config from now on."""
-        ctx.state.put(f"nobeta:{ctx.lane}", True)
-
     @staticmethod
     def _log(store, dec):
         with store.lock:
@@ -339,8 +260,8 @@ class RoutingLayer:
                 dec["ms"] = int((time.time() - began) * 1000)
                 if asked:
                     tier, why = asked
-        if why == FAILED_WHY:  # a failure changes effort only (see `_hold`), never the model
-            tier, why = "inherit", why + "; effort rises instead"
+        if why == FAILED_WHY:
+            tier, why = "inherit", why + "; the model stays"
         default = kind == "sub" and tier == "inherit" and pin not in TIERS and tier_now == "large" and parent == body["model"]
         if default:  # no model of its own and no difficulty sign: the parent's Opus is not the right start
             tier, why = "medium", "a sub-agent with no difficulty line and no model of its own starts on medium"

@@ -66,6 +66,19 @@ class DistilTest(unittest.TestCase):
         self.assertEqual(self.state.get("lesson:coder"), [OLD])
 
 
+class ParseTest(unittest.TestCase):
+    def test_a_long_lesson_is_cut_on_a_word_boundary(self):
+        cause = ("The distil model writes long sentences that run past the limit " * 4)[:200]
+        sign = ("Each reply keeps the reviewer waiting while the sentence keeps growing " * 4)[:200]
+        reply = {"content": [{"type": "text", "text": json.dumps({"lessons": [{"cause": cause, "sign": sign}]})}]}
+        found = lessons._parse(reply)
+        self.assertEqual(len(found), 1)
+        for key, full in (("cause", cause), ("sign", sign)):
+            line = found[0][key]
+            self.assertLessEqual(len(line), lessons.LINE_CHARS)
+            self.assertTrue(full == line or full[len(line)] == " ", line)
+
+
 class FreezeTest(Fresh):
     def setUp(self):
         super().setUp()

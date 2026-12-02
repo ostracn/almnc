@@ -114,3 +114,18 @@ def alias_project(path: Path) -> bool:
 
 def _has(db, sql, args=()) -> bool:
     return db.execute(sql, args).fetchone() is not None
+
+
+def rename_agent_prefix(memory) -> None:
+    state = memory.state
+    with state.lock:
+        for old_key, old in state.scan("lesson:almanac:").items():
+            new_key = "lesson:almnc:" + old_key[len("lesson:almanac:"):]
+            new = state.get(new_key)
+            if isinstance(new, list) and isinstance(old, list):
+                old = new + [x for x in old if x not in new]
+            elif new is not None:
+                old = new
+            state.put(new_key, old)
+            state.run("delete from state where key = ?", (old_key,))
+    memory.store.run("update convo set agent_type = 'almnc:' || substr(agent_type, 9) where agent_type like 'almanac:%'")

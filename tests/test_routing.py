@@ -321,47 +321,23 @@ class OneModelPerLaneTest(Case):
         sent = self.send(messages, **kw)
         return sent["model"], sent["output_config"]["effort"], said(sent)
 
-    def test_the_first_request_picks_the_model_and_only_effort_answers_a_failure(self):
+    def test_the_first_request_picks_the_model_and_a_failure_moves_nothing(self):
         turns = [{"text": "list the files in src"}]
         self.assertEqual(self.step(convo(turns)), (SMALL, "medium", None))  # the lane's first request picks Haiku
         turns.append({"text": "design a plugin system for the proxy"})
         self.assertEqual(self.step(convo(turns)), (SMALL, "medium", None))  # a hard turn later does not move it
         turns.append({"text": "that's wrong, try again"})
-        self.assertEqual(self.step(convo(turns)), (SMALL, "medium", "high"))  # a failure raises effort, not the model
-        loop = convo(turns[:2] + [{"text": "fix cli.py"}])
-        for i in range(3):
-            loop += tool(i, True)
-        self.assertEqual(self.step(loop), (SMALL, "medium", "high"))  # three tool errors: the same
-        loop += tool(3, False)
-        self.assertEqual(self.step(loop), (SMALL, "medium", "high"))  # one clean request is not enough
-        loop += tool(4, False)
-        self.assertEqual(self.step(loop), (SMALL, "medium", None))  # calm_after (2) clean requests: back to the start
+        self.assertEqual(self.step(convo(turns)), (SMALL, "medium", None))
         self.assertEqual(len(self.decisions()), 1)
 
     def test_a_first_request_that_says_it_failed_keeps_the_model(self):
         self.assertEqual(self.step(convo([{"text": "list the files in src"}, {"text": "that's not right, explain again"}]), model=SMALL),
-                         (SMALL, "medium", "high"))
-        self.assertIn("effort rises instead", self.decisions()[-1]["why"])
+                         (SMALL, "medium", None))
+        self.assertNotIn("effort rises", self.decisions()[-1]["why"])
 
     def test_two_errors_are_not_enough(self):
         turns = [{"text": "fix the bug in cli.py", "errors": 2}, {"text": "ok, try the other file b.py"}]
         self.assertEqual(self.step(convo(turns)), (MEDIUM, "medium", None))
-
-    def test_the_same_call_failing_over_and_over_counts(self):
-        messages = convo([{"text": "fix the bug in cli.py"}])
-        for i in range(3):
-            messages += tool(f"r{i}", True, "pytest") + tool(f"o{i}", False, "ls")
-        messages += [{"role": "assistant", "content": [{"type": "text", "text": "I could not fix it."}]}, human("try once more on b.py")]
-        self.assertEqual(self.step(messages), (MEDIUM, "medium", "high"))
-
-    def test_a_large_main_thread_gets_the_effort_message_under_the_beta(self):
-        raw = body(convo([{"text": "fix the bug in cli.py", "pad": 120000}, {"text": "that's wrong, try again"}]), MEDIUM)
-        raw["output_config"]["effort"] = "low"
-        self.rig.messages(raw, extra=MAIN)
-        sent = self.rig.sent()
-        self.assertEqual((sent["model"], said(sent)), (MEDIUM, "high"))
-        self.assertTrue(self.rig.upstream.requests[-1]["headers"]["anthropic-beta"].endswith(routing.EFFORT_BETA))
-
 
 class SubagentTest(Case):
     def test_a_subagent_is_routed_by_its_task_and_keeps_its_tier(self):
@@ -388,32 +364,6 @@ class SubagentTest(Case):
         self.rig.messages(body([human("Difficulty: hard\nfind the race")], MEDIUM), extra=sub_headers("b"))
         self.assertEqual([json.loads(r["body"])["model"] for r in self.rig.upstream.requests], [SMALL, LARGE])
 
-
-    def test_a_failing_subagent_keeps_its_model_and_its_raised_effort_drops_back(self):
-        loop = [human("Difficulty: standard\nfix the failing test")]
-        for i in range(3):
-            loop += tool(i, True)
-        got = []
-        for clean in range(3):
-            self.rig.messages(body(loop, MEDIUM), extra=sub_headers("c"))
-            sent = self.rig.sent()
-            got.append((sent["model"], said(sent)))
-            loop += tool(3 + clean, False)
-        self.assertEqual(got, [(MEDIUM, "high"), (MEDIUM, "high"), (MEDIUM, None)])
-
-    def test_a_large_cached_subagent_keeps_its_model_and_only_raises_effort(self):
-        loop = [human("Difficulty: standard\nfix the failing test " + "x" * 120000)]
-        for i in range(3):
-            loop += [{"role": "assistant", "content": [{"type": "tool_use", "id": f"t{i}", "name": "Bash", "input": {"command": "pytest"}}]},
-                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": "x", "is_error": True}]}]
-        raw = body(loop, MEDIUM)
-        raw["output_config"]["effort"] = "medium"
-        self.rig.messages(raw, extra=sub_headers("big"))
-        sent = self.rig.sent()
-        self.assertEqual((sent["model"], sent["output_config"]["effort"]), (MEDIUM, "medium"))  # the cached prefix is untouched
-        last = sent["messages"][-1]
-        self.assertEqual((last["role"], last["content"], last["output_config"]["effort"]), ("system", [], "high"))
-        self.assertTrue(self.rig.upstream.requests[-1]["headers"]["anthropic-beta"].endswith(routing.EFFORT_BETA))  # merged after the client's own value
 
 class SubagentsModeTest(Case):
     mode = "subagents"
@@ -651,19 +601,19 @@ class SubagentFailureTest(Case):
                             ("Difficulty: hard\nFind why the cache returns stale rows.", LARGE))):
             effort = self.rig.proxy.cfg["routing"]["effort"][routing._tier_of(self.rig.proxy.cfg["routing"], model)]
             self.assertEqual([self.sub(task, MEDIUM, e, agent=f"s{n}") for e in (0, 3, 6)],
-                             [(model, effort, None), (model, effort, "high"), (model, effort, "high")])
+                             [(model, effort, None)] * 3)
 
     def test_an_agent_files_effort_is_its_start(self):
         routing._agent_efforts["deep-reviewer"] = ("medium", "")
         try:
             self.assertEqual(self.sub("Difficulty: standard\nReview net.py.", MEDIUM, 0, kind="deep-reviewer"), (MEDIUM, "medium", None))
             self.start(**{"routing.effort": {"small": "low", "medium": "low", "large": "low"}})
-            self.assertEqual(self.sub("Difficulty: standard\nReview net.py.", MEDIUM, 3, agent="b", kind="deep-reviewer"), (MEDIUM, "medium", "high"))
+            self.assertEqual(self.sub("Difficulty: standard\nReview net.py.", MEDIUM, 3, agent="b", kind="deep-reviewer"), (MEDIUM, "medium", None))
         finally:
             routing._agent_efforts.pop("deep-reviewer", None)
 
-    def test_a_task_that_says_it_failed_keeps_its_model_and_raises_effort(self):
-        self.assertEqual(self.sub("that didn't work, try again\nread README.md and report its first line.", SMALL, 0), (SMALL, "medium", "high"))
+    def test_a_task_that_says_it_failed_keeps_its_model_and_its_effort(self):
+        self.assertEqual(self.sub("that didn't work, try again\nread README.md and report its first line.", SMALL, 0), (SMALL, "medium", None))
 
     def test_a_fork_never_moves(self):
         self.assertEqual(self.sub("Add a retry to fetch() in net.py.", SMALL, 6, kind="fork")[:2], (SMALL, "high"))
@@ -722,112 +672,41 @@ class AgentFloorTest(Case):
         self.assertEqual(self.sub("Add a retry to fetch() in net.py.", LARGE), SMALL)
 
 
-class MainEffortOnlyTest(Case):
-    mode = "subagents"
+class NoRaiseTest(Case):
+    def upstream_beta(self):
+        return self.rig.upstream.requests[-1]["headers"].get("anthropic-beta", "")
 
-    def ask(self, turns, effort="low", model=LARGE):
-        raw = body(convo(turns), model)
-        raw["output_config"]["effort"] = effort
-        self.rig.messages(raw, extra=MAIN)
-        return self.rig.sent()
-
-    def said(self, sent):
-        last = sent["messages"][-1]
-        return last["output_config"]["effort"] if last["role"] == "system" else None
-
-    def test_effort_is_raised_by_message_after_a_failure_until_two_clean_requests(self):
-        loop = [human("design a plugin system")]
-        for i in range(4):
-            loop += [{"role": "assistant", "content": [{"type": "tool_use", "id": f"t{i}", "name": "Bash", "input": {"command": f"try {i}"}}]},
-                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": "x", "is_error": i < 3}]}]
-        said = []
-        for n in (7, 9):  # three errors then clean results, as the loop grows
-            sent = self.ask_raw(loop[:n])
-            said.append(self.said(sent))
-        self.assertEqual(said[0], "high")  # the third error
-        self.assertEqual((sent["model"], sent["output_config"]["effort"]), (LARGE, "low"))
-        self.assertTrue(self.rig.upstream.requests[-1]["headers"]["anthropic-beta"].endswith(routing.EFFORT_BETA))
-        self.assertEqual(self.said(self.ask_raw(loop[:9])), said[1])  # a replay is answered the same way
-        self.assertEqual(said[1], "high")  # one clean result is not enough
-        loop += [{"role": "assistant", "content": [{"type": "tool_use", "id": "t9", "name": "Bash", "input": {"command": "ok"}}]},
-                 {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t9", "content": "x"}]}]
-        self.assertIsNone(self.said(self.ask_raw(loop)))  # the second clean one turns it off
-
-    def ask_raw(self, messages):
-        raw = body(messages, LARGE)
+    def check(self, messages, extra, model=MEDIUM):
+        raw = body(messages, model)
         raw["output_config"]["effort"] = "low"
-        self.rig.messages(raw, extra=MAIN)
-        return self.rig.sent()
-
-    def test_the_raise_drops_back_after_calm_after_clean_requests(self):
-        self.start(**{"routing.calm_after": 3})
-        loop = [human("design a plugin system")]
-        for i in range(6):
-            loop += [{"role": "assistant", "content": [{"type": "tool_use", "id": f"t{i}", "name": "Bash", "input": {"command": f"try {i}"}}]},
-                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": "x", "is_error": i < 3}]}]
-        said = [self.said(self.ask_raw(loop[:n])) for n in (7, 9, 11, 13)]
-        self.assertEqual(said, ["high", "high", "high", None])  # three errors, then off only at the third clean request
-
-    def test_nothing_is_added_without_a_failure_or_when_the_client_asks_for_high(self):
-        self.assertIsNone(self.said(self.ask([{"text": "design a plugin system"}])))
-        turns = [{"text": "design a plugin system", "errors": 3}, {"text": "a"}]
-        self.assertIsNone(self.said(self.ask(turns, "high")))
-
-
-class BetaRefusedTest(Case):
-    """An upstream that refuses the effort message: the effort goes in output_config, after compacting a large history."""
-    mode = "subagents"
-
-    def run_case(self, turns, refuse_all=False):
-        from getalmnc.compact import CompactLayer
-
-        def respond(req):
-            data = json.loads(req["body"])
-            if data["messages"][-1]["role"] == "system" or refuse_all and data["output_config"]["effort"] != "low":
-                return 400, {"content-type": "application/json"}, b'{"type":"error","error":{"message":"unsupported"}}'
-            return 200, {"content-type": "text/event-stream"}, sse()
-        self.before = [CompactLayer(Memory(self.store, self.state))]
-        self.start(respond=respond, **{"compaction.target_tokens": 1500,
-                                       "memory.recall": False, "memory.summary_model": ""})
-        raw = body(convo(turns), LARGE)
-        raw["output_config"]["effort"] = "low"
-        status, _, _ = self.rig.messages(raw, extra=MAIN)
-        self.assertEqual(status, 200)
-        return raw
-
-    def last(self):
-        return self.rig.sent(), self.rig.upstream.requests[-1]["headers"]["anthropic-beta"]
-
-    def test_when_every_rewrite_is_refused_the_original_goes_out_with_its_own_header(self):
-        raw = self.run_case([{"text": "design a plugin system"}, {"text": "that's wrong, try again"}], refuse_all=True)
-        self.assertEqual(len(self.rig.upstream.requests), 3)  # the message, then output_config, then the original
-        self.assertEqual(self.last(), (raw, "a,b,c"))
-
-    def test_a_small_history_gets_the_effort_in_output_config(self):
-        raw = self.run_case([{"text": "design a plugin system"}, {"text": "that's wrong, try again"}])
-        self.assertEqual(len(self.rig.upstream.requests), 2)
-        raw["output_config"]["effort"] = "high"
-        self.assertEqual(self.last(), (raw, "a,b,c"))
-
-    def test_a_large_subagent_whose_effort_message_is_refused_gets_it_in_output_config(self):
-        def respond(req):
-            if json.loads(req["body"])["messages"][-1]["role"] == "system":
-                return 400, {"content-type": "application/json"}, b'{"type":"error","error":{"message":"unsupported"}}'
-            return 200, {"content-type": "text/event-stream"}, sse()
-        self.start(respond=respond)
-        loop = [human("Difficulty: standard" + chr(10) + "fix the failing test " + "x" * 200000)]
-        for i in range(3):
-            loop += [{"role": "assistant", "content": [{"type": "tool_use", "id": f"t{i}", "name": "Bash", "input": {"command": "pytest"}}]},
-                     {"role": "user", "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": "x", "is_error": True}]}]
-        raw = body(loop, MEDIUM)
-        raw["output_config"]["effort"] = "medium"
-        self.assertEqual(self.rig.messages(raw, extra=sub_headers("big"))[0], 200)
+        before = len(self.rig.upstream.requests)
+        self.rig.messages(raw, extra=extra)
         sent = self.rig.sent()
-        self.assertEqual(len(self.rig.upstream.requests), 2)  # the message, then output_config
-        self.assertEqual((sent["model"], sent["output_config"]["effort"], sent["messages"][-1]["role"]), (MEDIUM, "high", "user"))
-        self.rig.messages(raw, extra=sub_headers("big"))  # the same lane again: straight to output_config
-        self.assertEqual(len(self.rig.upstream.requests), 3)
-        self.assertEqual(self.rig.sent()["output_config"]["effort"], "high")
+        self.assertEqual(sent["messages"][-1]["role"], "user")
+        self.assertEqual(len(sent["messages"]), len(messages))
+        self.assertEqual(sent["output_config"]["effort"], "low" if model == LARGE else sent["output_config"]["effort"])
+        self.assertNotIn(routing.EFFORT_BETA, self.upstream_beta())
+        self.assertEqual(len(self.rig.upstream.requests), before + 1)
+
+    def test_three_tool_errors_in_a_main_thread_add_nothing(self):
+        loop = [human("design a plugin system")]
+        for i in range(3):
+            loop += tool(i, True)
+        self.check(loop, MAIN, LARGE)
+
+    def test_three_tool_errors_in_a_subagent_add_nothing(self):
+        loop = [human("Difficulty: standard\nfix the failing test")]
+        for i in range(3):
+            loop += tool(i, True)
+        self.check(loop, sub_headers("c"))
+
+    def test_a_task_that_says_it_failed_adds_nothing(self):
+        self.check([human("that didn't work, try again\nread README.md and report its first line.")], sub_headers("d"), SMALL)
+        self.check(convo([{"text": "design a plugin system"}, {"text": "that's wrong, try again"}]), MAIN, LARGE)
+
+    def test_the_effort_keys_are_gone_from_the_defaults(self):
+        from getalmnc import config
+        self.assertFalse({"escalate_after", "calm_after"} & set(config.DEFAULTS["routing"]))
 
 
 class ConfigCheckTest(unittest.TestCase):
