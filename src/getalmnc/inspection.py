@@ -15,7 +15,7 @@ from . import config
 TARGET = r"[\w.-]+/[\w.-]+#[1-9]\d*"
 NAME = {"inspector", "almnc:inspector"}
 REVIEWER = {"reviewer", "almnc:reviewer"}
-NO_REVIEW = ("No review-pass for {sha}. Check `almnc review-count {sha}`. Order: the verifier finishes with a red-check PASS, then open the PR, then ask the owner (AskUserQuestion) whether to run the reviewer or the inspector. Never run a review alongside the verifier. "
+NO_REVIEW = ("No review-pass for {sha}. Order: the verifier finishes with a red-check PASS, then open the PR, then ask the owner (AskUserQuestion) whether to run the reviewer or the inspector. Never run a review alongside the verifier. "
              "If it passed review earlier, re-check the edits with the almnc:pr-merge-review skill; its PASS records the review-pass.")
 
 

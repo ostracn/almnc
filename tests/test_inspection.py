@@ -273,7 +273,6 @@ class CiMergeTest(unittest.TestCase):
         code, _, err = self.call(run)
         self.assertEqual(code, 1)
         self.assertIn("AskUserQuestion", err)
-        self.assertIn("review-count", err)
         self.assertIn("inspector", err)
         self.assertNotIn("almnc review-pass", err)
         self.assertFalse(any(c.args[0][:3] == ["gh", "pr", "merge"] for c in run.call_args_list))
