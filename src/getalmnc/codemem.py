@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import report
 from .memory import clean
-from .project import describe, normalize
+from .project import Projects, describe, normalize
 
 SCHEMA = """
 create table if not exists codeedit (
@@ -163,19 +163,11 @@ def history(store, path, limit=10):
                      f"(project in ({marks}) and rel = ? collate nocase)) order by ts desc, rowid desc limit ?", (path, *keys, rel, limit))
 
 
-def _merged(store, key):
-    for _ in range(8):
-        alias = store.run("select alias_of from project where key = ?", (key,))
-        if not alias or not alias[0]["alias_of"]:
-            break
-        key = alias[0]["alias_of"]
-    return key
-
-
 def _family(store, key):
     """`key` and every project key merged with it, in either direction."""
-    want = _merged(store, key)
-    return sorted({key, want} | {r["key"] for r in store.run("select key from project") if _merged(store, r["key"]) == want})
+    resolve = Projects(store).resolve
+    want = resolve(key)
+    return sorted({key, want} | {r["key"] for r in store.run("select key from project") if resolve(r["key"]) == want})
 
 
 def hints(store, project, text, limit=3):
@@ -337,14 +329,16 @@ def sync(store, project, folder):
     """Tie the recorded edits of `project` to the commits of the git repository at `folder`. Returns a message.
 
     shortcut: an edit indexed after the last sync, with a time before that sync's newest commit, is never linked; replace if imports are late."""
-    project = _merged(store, project)
+    project = Projects(store).resolve(project)
     top = _git(folder, "rev-parse", "--show-toplevel") if os.path.isdir(folder or "") else None
     if not top:
         return f"{folder or 'This project'} is not a git repository, or git is not installed: nothing synced."
     top = normalize(top)
     for other in [k for k in _family(store, project) if k != project]:
-        store.run("delete from coderel where project = ?", (other,))
-        store.run("delete from codesync where project = ?", (other,))
+        for row in store.run("select distinct src from coderel where project = ?", (other,)):
+            if _inside(top, row["src"]):
+                store.run("delete from coderel where project = ? and src = ?", (other, row["src"]))
+        store.run("delete from codesync where project in (?, ?)", (other, f"{other}|{top}"))
     _tidy(store, project)
     head = _git(top, "rev-parse", "HEAD")
     roots = _rels(top)
@@ -352,7 +346,8 @@ def sync(store, project, folder):
         store.run("update codeedit set rel = ? where rowid = ?", (_legacy_rel(row["path"], roots, top), row["rowid"]))
     made = {"linked": 0, "outside": 0, "uncommitted": 0}
     since = None
-    marker = store.run("select sha, ts from codesync where project = ?", (project,))
+    mark = f"{project}|{top}"
+    marker = store.run("select sha, ts from codesync where project = ?", (mark,))
     if marker:
         since = _when(marker[0]["ts"]).timestamp()  # files not touched since the last sync keep their import rows
     first = store.run("select min(ts) as ts from codeedit where project = ? and kind != 'outside'", (project,))[0]["ts"]
@@ -401,7 +396,7 @@ def sync(store, project, folder):
     if head:
         store.run("insert into codesync (project, sha, ts) values (?, ?, ?) "
                   "on conflict (project) do update set sha = excluded.sha, ts = excluded.ts",
-                  (project, head, datetime.now(timezone.utc).isoformat(timespec="seconds")))
+                  (mark, head, datetime.now(timezone.utc).isoformat(timespec="seconds")))
     return (f"Synced {top}: {made['linked']} edit(s) linked to commits, {made['outside']} outside commit change(s), "
             f"{made['uncommitted']} new uncommitted change(s), {parsed} file(s) read for imports.")
 
@@ -465,7 +460,7 @@ def _imports(store, project, top, since):
         return 0
     files = {normalize(top + "/" + n): n for n in names.splitlines() if n.endswith((".py",) + JS_EXT)}
     for row in store.run("select distinct src from coderel where project = ?", (project,)):
-        if row["src"] not in files:
+        if row["src"] not in files and _inside(top, row["src"]):
             store.run("delete from coderel where project = ? and src = ?", (project, row["src"]))  # deleted or no longer tracked
     done = 0
     for path in files:
