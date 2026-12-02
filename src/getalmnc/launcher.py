@@ -69,8 +69,6 @@ def with_bundle(args, cfg):
         return args
     here = Path(__file__).parent / "bundle"
     own = [here / "almnc"] + ([here / "guard"] if cfg.get("guard", {}).get("enabled", True) else [])
-    if cfg["bundle"].get("regression_skill"):
-        own.append(here / "optional-regression")
     mine = config.home() / "bundle"
     folders = [p for p in own if p.is_dir()]
     if mine.is_dir():

@@ -65,8 +65,7 @@ class BundleAgents(unittest.TestCase):
                         self.assertIn(m.group(1), COMMANDS)
 
     def test_no_javascript_leftovers(self):
-        # shortcut: ai-regression-testing is a web-testing guide kept as is; drop it here once it is rewritten or removed
-        for f in [f for f in AGENTS + SKILLS if f.parent.name != "ai-regression-testing"]:
+        for f in AGENTS + SKILLS:
             text = f.read_text(encoding="utf-8")
             with self.subTest(file=str(f.relative_to(BUNDLE))):
                 self.assertNotIn("npm ", text)

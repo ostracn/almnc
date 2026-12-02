@@ -723,7 +723,7 @@ status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD 
 
 The main chat can derive a measurable goal for multi-turn work. On clients offering `SetGoal`, Claude can set an outcome you explicitly requested or propose an inferred condition for approval. The startup memory block shows active goals for this project. Achievement, failure or a manual clear removes the native pin. On clients without native goal tools, the lead can use `memory_pin_add` and close the goal with evidence through `memory_pin_done`. These memory-only goals persist across sessions and rely on the lead for verification. Existing checklists remain available through `almnc memory pins`.
 
-The architect in PLAN mode assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together. Changes sharing a file or interface run in order. The swarm section of `almnc report` shows gate time, predicted warmth and actual cache-read tokens by role over the last 24 hours. To load the optional AI regression-testing skill, run `almnc config set bundle.regression_skill true`.
+The architect in PLAN mode assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together. Changes sharing a file or interface run in order. The swarm section of `almnc report` shows gate time, predicted warmth and actual cache-read tokens by role over the last 24 hours.
 
 ### Agent tools and test ownership
 
