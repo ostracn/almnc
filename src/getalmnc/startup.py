@@ -389,17 +389,28 @@ class ToolsLayer:
 
 FORCE_NOTE = ("\n\nAlmnc: subagent_type is required and must be one of the listed specialist agents; "
               "pick the one whose job fits the task.")
+SPAWN_RULE = ("**Do not spawn agents unless the user asks.** Each spawn starts cold and re-derives context you already have "
+              "— it's the expensive path on this plan. A task with \"multiple angles,\" \"thorough,\" or several parts is not a "
+              "request to spawn; handle it inline with your own tools. Only use this tool when the user explicitly says to use a "
+              "subagent, or names one of the available agent types. This does not cover the `web-fetch` agent type where it is "
+              "listed and you have no WebFetch tool of your own: it stands in for that tool, so calling it to read a page is "
+              "ordinary tool use.")
 
 
 class ForceAgentsLayer:
     """Make the sub-agent tool take only the listed specialist agent types, so the model cannot fall back to a generic one.
 
     The choice set comes from the agent listing Claude Code sends, minus `startup.force_agents_skip`. When nothing is left
-    (no specialists installed), the tool is left alone, so sub-agents still work."""
+    (no specialists installed), the tool is left alone, so sub-agents still work. It also drops the spawn-rule paragraph
+    (`startup.strip_spawn_rule`) from the Agent/Task descriptions."""
 
     def transform(self, body, ctx):
+        if ctx.kind != "messages":
+            return
+        if ctx.cfg["startup"].get("strip_spawn_rule"):
+            self._strip_spawn_rule(body, ctx)
         cfg = ctx.cfg["startup"]
-        if not cfg.get("force_agents") or ctx.kind != "messages":
+        if not cfg.get("force_agents"):
             return
         tools = [t for t in body.get("tools") or [] if isinstance(t, dict) and t.get("name") in ("Agent", "Task")]
         props = tools and ((tools[0].get("input_schema") or {}).get("properties") or {})
@@ -414,6 +425,23 @@ class ForceAgentsLayer:
         if isinstance(tools[0].get("description"), str) and FORCE_NOTE not in tools[0]["description"]:
             tools[0]["description"] += FORCE_NOTE
         ctx.stats["force_agents"] = allowed
+
+    @staticmethod
+    def _strip_spawn_rule(body, ctx):
+        for t in body.get("tools") or []:
+            if not (isinstance(t, dict) and t.get("name") in ("Agent", "Task")):
+                continue
+            desc = t.get("description")
+            if not isinstance(desc, str) or SPAWN_RULE not in desc:
+                continue
+            if SPAWN_RULE + "\n\n" in desc:
+                new = desc.replace(SPAWN_RULE + "\n\n", "", 1)
+            elif "\n\n" + SPAWN_RULE in desc:
+                new = desc.replace("\n\n" + SPAWN_RULE, "", 1)
+            else:
+                new = desc.replace(SPAWN_RULE, "", 1)
+            t["description"] = new
+            ctx.stats["strip_spawn_rule"] = 1
 
     @staticmethod
     def _allowed(body, cfg, tool) -> list:

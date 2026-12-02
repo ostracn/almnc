@@ -48,6 +48,7 @@ DEFAULTS = {
     "startup": {
         "agent_chars": 160,  # characters of description kept for a listed agent type (enough to tell when to use it); 0 leaves the agent listing alone
         "force_agents": True,  # the sub-agent tool accepts only the listed specialist agent types (startup.ForceAgentsLayer)
+        "strip_spawn_rule": True,
         "force_agents_skip": ["general-purpose", "claude"],  # agent types it may not pick: the generic ones
         "lean_rules": True,  # Almnc's own minimal-change rules, added to the main thread and every sub-agent (cheatsheet.py)
         "lean_level": "full",  # lite: build what was asked and name the smaller option; full; ultra: also question the request
@@ -154,7 +155,7 @@ DEFAULTS = {
 # ALMNC_DISABLE name -> the (section, key, off value) settings that switch it off
 _OFF = {
     "skills": [("skills", "enabled", False)],
-    "agents": [("startup", "agent_chars", 0), ("startup", "force_agents", False)],
+    "agents": [("startup", "agent_chars", 0), ("startup", "force_agents", False), ("startup", "strip_spawn_rule", False)],
     "tools": [("tools", "enabled", False)],
     "memory": [("memory", "enabled", False)],
     "compaction": [("compaction", "enabled", False)],
@@ -169,7 +170,7 @@ _OFF = {
     "cloud": [("cloud", "auto", False)],
     "keepalive": [("keepalive", "enabled", False)],
     "accounts": [("accounts", "fallback", [])],
-    "startup": [("startup", "agent_chars", 0), ("startup", "force_agents", False), ("startup", "lean_rules", False), ("startup", "system_prefix", False)],
+    "startup": [("startup", "agent_chars", 0), ("startup", "force_agents", False), ("startup", "strip_spawn_rule", False), ("startup", "lean_rules", False), ("startup", "system_prefix", False)],
 }
 
 POSIX = os.name != "nt"
