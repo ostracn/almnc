@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **The proxy decides when the main chat compacts.** `almnc` sets Claude Code's
+  window to 1M and idle compaction to start from 100K. Once a main-chat request
+  grows past its post-compaction baseline plus `compaction.working_tokens`
+  (120,000), the proxy answers "prompt is too long" and Claude Code compacts.
 - **The Agent tool no longer tells the model to avoid spawning.** Almnc cuts Claude Code's
   "Do not spawn agents unless the user asks" paragraph from the Agent tool's description,
   so the lead delegates by default. Turn it off with `startup.strip_spawn_rule`.
