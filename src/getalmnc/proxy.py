@@ -509,7 +509,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not alt:
                 for fallback in cfg["accounts"]["fallback"]:
                     if not accounts.token(fallback):
-                        accounts.refresh(fallback)
+                        accounts.try_refresh(fallback)
                 alt = accounts.alternative(cfg, used)
             if not alt:
                 valid = [t for t in map(accounts.token, cfg["accounts"]["fallback"]) if t and t != used]

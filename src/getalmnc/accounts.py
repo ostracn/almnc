@@ -77,6 +77,23 @@ def _expiry(folder) -> float:
         return float(json.load(handle)["claudeAiOauth"]["expiresAt"]) / 1000
 
 
+RETRY_AFTER = 15 * 60
+_failed = {}
+
+
+def try_refresh(folder):
+    """refresh(), but not again for RETRY_AFTER seconds after it failed on this folder."""
+    key = os.path.expanduser(str(folder))
+    last = _failed.get(key)
+    if last is not None and time.monotonic() - last < RETRY_AFTER:
+        return False
+    if refresh(folder):
+        _failed.pop(key, None)
+        return True
+    _failed[key] = time.monotonic()
+    return False
+
+
 def refresh_due(cfg):
     """Renew every fallback login whose token has expired or is about to."""
     for folder in cfg["accounts"]["fallback"]:
@@ -87,12 +104,12 @@ def refresh_due(cfg):
 def start_refresh(proxy, every=15 * 60):
     def loop():
         while True:
-            time.sleep(every)
             try:
                 if proxy.cfg["accounts"]["fallback"] and allowed(proxy):
                     refresh_due(proxy.cfg)
             except Exception as exc:
                 log_error("accounts.refresh", exc)
+            time.sleep(every)
     thread = threading.Thread(target=loop, name="accounts-refresh", daemon=True)
     thread.start()
     return thread
