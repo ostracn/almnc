@@ -131,11 +131,11 @@ class SuiteGuard(unittest.TestCase):
     def test_bad_input_is_allowed(self):
         self.assertEqual(run_raw("not json")[0], 0)
 
-    def test_pre_tool_asks_before_pr_merge(self):
+    def test_pre_tool_blocks_pr_merge(self):
         payload = {"tool_name": "Bash", "tool_input": {"command": "gh pr merge 170 --merge"}}
-        code, out, _ = run_raw(json.dumps(payload), script="pre_tool.py")
-        self.assertEqual(code, 0)
-        self.assertIn("ask", json.dumps(json.loads(out)))
+        code, _, err = run_raw(json.dumps(payload), script="pre_tool.py")
+        self.assertEqual(code, 2)
+        self.assertIn("almnc ci-merge", err)
 
 
 class PrCreateNeedsReview(unittest.TestCase):

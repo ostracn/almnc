@@ -3,6 +3,7 @@ import sys
 
 import config_guard
 import guardlib
+import merge_guard
 import no_verify_guard
 import suite_guard
 
@@ -10,7 +11,7 @@ import suite_guard
 def check(tool, args, event):
     if tool in ("Bash", "PowerShell"):
         checks = (lambda: config_guard.check(tool, args), lambda: no_verify_guard.check(tool, args),
-                  lambda: suite_guard.check(tool, args, event))
+                  lambda: merge_guard.check(tool, args, event), lambda: suite_guard.check(tool, args, event))
     else:
         checks = (lambda: config_guard.check(tool, args),)
     ask = None
