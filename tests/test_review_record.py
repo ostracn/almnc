@@ -1,3 +1,4 @@
+import types
 import json
 import os
 import re
@@ -52,8 +53,10 @@ class Contract:
         transcript = self.root / "rev.jsonl"
         messages = [
             {"role": "user", "content": (line + "\nPacket") if prompt is None else prompt},
-            {"role": "assistant", "content": [{"type": "tool_use", "id": "read1", "name": tool, "input": {"file_path": read} if tool == "Read" else {"pattern": "x"}}]},
-            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "read1", "content": "file contents" if tool == "Read" else read}]},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "read1", "name": "Grep" if tool == "GrepFile" else tool,
+                                               "input": {"file_path": read} if tool == "Read" else {"pattern": "x", "path": read} if tool == "GrepFile" else {"pattern": "x"}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "read1",
+                                          "content": "file contents" if tool == "Read" else "12:    def x():" if tool == "GrepFile" else read}]},
         ]
         transcript.write_text("\n".join(json.dumps({"message": m}) for m in messages))
         ins.hook(dict(session_id="session", agent_type=agent_type or self.agent_type, agent_id="rev", agent_transcript_path=str(transcript),
@@ -167,6 +170,11 @@ class Contract:
         self.run_agent(tool="Grep")
         self.assertTrue(self.passed())
 
+    def test_a_content_grep_of_one_file_counts_that_file_as_read(self):
+        self.red()
+        self.run_agent(tool="GrepFile")
+        self.assertTrue(self.passed())
+
     def test_findings_must_be_a_list_of_path_line_issue(self):
         self.red()
         for findings in ("none", "1. text", [{"path": "a.py"}], [{"path": "a.py", "line": "3", "issue": "x"}],
@@ -239,7 +247,7 @@ class DispatchAskTest(unittest.TestCase):
     def dispatch(self, agent, line, count):
         import io, contextlib
         out = io.StringIO()
-        with patch.object(ins, "review_state", lambda head, cwd=None: count), patch.object(ins, "full_sha", lambda sha, cwd=None: sha), \
+        with patch.object(ins, "review_state", lambda head, cwd=None: count), patch.object(ins, "full_sha", lambda sha, cwd=None: sha),                 patch.object(ins, "git_out", lambda *a: types.SimpleNamespace(returncode=0)), \
                 patch.object(ins, "saved", side_effect=ValueError), patch.object(ins, "mode_file", lambda e: Path(tempfile.mkdtemp()) / "m.json"), \
                 contextlib.redirect_stdout(out):
             ins.hook(dict(hook_event_name="PreToolUse", tool_name="Agent", session_id="s", cwd=".",
@@ -258,17 +266,25 @@ class DispatchAskTest(unittest.TestCase):
         for count in (0, 1):
             self.assertEqual(self.dispatch("almnc:inspector", f"INSPECT example/app#7 {BASE} {HEAD}", count), "")
 
-
-    def test_an_unresolvable_head_asks_and_says_the_count_is_unknown(self):
+    def ask_in_empty_dir(self, line):
         import io, contextlib
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as cwd, contextlib.redirect_stdout(out):
             ins.hook(dict(hook_event_name="PreToolUse", tool_name="Agent", session_id="s", cwd=cwd,
-                          tool_input={"subagent_type": "almnc:reviewer", "prompt": f"REVIEW {BASE} bbbbbbb\nPacket"}))
+                          tool_input={"subagent_type": "almnc:reviewer", "prompt": line + "\nPacket"}))
         reply = json.loads(out.getvalue())["hookSpecificOutput"]
         self.assertEqual(reply["permissionDecision"], "ask")
-        self.assertIn("Cannot resolve bbbbbbb", reply["permissionDecisionReason"])
         self.assertNotIn("No review yet", reply["permissionDecisionReason"])
+        return reply["permissionDecisionReason"]
+
+    def test_an_unresolvable_head_asks_and_says_the_count_is_unknown(self):
+        self.assertIn("Cannot resolve bbbbbbb", self.ask_in_empty_dir(f"REVIEW {BASE} bbbbbbb"))
+
+    def test_a_full_head_missing_from_the_checkout_says_the_count_is_unknown(self):
+        self.assertIn(f"Cannot resolve {'c' * 7}", self.ask_in_empty_dir(f"REVIEW {BASE} {'c' * 40}"))
+
+    def test_a_malformed_review_line_still_asks(self):
+        self.assertIn("not a valid REVIEW line", self.ask_in_empty_dir("REVIEW nonsense"))
 
 
 class RequestShapeTest(unittest.TestCase):

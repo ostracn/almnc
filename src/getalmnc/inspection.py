@@ -186,7 +186,8 @@ def confirmed_reads(event):
                 if not isinstance(block, dict):
                     continue
                 if msg.get("role") == "assistant" and block.get("type") == "tool_use" and block.get("name") in ("Read", "Grep"):
-                    pending[block["id"]] = (block["name"], block.get("input", {}).get("file_path"))
+                    inp = block.get("input", {})
+                    pending[block["id"]] = (block["name"], inp.get("file_path") if block["name"] == "Read" else inp.get("path"))
                 if msg.get("role") == "user" and block.get("type") == "tool_result":
                     name, path = pending.pop(block.get("tool_use_id"), (None, None))
                     if block.get("is_error") or not block.get("content"):
@@ -194,7 +195,10 @@ def confirmed_reads(event):
                     if name == "Read" and path:
                         paths.add(same_path(path))
                     elif name == "Grep":
-                        paths |= grep_paths(block["content"])
+                        found = grep_paths(block["content"])
+                        paths |= found
+                        if found and path and not os.path.isdir(path):
+                            paths.add(same_path(path))
     return paths
 
 
@@ -544,15 +548,21 @@ def hook(event):
     if tool in ("Agent", "Task"):
         if inp.get("subagent_type") in REVIEWER:
             line = inp.get("prompt", "").partition("\n")[0].strip()
+            cwd = event.get("cwd")
             try:
                 review_request(line)
-                full = full_sha(line.split()[2], event.get("cwd"))
-                count = review_state(full, event.get("cwd")) if re.fullmatch(r"[0-9a-f]{40}", full) else None
-            except (ValueError, OSError, subprocess.SubprocessError):
-                return
-            head = line.split()[2][:7]
-            reason = (f"No review yet for {head}." if count == 0 else
-                      f"Cannot resolve {head} in this checkout, so its review count is unknown." if count is None else "")
+            except ValueError:
+                count, reason = None, f"The first line is not a valid REVIEW line: {line[:80]!r}."
+            else:
+                head = line.split()[2][:7]
+                try:
+                    full = full_sha(line.split()[2], cwd)
+                    known = re.fullmatch(r"[0-9a-f]{40}", full) and not git_out(cwd, "cat-file", "-e", full + "^{commit}").returncode
+                    count = review_state(full, cwd) if known else None
+                except (ValueError, OSError, subprocess.SubprocessError):
+                    count = None
+                reason = (f"No review yet for {head}." if count == 0 else
+                          f"Cannot resolve {head} in this checkout, so its review count is unknown." if count is None else "")
             if reason:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
                       "permissionDecisionReason": reason + " Allow to run the reviewer, or deny and say to run the inspector."}}))
