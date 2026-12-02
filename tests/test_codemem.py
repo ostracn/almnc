@@ -292,6 +292,26 @@ class CodeSyncTest(Case):
         rows = codemem.history(self.store, self.repo[:3] + self.repo[3:].swapcase() + "/a.py")
         self.assertEqual([r["tool_use_id"] for r in rows], ["e1"])
 
+    @unittest.skipUnless(os.name == "nt", "case-insensitive file system")
+    def test_related_ignores_path_case(self):
+        other = self.repo + "/b.py"
+        self.store.run("insert into coderel (project, src, dst) values (?, ?, ?)", (self.key, self.repo + "/a.py", other))
+        self.store.run("insert into codepurpose (project, path, text, chash, ts, tries) values (?, ?, 'Does a.', '', '', 0)",
+                       (self.key, self.repo + "/a.py"))
+        text = codemem.related(self.store, self.repo[:3] + self.repo[3:].swapcase() + "/a.py")
+        self.assertIn("Purpose: Does a.", text)
+        self.assertIn("Uses: " + other, text)
+
+    def test_history_finds_edits_filed_under_a_merged_project(self):
+        self.record("e1", "a.py", "a = 1", "a = 2", "2026-01-01T10:00:00+00:00")
+        old = "git:github.com/someone/old-name"
+        self.store.run("update codeedit set project = ?, path = ?", (old, "/elsewhere/a.py"))
+        projects = project.Projects(self.store)
+        projects.store.run("insert into project (key, name, root, alias_of, first_seen, last_seen) values (?, 'old', '', '', 0, 0)", (old,))
+        projects.see(self.repo)
+        projects.merge(self.key, old)
+        self.assertEqual([r["tool_use_id"] for r in codemem.history(self.store, self.repo + "/a.py")], ["e1"])
+
     def test_history_from_main_checkout_shows_worktree_edits(self):
         self.assertEqual(project.describe(self.repo)[0], self.key)
         self.commit("a.py", "a = 1\n", "2026-01-01T09:00:00+00:00")

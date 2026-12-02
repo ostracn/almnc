@@ -156,8 +156,25 @@ def history(store, path, limit=10):
         key = describe(os.path.dirname(path))[0] if rel else None  # the project key; describe runs git, so any failure means no match by rel
     except Exception:
         key = None
-    return store.run("select * from codeedit where status != 'duplicate' and (path = ? collate nocase or (project = ? and rel = ? collate nocase)) "
-                     "order by ts desc, rowid desc limit ?", (path, key, rel, limit))
+    keys = _family(store, key) if key else []
+    marks = ", ".join("?" * len(keys)) or "null"
+    return store.run("select * from codeedit where status != 'duplicate' and (path = ? collate nocase or "
+                     f"(project in ({marks}) and rel = ? collate nocase)) order by ts desc, rowid desc limit ?", (path, *keys, rel, limit))
+
+
+def _family(store, key):
+    """`key` and every project key merged with it, in either direction."""
+    rows = store.run("select key, alias_of from project")
+    root = {r["key"]: r["alias_of"] for r in rows}
+
+    def top(k):
+        for _ in range(8):
+            if not root.get(k):
+                return k
+            k = root[k]
+        return k
+    want = top(key)
+    return sorted({key, want} | {k for k in root if top(k) == want})
 
 
 def hints(store, project, text, limit=3):
@@ -479,10 +496,10 @@ def _docline(path):
 def related(store, path):
     """What a file is for, what it imports, what imports it and its last recorded edit, as text."""
     path = normalize(path)
-    said = store.run("select text from codepurpose where path = ? and text != '' order by ts desc limit 1", (path,))
+    said = store.run("select text from codepurpose where path = ? collate nocase and text != '' order by ts desc limit 1", (path,))
     purpose = said[0]["text"] if said else _docline(path) if path.endswith(".py") else ""
-    uses = [r["dst"] for r in store.run("select distinct dst from coderel where src = ? order by dst", (path,))]
-    users = [r["src"] for r in store.run("select distinct src from coderel where dst = ? order by src", (path,))]
+    uses = sorted({r["dst"].lower(): r["dst"] for r in store.run("select dst from coderel where src = ? collate nocase", (path,))}.values())
+    users = sorted({r["src"].lower(): r["src"] for r in store.run("select src from coderel where dst = ? collate nocase", (path,))}.values())
     last = history(store, path, 1)
     edit = (f"{last[0]['ts']}, branch {last[0]['branch'] or '?'}, commit {(last[0]['commit_id'] or '?')[:7]}, exchange {last[0]['node']}"
             if last else "none recorded")
