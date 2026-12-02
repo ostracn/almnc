@@ -31,8 +31,8 @@ where they differ.
 
 ## Pull requests
 
-- Run `almnc red-check` on the local commit first, then push and open the pull request from the branch once its tests pass. The title
-  follows the commit subject format.
+- Run the `almnc:verifier` agent on the local commit first (it runs `almnc red-check BASE`), then push and open the pull request from the
+  branch once it reports PASS. The title follows the commit subject format.
 - The description says what changed, why, and which test command was run.
 - Merge only after a review-pass and passing checks: run `almnc ci-merge PR SHA` in the background; on red, diagnose.
   Use a merge commit to preserve the branch commits.
@@ -43,7 +43,7 @@ where they differ.
   and the change already on the base.
 - Write the result so both intents hold. Do not take one side whole unless
   the other side is obsolete.
-- Run the tests after resolving. If both intents cannot hold, ask the owner
+- Have the `almnc:verifier` agent run the tests after resolving. If both intents cannot hold, ask the owner
   which one wins.
 
 ## Undoing a change

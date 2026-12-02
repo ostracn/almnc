@@ -1,20 +1,32 @@
 """PreToolUse: the lead (main thread) does not edit code or tests."""
 import os
 import re
-import shlex
 import sys
 
-import config_guard
 import guardlib
+import suite_guard
 
 REASON = ("The lead does not edit code or tests. Dispatch almnc:architect (plan/tests/debug), "
           "almnc:builder (one file, from a brief), or almnc:handyman (mechanical edits).")
 
-_dest = re.compile(r"\b(?:tee|cp|mv)\b|\b(?:sed|perl)\s+-\w*i", re.I)
+_heredoc = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n[ \t]*\2\b", re.S)
+_redirect = re.compile(r"^\d*>>?(.*)$", re.S)
+_git_bash_drive = re.compile(r"^/([A-Za-z])(?=/|$)")
+_in_place = re.compile(r"-\w*i")
+_cmdlet_writers = ("set-content", "add-content", "out-file")
+_cmdlet_copiers = ("copy-item", "move-item")
+_path_flags = ("-path", "-filepath", "-literalpath")
+_switches = ("-force", "-append", "-nonewline", "-noclobber", "-passthru", "-whatif", "-confirm", "-recurse")
+
+
+def _drive_path(path):
+    if os.name == "nt":
+        return _git_bash_drive.sub(lambda m: m.group(1).upper() + ":", path)
+    return path
 
 
 def _protected(path, cwd):
-    path = path.strip("\"'")
+    path = _drive_path(path.strip("\"'"))
     if not path:
         return False
     full = os.path.normpath(os.path.join(cwd or os.getcwd(), os.path.expanduser(path)))
@@ -29,19 +41,104 @@ def _protected(path, cwd):
         here = parent
 
 
-def _targets(part):
-    found = list(config_guard._redirect.findall(part))
-    if _dest.search(part):
-        try:
-            words = shlex.split(part, posix=False)
-        except ValueError:
-            words = part.split()
-        words = [w for w in words if not w.startswith("-")]
-        if re.search(r"\b(?:cp|mv)\b", part):
-            found.append(words[-1])
+def _segments(command):
+    """Split on unquoted operators and newlines; each word is (text, starts_quoted). Heredoc bodies are dropped."""
+    command = _heredoc.sub(r"\3", command)
+    segment, word, quote, started_quoted, quoted = [], "", None, False, False
+
+    def flush():
+        nonlocal word, started_quoted, quoted
+        if word or quoted:
+            segment.append((word, started_quoted))
+        word, started_quoted, quoted = "", False, False
+
+    position = 0
+    while position < len(command):
+        char = command[position]
+        position += 1
+        if quote:
+            if char == quote:
+                quote = None
+            elif char == "\\" and quote == '"' and command[position:position + 1] == '"':
+                word += '"'
+                position += 1
+            else:
+                word += char
+        elif char in "\"'":
+            quote, quoted = char, True
+            started_quoted = started_quoted or not word
+        elif char in " \t\r":
+            flush()
+        elif char in "\n;|&" and not (char == "&" and word.endswith(">")):
+            flush()
+            yield segment
+            segment = []
+        elif char == ">" and not (word.isdigit() or word.endswith(">")):
+            flush()
+            word = char
         else:
-            found.extend(words[1:])  # tee and sed/perl -i: every file argument is written
-    return found
+            word += char
+    flush()
+    yield segment
+
+
+def _cmdlet_targets(name, args):
+    positional, flags, index = [], {}, 0
+    while index < len(args):
+        arg = args[index]
+        if not arg.startswith("-"):
+            positional.append(arg)
+            index += 1
+        elif arg.lower() in _switches:
+            index += 1
+        else:
+            flags[arg.lower()] = args[index + 1] if index + 1 < len(args) else ""
+            index += 2
+    if name in _cmdlet_copiers:
+        return [flags["-destination"]] if "-destination" in flags else positional[-1:]
+    named = [flags[flag] for flag in _path_flags if flag in flags]
+    return named or positional[:1]
+
+
+def _command_targets(words):
+    if words[:2] == ["git", "mv"]:
+        words = words[1:]
+    name = words[0].lower() if words else ""
+    args = [word for word in words[1:] if not word.startswith("-")]
+    if name == "tee" or (name in ("sed", "perl") and any(_in_place.match(word) for word in words[1:])):
+        return args
+    if name in ("cp", "mv"):
+        return args[-1:]
+    if name in _cmdlet_writers + _cmdlet_copiers:
+        return _cmdlet_targets(name, words[1:])
+    return []
+
+
+def _split_redirects(segment):
+    words, targets, remaining = [], [], iter(segment)
+    for word, started_quoted in remaining:
+        match = None if started_quoted else _redirect.match(word)
+        if not match:
+            words.append(word)
+        elif match.group(1).startswith("&"):
+            continue
+        elif match.group(1):
+            targets.append(match.group(1))
+        else:
+            targets.append(next(remaining, ("", False))[0])
+    return words, targets
+
+
+def _command_writes_protected(command, cwd):
+    for segment in _segments(command):
+        words, targets = _split_redirects(segment)
+        words = suite_guard._strip_wrappers(words)
+        if words[:1] == ["cd"] and len(words) > 1:
+            cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(_drive_path(words[1])))
+            continue
+        if any(_protected(target, cwd) for target in targets + _command_targets(words)):
+            return True
+    return False
 
 
 def check(tool, args, event):
@@ -49,10 +146,7 @@ def check(tool, args, event):
         return None
     cwd = event.get("cwd")
     if tool in ("Bash", "PowerShell"):
-        for part in config_guard._split.split(args.get("command", "")):
-            if any(_protected(t, cwd) for t in _targets(part)):
-                return REASON
-        return None
+        return REASON if _command_writes_protected(args.get("command", ""), cwd) else None
     path = args.get("file_path") or args.get("notebook_path")
     if path and _protected(path, cwd):
         return REASON
