@@ -2,6 +2,7 @@ import io
 import json
 import os
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -214,6 +215,12 @@ class FallbackTest(unittest.TestCase):
         self.assertEqual(self.refresh.call_count, 1)
         self.assertEqual([r["why"] for r in rig.records() if r.get("kind") == "no-switch"], ["no valid token"])
 
+    def test_failed_refresh_is_not_retried_on_the_next_limit(self):
+        rig = self.rig(fallback=[folder(B, expires_in=10), self.personal])
+        self.send(rig)
+        self.send(rig)
+        self.assertEqual(self.refresh.call_count, 1)
+
     def test_expired_alternative_returns_original(self):
         rig = self.rig(fallback=[folder(B, expires_in=10), self.personal])
         status, headers, data = self.send(rig)
@@ -344,3 +351,19 @@ class RefreshPassTest(unittest.TestCase):
         with mock.patch.object(accounts, "refresh") as refresh:
             accounts.refresh_due({"accounts": {"fallback": []}})
         refresh.assert_not_called()
+
+
+class StartRefreshTest(unittest.TestCase):
+    def test_first_pass_runs_at_once_without_blocking(self):
+        ran = threading.Event()
+        proxy = mock.Mock()
+        proxy.cfg = {"accounts": {"fallback": ["x"]}}
+        with mock.patch.object(accounts, "allowed", return_value=True),                 mock.patch.object(accounts, "refresh_due", side_effect=lambda cfg: ran.set()):
+            accounts.start_refresh(proxy, every=3600)
+            self.assertTrue(ran.wait(5))
+
+    def test_try_refresh_skips_a_folder_that_just_failed(self):
+        with mock.patch.object(accounts, "refresh", return_value=False) as refresh:
+            accounts.try_refresh("/never-seen-folder")
+            accounts.try_refresh("/never-seen-folder")
+        self.assertEqual(refresh.call_count, 1)
