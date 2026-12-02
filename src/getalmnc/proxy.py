@@ -512,7 +512,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         accounts.refresh(fallback)
                 alt = accounts.alternative(cfg, used)
             if not alt:
-                valid = [accounts.token(f) for f in cfg["accounts"]["fallback"]]
+                valid = [t for t in map(accounts.token, cfg["accounts"]["fallback"]) if t and t != used]
                 why = "cooling" if any(valid) else "no valid token"
                 self.server.proxy.log.write({"ts": time.time(), "kind": "no-switch", "why": why})
                 return original, folder, sent
