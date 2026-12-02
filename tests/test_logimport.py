@@ -47,6 +47,13 @@ class LogImportTest(Case):
         self.assertIn(SHA[:7], logimport.find(self.store, "review", SHA[:7]))
         self.assertEqual(logimport.find(self.store, "error", "plain"), "Nothing stored matches.")
 
+    def test_an_inspection_with_structured_evidence_is_imported_and_searchable(self):
+        (self.home / "inspections/v3/two.json").write_text(json.dumps({"agent": "a1", "report": {
+            "request": "INSPECT o/r#7 b h", "verdict": "FAIL", "evidence": {"behavior": "move_legacy has no lock", "tests": ["t1"]}}}),
+            encoding="utf-8")
+        logimport.run(self.store)
+        self.assertIn("o/r#7", logimport.find(self.store, "inspection", "move_legacy"))
+
     def test_a_rerun_adds_nothing_and_picks_up_only_new_error_lines(self):
         logimport.run(self.store)
         logimport.run(self.store)
@@ -62,6 +69,20 @@ class LogImportTest(Case):
         self.requests.write_text(json.dumps({"ts": 9.0, "kind": "error", "where": "x", "error": "E: rotated"}) + "\n", encoding="utf-8")
         logimport.run(self.store)
         self.assertEqual(self.count("logerror"), 2)
+
+    def test_errors_in_the_rotated_log_are_imported_once(self):
+        logimport.run(self.store)
+        self.append({"ts": 5.0, "kind": "error", "where": "late", "error": "E: written before rotation"})
+        os.replace(self.requests, str(self.requests) + ".1")
+        self.append({"ts": 6.0, "kind": "error", "where": "new", "error": "E: after rotation"})
+        logimport.run(self.store)
+        logimport.run(self.store)
+        self.assertEqual(sorted(r["where"] for r in self.store.run("select \"where\" from logerror")), ["codemem:sync", "late", "new"])
+
+    def test_a_first_run_also_reads_an_existing_rotated_log(self):
+        os.replace(self.requests, str(self.requests) + ".1")
+        logimport.run(self.store)
+        self.assertEqual(self.count("logerror"), 1)
 
     def test_the_import_command_runs_it_into_the_home_database(self):
         with contextlib.redirect_stdout(io.StringIO()):

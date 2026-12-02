@@ -493,6 +493,19 @@ class CodeRelatedTest(CodeSyncTest):
         self.assertEqual({r["project"] for r in self.store.run("select project from coderel")}, {old})
         self.assertEqual(self.store.run("select project from codesync")[0]["project"], old)
 
+    def test_find_from_a_worktree_finds_the_repo_and_skips_deleted_files(self):
+        self.put("live.py", "x = 1\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "live")
+        for name in ("live.py", "gone.py"):
+            self.store.run("insert into codepurpose (project, path, text, chash, ts, tries) values (?, ?, 'Handles the ledger.', '', '', 0)",
+                           (self.key, f"{self.repo}/{name}"))
+        work = project.normalize(os.path.realpath(os.path.join(self.tmp, "wt-find")))
+        self.git("worktree", "add", "-q", "-b", "feat/find", work)
+        found = codemem.find(self.store, "ledger", root=work)
+        self.assertIn("live.py", found)
+        self.assertNotIn("gone.py", found)
+
     def test_python_relative_and_package_imports_and_js_relative_imports_are_linked(self):
         self.put("pkg/__init__.py", "")
         self.put("pkg/a.py", '"""Does the a thing.\n\nMore."""\nfrom . import b\nfrom .c import x\nimport pkg.d\nimport os\nfrom pkg import e\n')
@@ -626,7 +639,9 @@ if __name__ == "__main__":
 
 class CodeFindTest(Case):
     def test_find_lists_path_purpose_and_last_edit_for_matching_code_memory(self):
-        key = "dir:" + self.alpha.lower()
+        key = project.describe(self.alpha)[0]
+        os.makedirs(self.alpha + "/src", exist_ok=True)
+        open(self.alpha + "/src/retry.py", "w").close()
         self.store.run("insert into codepurpose (project, path, text, chash, ts) values (?, ?, ?, ?, ?)",
                        (key, self.alpha + "/src/retry.py", "Retries a failed call with backoff.", "h", "2026-01-01T10:00:00+00:00"))
         self.store.run("insert into codeedit (tool_use_id, ts, project, convo, node, path, kind, tool, status, chash, branch, commit_id, rel)"
