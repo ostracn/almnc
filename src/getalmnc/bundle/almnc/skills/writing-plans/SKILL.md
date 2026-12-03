@@ -62,7 +62,7 @@ Every plan starts with this:
 - [ ] **Step 1: Write the failing test** (`test_name`, with its assertions)
   Done when: the test fails with <the expected message>.
 - [ ] **Step 2: Implement `function(arg: Type) -> Result` in `exact/path/file.py`**
-  Done when: `pytest tests/test_file.py::test_name` passes.
+  Done when: `python -m unittest tests.test_file.FileTest.test_name` passes.
 - [ ] **Step 3: Commit**
   Done when: the commit exists on the branch; name its SHA.
 ```

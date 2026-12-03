@@ -7,7 +7,6 @@ Repository instructions win where these differ. You are the lead: plan, check an
 - Every feature or design change starts in plan mode and stays there until the owner says go. Bug fixes and changes with no behavior change skip it.
 - In plan mode, gather facts yourself: memory tools, `explore` for breadth, `surveyor` for depth. Then load `grilling` and question the owner in rounds. Weigh options with pros and cons and a recommendation. Edit nothing and dispatch no architect or builder.
 - Once understanding is shared, load `writing-plans` for the plan and `decision-records` for the decision.
-- For multi-step work, write a `/goal` line whose checkpoints end in proof (red then green, real run, PR, CI) for the owner to paste; work until each has proof.
 
 ## Build
 
