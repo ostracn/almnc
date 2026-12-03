@@ -24,6 +24,7 @@ RAW_LOCATION = re.compile(r"^\s*(?:\w+=\S*\s+)*(?:cd|sl|set-location|push-locati
                           r"(\"[^\"]*\"|'[^']*'|[^\s;&|]+)", re.I)
 RAW_GIT_DIRECTORY = re.compile(r"\bgit\b.*?\s-C\s+(\"[^\"]*\"|'[^']*'|[^\s;&|]+)")
 SEPARATORS = ";&|\n"
+QUOTES = re.compile(r"[\"']")
 
 
 def _program(word):
@@ -127,11 +128,15 @@ def _resolve(base, candidate):
     return path if os.path.isdir(path) else None
 
 
-def _candidate_directories(bases, token, raw):
-    """Where the shell may really be: the token's directory, else unchanged (a failed cd), plus the raw-text directory."""
+def _candidate_directories(bases, token, raw, bash_unquoted=False):
+    """Where the shell may really be: the token's directory, else unchanged (a failed cd), plus the raw-text directory and, in Bash, the backslash-stripped one."""
     found = []
+    unescaped = re.sub(r"\\(.)", r"\1", token) if bash_unquoted else None
     for base in bases:
-        for path in (_resolve(base, token) or base, _resolve(base, raw)):
+        paths = (_resolve(base, token) or base, _resolve(base, raw))
+        if unescaped is not None:
+            paths += (_resolve(base, unescaped) or base,)
+        for path in paths:
             if path not in found and (path or base is None):
                 found.append(path)
     return found
@@ -217,6 +222,7 @@ def check(tool_name, tool_input, payload):
     _git_spent[0] = 0.0
     directories = [payload.get("cwd") or os.getcwd()]
     for raw_segment in _raw_segments(command):
+        bash_unquoted = tool_name == "Bash" and not QUOTES.search(raw_segment)
         for words in _segments(raw_segment):
             words = _strip_wrappers(words)
             if words:
@@ -224,7 +230,7 @@ def check(tool_name, tool_input, payload):
             target = _location_target(words)
             if target:
                 raw = _raw_argument(RAW_LOCATION, raw_segment)
-                directories = _candidate_directories(directories, target, raw)
+                directories = _candidate_directories(directories, target, raw, bash_unquoted)
                 continue
             if words[:1] == ["gh"]:
                 positionals = _gh_positionals(words)
@@ -235,7 +241,7 @@ def check(tool_name, tool_input, payload):
             given, rest = _split_git(words)
             targets = directories
             if given:
-                targets = _candidate_directories(directories, given, _raw_argument(RAW_GIT_DIRECTORY, raw_segment))
+                targets = _candidate_directories(directories, given, _raw_argument(RAW_GIT_DIRECTORY, raw_segment), bash_unquoted)
             if rest[:1] == ["push"] and any(_pushes_to_default(rest[1:], target) for target in targets):
                 return BLOCKED
     return None
