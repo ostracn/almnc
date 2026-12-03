@@ -50,16 +50,16 @@ def _strip_wrappers(words):
         head = words[0]
         if ASSIGNMENT.match(head):
             words = words[1:]
-        elif head == "rtk":
+        elif _name(head) == "rtk":
             words = words[1:]
-            if words[:1] == ["bypass"]:
+            if words[:1] and words[0].lower() == "bypass":
                 words = words[1:]
-        elif head == "env":
+        elif _name(head) == "env":
             words = words[1:]
             while words and (ASSIGNMENT.match(words[0]) or words[0].startswith("-")):
                 takes_value = words[0] in ENV_VALUE_FLAGS
                 words = words[2:] if takes_value else words[1:]
-        elif head == "timeout":
+        elif _name(head) == "timeout":
             words = words[1:]
             while words and words[0].startswith("-"):
                 takes_value = words[0] in TIMEOUT_VALUE_FLAGS
