@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import test_compact as tc
 
 from getalmnc import config, usage
-from getalmnc.memory import Memory
+from getalmnc.memory import Memory, MemoryLayer
 from getalmnc.store import State, Store
 from getalmnc.summarize import SummaryLayer
 
@@ -159,12 +159,21 @@ class ScoreTest(Fresh):
         self.assertEqual(row["review_note"], self.VERDICT + "\n" + expected)
         self.assertEqual((row["review"], row["lessoned"]), ("reviewed", 0))
 
-    def test_an_unreviewed_row_becomes_reviewed_with_the_note_alone(self):
-        usage.score(self.memory, self.child)
+    def test_a_pending_row_is_left_alone_until_its_verdict_lands_then_gets_the_note_appended(self):
+        self.assertEqual(usage.score(self.memory, self.child), "")
         row = self.row()
-        self.assertEqual(row["review"], "reviewed")
-        self.assertTrue(row["review_note"].startswith("Usage: reviewer 412k tok"))
-        self.assertEqual(row["lessoned"], 0)
+        self.assertEqual((row["review"], row["review_note"]), ("pending", ""))
+        self.assertIsNone(self.state.get(f"usagescored:{self.child}"))
+        self.assertEqual(self.state.get("usagehist:reviewer"), [133_000] * 5)
+        reply = {"content": [{"type": "tool_use", "name": "mcp__almnc__memory_review",
+                              "input": {"conversation": self.child, "verdict": self.VERDICT}}]}
+        MemoryLayer(self.memory)._review(SimpleNamespace(lane="main-lane"), {}, reply)
+        self.assertEqual(self.row()["review_note"], self.VERDICT)
+        self.assertTrue(usage.score(self.memory, self.child))
+        row = self.row()
+        self.assertTrue(row["review_note"].startswith(self.VERDICT + "\nUsage: reviewer 412k tok"))
+        self.assertEqual((row["review"], row["lessoned"]), ("reviewed", 0))
+        self.assertEqual(len(self.state.get("usagehist:reviewer")), 6)
 
     def test_a_normal_run_gets_no_note_but_joins_the_history(self):
         self.review()
@@ -198,6 +207,7 @@ class ScoreTest(Fresh):
         self.assertTrue(note.startswith(verdict + "\nUsage: reviewer"))
 
     def test_scoring_twice_counts_the_run_once(self):
+        self.review()
         usage.score(self.memory, self.child)
         usage.score(self.memory, self.child)
         self.assertEqual(len(self.state.get("usagehist:reviewer")), 6)
@@ -220,6 +230,7 @@ class ScoreTest(Fresh):
         self.assertTrue(self.row()["review_note"].startswith(self.VERDICT + "\nUsage: reviewer 412k tok"))
 
     def test_the_history_keeps_the_last_twenty(self):
+        self.review()
         self.state.put("usagehist:reviewer", list(range(1, 21)))
         usage.score(self.memory, self.child)
         hist = self.state.get("usagehist:reviewer")

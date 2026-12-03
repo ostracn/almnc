@@ -47,7 +47,7 @@ def score(memory, convo_id):
     row = memory.store.run("select lane, agent_type, review, review_note from convo where id = ?", (convo_id,))[0]
     run = state.get(f"runusage:{row['lane']}")
     mark = f"usagescored:{convo_id}"
-    if not run or state.get(mark):
+    if not run or state.get(mark) or row["review"] != "reviewed":
         return ""
     state.put(mark, True)
     total = sum(run[f] for f in TOKEN_FIELDS)
@@ -73,15 +73,11 @@ def score(memory, convo_id):
     if run["task"]:
         note += f" Task: {run['task']}."
 
-    if row["review"] == "reviewed":
-        verdict = row["review_note"]
-        text = verdict + "\n" + note
-        if len(text) > 500:
-            text = verdict + "\n" + note[:max(0, 500 - len(verdict) - 1)]
-    else:
-        text = note
-    memory.store.run("update convo set review = 'reviewed', review_note = ?, lessoned = 0 where id = ?",
-                     (text, convo_id))
+    verdict = row["review_note"]
+    text = verdict + "\n" + note
+    if len(text) > 500:
+        text = verdict + "\n" + note[:max(0, 500 - len(verdict) - 1)]
+    memory.store.run("update convo set review_note = ?, lessoned = 0 where id = ?", (text, convo_id))
     return note
 
 
