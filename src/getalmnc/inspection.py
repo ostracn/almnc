@@ -613,15 +613,17 @@ def hook(event):
     try:
         finish(event, line, tool, inp)
     except ValueError as error:
-        if isinstance(error, NoVerdict):
-            code = "INSP-NO-VERDICT"
-        elif isinstance(error, NoRedRecord):
-            code = "INSP-NO-RED-RECORD"
-        else:
-            code = "INSP-HANDBACK-REFUSED" if tool == "SubagentHandback" else "INSP-INCOMPLETE"
-        log_failure(code, event, line, error)
+        log_failure(failure_code(error, tool), event, line, error)
         error.logged = True
         raise
+
+
+def failure_code(error, tool):
+    if isinstance(error, NoVerdict):
+        return "INSP-NO-VERDICT"
+    if isinstance(error, NoRedRecord):
+        return "INSP-NO-RED-RECORD"
+    return "INSP-HANDBACK-REFUSED" if tool == "SubagentHandback" else "INSP-INCOMPLETE"
 
 
 def finish(event, line, tool, inp):
@@ -630,7 +632,12 @@ def finish(event, line, tool, inp):
         return
     closing = event.get("last_assistant_message", "")
     if closing.lstrip().startswith("{"):
-        record(event, line, closing)
+        try:
+            record(event, line, closing)
+        except ValueError as error:
+            if not event.get("stop_hook_active"):
+                raise
+            log_failure(failure_code(error, tool), event, line, error)
         return
     if delivered(event, line):
         return

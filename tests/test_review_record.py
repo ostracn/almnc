@@ -91,6 +91,15 @@ class Contract:
         self.run_agent(report="Done.", active=True)
         self.assertEqual(self.logged_codes(), ["INSP-NO-VERDICT"])
 
+    def test_a_second_stop_with_a_bad_report_is_let_through_and_logged_once(self):
+        self.red()
+        self.run_agent(report="{not json", active=True)
+        self.assertEqual(self.logged_codes(), ["INSP-INCOMPLETE"])
+
+    def test_a_second_stop_with_a_pass_and_no_red_record_is_let_through_and_logged_once(self):
+        self.run_agent(active=True)
+        self.assertEqual(self.logged_codes(), ["INSP-NO-RED-RECORD"])
+
     def test_main_prints_the_no_verdict_message_and_exits_2(self):
         err = io.StringIO()
         with patch.object(ins, "hook", side_effect=ins.NoVerdict(ins.NO_VERDICT)), patch.object(ins.sys, "stdin", io.StringIO("{}")), \
