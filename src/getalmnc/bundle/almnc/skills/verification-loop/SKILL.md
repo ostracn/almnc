@@ -9,7 +9,7 @@ weaken a test to get a pass.
 
 ## 1. Tests
 
-The lead runs the targeted command in the edited worktree and records the result for that revision. CI runs the full suite. Record a missing or failing result and route the affected check to its owner.
+The `almnc:verifier` agent runs the targeted command in the edited worktree; the lead never runs it. Record the result for that revision. CI runs the full suite. Record a missing or failing result and route the affected check to its owner.
 
 ## 2. Doctor
 

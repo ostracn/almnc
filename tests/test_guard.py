@@ -13,7 +13,8 @@ def run(script, tool, **tool_input):
 
 
 def run_raw(script, text):
-    done = subprocess.run([sys.executable, os.path.join(SCRIPTS, script)], input=text, capture_output=True, text=True)
+    done = subprocess.run([sys.executable, os.path.join(SCRIPTS, script)], input=text, capture_output=True, text=True,
+                          cwd=tempfile.gettempdir())
     return done.returncode, done.stderr
 
 
@@ -23,7 +24,9 @@ class CombinedGuard(unittest.TestCase):
         self.assertEqual(run("pre_tool.py", "Edit", file_path="a.py", old_string="a" + chr(10) + "b", new_string="c" + chr(10) + "d")[0], 0)
 
     def test_dispatches_tool_specific_guards(self):
-        self.assertEqual(run("pre_tool.py", "Bash", command='pytest "tests/test sample.py"', run_in_background=True)[0], 0)
+        payload = {"tool_name": "Bash", "agent_type": "almnc:builder",
+                   "tool_input": {"command": 'pytest "tests/test sample.py"', "run_in_background": True}}
+        self.assertEqual(run_raw("pre_tool.py", json.dumps(payload))[0], 0)
         self.assertEqual(run("pre_tool.py", "Bash", command="pytest tests/unit")[0], 2)
         self.assertEqual(run("pre_tool.py", "Bash", command="git config core.hooksPath")[0], 0)
         self.assertEqual(run("pre_tool.py", "Bash", command="git commit --no-verify -m test")[0], 2)
@@ -34,7 +37,8 @@ class ConfigGuard(unittest.TestCase):
     def asks(self, tool, **args):
         data = json.dumps({"tool_name": tool, "tool_input": args})
         for name in ("config_guard.py", "pre_tool.py"):
-            done = subprocess.run([sys.executable, os.path.join(SCRIPTS, name)], input=data, capture_output=True, text=True)
+            done = subprocess.run([sys.executable, os.path.join(SCRIPTS, name)], input=data, capture_output=True, text=True,
+                                  cwd=tempfile.gettempdir())
             self.assertEqual(done.returncode, 0)
             self.assertEqual(json.loads(done.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
 

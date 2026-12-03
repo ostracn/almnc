@@ -64,8 +64,9 @@ class ReviewsFolderGuard(unittest.TestCase):
             self.blocked("Write", {"file_path": str(self.reviews / "x"), "content": "{}"}, agent)
 
     def test_red_check_and_other_paths_are_still_allowed(self):
-        for tool, tool_input in (("Bash", {"command": "almnc red-check " + "a" * 40}),
-                                 ("Bash", {"command": "git status"}),
+        self.assertEqual(self.pre_tool("Bash", {"command": "almnc red-check " + "a" * 40},
+                                       agent_type="almnc:verifier")[0], 0)
+        for tool, tool_input in (("Bash", {"command": "git status"}),
                                  ("Bash", {"command": "echo hi > ~/.almnc/notes.txt"}),
                                  ("Write", {"file_path": str(self.home / "other" / "x"), "content": "x"}),
                                  ("Write", {"file_path": "C:/work/reviews/notes.md", "content": "x"})):

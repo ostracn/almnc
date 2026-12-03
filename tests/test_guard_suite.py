@@ -36,11 +36,11 @@ class SuiteGuard(unittest.TestCase):
     def test_targeted_test_runs_are_allowed(self):
         for command in ("python -m unittest test_accounts test_swarm", "pytest tests/test_x.py",
                         "pytest tests/test_x.py::T::test_a"):
-            self.assertEqual(run("Bash", command, background=True)[0], 0, command)
+            self.assertEqual(run("Bash", command, agent_type="almnc:builder", background=True)[0], 0, command)
 
     def test_foreground_test_runs_are_blocked(self):
         for tool in ("Bash", "PowerShell"):
-            for agent in (None, "almnc:builder"):
+            for agent in ("almnc:builder",):
                 for command in ("PYTHONPATH=src python -m unittest tests.test_cloud", "pytest tests/test_x.py",
                                 "py -m unittest test_x", "python -m pytest tests/test_x.py"):
                     code, _, err = run(tool, command, agent_type=agent, background=False)
@@ -49,7 +49,7 @@ class SuiteGuard(unittest.TestCase):
                     self.assertEqual(run(tool, command, agent_type=agent)[0], 2, command)
 
     def test_background_test_runs_are_allowed(self):
-        for agent in (None, "almnc:builder"):
+        for agent in ("almnc:builder",):
             for command in ("PYTHONPATH=src python -m unittest tests.test_cloud", "pytest tests/test_x.py"):
                 self.assertEqual(run("Bash", command, agent_type=agent, background=True)[0], 0, command)
 
@@ -85,20 +85,20 @@ class SuiteGuard(unittest.TestCase):
             self.assertIn("CI", err)
 
     def test_targeted_tests_stay_allowed_in_sub_agents_and_main_thread(self):
-        for agent in (None, "almnc:builder"):
+        for agent in ("almnc:builder",):
             self.assertEqual(run("Bash", "PYTHONPATH=src python -m unittest tests.test_cloud", agent_type=agent,
                                  background=True)[0], 0)
         code, out, _ = run("Bash", "gh pr merge 1", agent_type="almnc:builder")
         self.assertEqual((code, out), (0, ""))
 
     def test_unittest_k_with_a_module_is_allowed(self):
-        self.assertEqual(run("Bash", "python -m unittest test_x -k name", background=True)[0], 0)
+        self.assertEqual(run("Bash", "python -m unittest test_x -k name", agent_type="almnc:builder", background=True)[0], 0)
 
     def test_targeted_pytest_is_allowed(self):
         for command in ("pytest -k name", "pytest tests", "pytest tests\\test_x.py", "pytest -q -m slow",
                         "python -m pytest tests/test_x.py"):
-            self.assertEqual(run("Bash", command, background=True)[0], 0, command)
-        self.assertEqual(run("Bash", "pytest -q -x")[0], 2)
+            self.assertEqual(run("Bash", command, agent_type="almnc:builder", background=True)[0], 0, command)
+        self.assertEqual(run("Bash", "pytest -q -x", agent_type="almnc:builder")[0], 2)
 
     def test_mentions_are_not_commands(self):
         for command in ('git commit -m "unittest discover"', 'grep "gh pr merge" x',
@@ -131,6 +131,26 @@ class SuiteGuard(unittest.TestCase):
         code, _, err = run_raw(json.dumps(payload), script="pre_tool.py")
         self.assertEqual(code, 2)
         self.assertIn("almnc ci-merge", err)
+
+
+class LeadDoesNotSelfCheck(unittest.TestCase):
+    def test_main_thread_test_and_red_check_commands_are_denied(self):
+        for tool in ("Bash", "PowerShell"):
+            for command in ("PYTHONPATH=src python -m unittest tests.test_cloud", "pytest tests/test_x.py",
+                            "almnc red-check main", "rtk almnc red-check origin/main", "cd x && almnc red-check main"):
+                for background in (None, True):
+                    code, _, err = run(tool, command, background=background)
+                    self.assertEqual(code, 2, command)
+                    self.assertIn("almnc:verifier", err)
+
+    def test_sub_agents_may_run_tests_and_red_check(self):
+        for agent in ("almnc:verifier", "almnc:builder", "almnc:architect"):
+            for command in ("PYTHONPATH=src python -m unittest tests.test_cloud", "almnc red-check main"):
+                self.assertEqual(run("Bash", command, agent_type=agent, background=True)[0], 0, command)
+
+    def test_other_main_thread_commands_are_allowed(self):
+        for command in ("git status", "almnc doctor", 'git commit -m "almnc red-check"', 'echo "python -m unittest"'):
+            self.assertEqual(run("Bash", command)[0], 0, command)
 
 
 class PrCreateNeedsReview(unittest.TestCase):

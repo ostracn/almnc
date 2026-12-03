@@ -10,6 +10,7 @@ import guardlib
 
 FULL_SUITE = "Run only the test modules that cover the change; CI runs the full suite."
 BACKGROUND = "Run tests in the background (run_in_background: true); you are notified when they finish."
+LEAD = "Dispatch the almnc:verifier agent for tests and red-check; the lead does not run them."
 MERGE = "Merge with `almnc ci-merge PR SHA` after the reviewed commit is pushed; it waits for green CI and pins the head."
 
 
@@ -112,6 +113,8 @@ def check(tool_name, tool_input, payload):
             continue
         if _runs_whole_suite(words):
             return FULL_SUITE
+        if main_thread and (_runs_tests(words) or words[:2] == ["almnc", "red-check"]):
+            return LEAD
         if _runs_tests(words) and tool_input.get("run_in_background") is not True:
             return BACKGROUND
         if not main_thread:
