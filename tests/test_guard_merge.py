@@ -105,7 +105,7 @@ class BarePush(unittest.TestCase):
                 self.assertIn(REASON, err)
 
     def test_upper_case_subcommand_and_flags_still_block_a_bare_push_on_main(self):
-        for command in ("GIT PUSH", "Git Push origin", "GIT --GIT-DIR=.git PUSH", "git push --REPO r origin"):
+        for command in ("GIT PUSH", "Git Push origin", "GIT --GIT-DIR .git PUSH", "git push --REPO r origin"):
             self.assertEqual(run(command, cwd=self.on_main)[0], 2, command)
         self.assertEqual(run("GIT PUSH", cwd=self.on_feature), (0, ""))
 
