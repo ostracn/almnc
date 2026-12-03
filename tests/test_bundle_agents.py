@@ -122,7 +122,7 @@ class BundleAgents(unittest.TestCase):
 
     def test_agent_tools_match_server_and_role(self):
         available = {t["name"] for t in mcp.TOOLS}
-        writes = {"memory_review", "memory_runbook_add", "memory_pin_add", "memory_pin_done"}
+        writes = {"memory_review", "memory_pin_add", "memory_pin_done"}
         for f in AGENTS:
             names = set(_front(f)["tools"].split(", "))
             grants = {n.removeprefix("mcp__almnc__") for n in names if n.startswith("mcp__almnc__")}
@@ -161,7 +161,7 @@ class BundleAgents(unittest.TestCase):
         names = set(front["tools"].split(", "))
         self.assertFalse({"Edit", "Write", "PowerShell"} & names)
         self.assertTrue({"Read", "Grep", "Glob", "Bash", "Skill"} <= names)
-        writes = {"memory_review", "memory_runbook_add", "memory_pin_add", "memory_pin_done"}
+        writes = {"memory_review", "memory_pin_add", "memory_pin_done"}
         grants = {n.removeprefix("mcp__almnc__") for n in names if n.startswith("mcp__almnc__")}
         self.assertFalse(grants & writes)
         self.assertIn("git diff", path.read_text(encoding="utf-8"))

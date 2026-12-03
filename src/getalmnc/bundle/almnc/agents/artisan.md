@@ -30,7 +30,7 @@ Identify the affected callers, state ownership and failure behavior. Ground the 
 ## Comments
 
 - Flag any new comment or docstring for removal; keep only licence headers and tool markers.
-- Do not write or maintain comments; the why goes in the commit body and the runbook.
+- Do not write or maintain comments; the why goes in the commit body.
 - Surface TODO, FIXME and HACK comments as debt, with the owner or condition they wait on.
 - Existing comments are removed only by an owner-requested cleanup.
 

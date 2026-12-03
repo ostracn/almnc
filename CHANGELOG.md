@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed the runbook tool and table; reviewer and inspector findings are now indexed and searchable, and recall lists past findings for a named file.
 - **The proxy decides when the main chat compacts.** `almnc` sets Claude Code's
   window to 1M and idle compaction to start from 100K. Once a main-chat request
   grows past its post-compaction baseline plus `compaction.working_tokens`
