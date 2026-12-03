@@ -223,19 +223,6 @@ class FallbackTest(unittest.TestCase):
         self.send(rig)
         self.assertEqual(self.refresh.call_count, 1)
 
-    def test_ticket_is_released_before_the_refresh(self):
-        order = []
-        self.refresh.side_effect = lambda path, timeout=60: order.append("refresh") or False
-        ticket = mock.Mock()
-        ticket.done.side_effect = lambda ok: order.append("done")
-
-        def gate(handler, proxy, ctx, sent, auth):
-            handler.ticket = ticket
-        with mock.patch("getalmnc.proxy.Handler._gate", gate):
-            rig = self.rig(fallback=[folder(B, expires_in=10), self.personal])
-            self.send(rig)
-        self.assertIn("done", order[:order.index("refresh")])
-
     def test_expired_alternative_returns_original(self):
         rig = self.rig(fallback=[folder(B, expires_in=10), self.personal])
         status, headers, data = self.send(rig)

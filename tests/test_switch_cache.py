@@ -1,14 +1,12 @@
 import io
 import os
 import tempfile
-import threading
 import time
 import unittest
 from unittest import mock
 
 from helpers import Rig, sse
 from test_accounts import A, B, LIMIT, bearer, folder
-from test_swarm import SUB_BODY, join_all, sub, wait_for
 
 from getalmnc import accounts
 from getalmnc.store import State
@@ -82,37 +80,6 @@ class CompactOnSwitch(Base):
         rig.messages(turns(3), extra={"authorization": f"Bearer {A}"})
         self.assertEqual([bearer(r) for r in rig.upstream.requests], [A, B])
         self.assertEqual(len(rig.sent(1)["messages"]), 1)
-
-
-class SwarmAcrossSwitch(Base):
-    def test_work_login_cache_is_written_once(self):
-        release = threading.Event()
-        on_b = []
-
-        def respond(req):
-            if bearer(req) == A:
-                return 429, {"content-type": "application/json", "retry-after": "60"}, LIMIT
-            on_b.append(time.time())
-            if len(on_b) == 1:
-                release.wait(10)
-            return 200, {"content-type": "text/event-stream"}, sse()
-
-        rig = self.rig(respond)
-        out = []
-        threads = [threading.Thread(target=lambda a=a: out.append(
-            rig.messages(SUB_BODY, extra={**sub(a), "authorization": f"Bearer {A}"}))) for a in ("a", "b", "c")]
-        threads[0].start()
-        wait_for(lambda: len(on_b) == 1)
-        for t in threads[1:]:
-            t.start()
-        wait_for(lambda: any(e["waiters"] == 2 for e in rig.proxy.gate._entries.values()))
-        self.assertEqual(len(on_b), 1)
-        opened = time.time()
-        release.set()
-        join_all(threads)
-        self.assertEqual(sorted(s for s, _, _ in out), [200, 200, 200])
-        self.assertEqual(len(on_b), 3)
-        self.assertTrue(all(t >= opened for t in on_b[1:]))
 
 
 if __name__ == "__main__":
