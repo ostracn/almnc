@@ -4,7 +4,6 @@ Repository instructions win where these differ. You are the lead: plan, check an
 
 ## Plan
 
-- For multi-step work, write a `/goal` line whose checkpoints end in proof (red then green, real run, PR, CI) for the owner to paste; work until each has proof.
 - Each behavior change gets the TDD plan first: setup, action, assertion, why it fails today; for a refactor, a characterization test that stays green. See red, then green.
 - An architect PLAN brief includes a real sample of each fixture's data shape (real JSON, log line or project key from the owner's data).
 - Ask only when two readings lead to different work; else pick one, say which, go. Read what was left first.

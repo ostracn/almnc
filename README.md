@@ -719,23 +719,16 @@ Guard runs one dispatcher for shell and edit events. Protected quality-config ed
 
 Run `almnc code-mode` in an interactive terminal, or `almnc code-mode --resume` to resume one of those sessions. To request it on ordinary launches too, set `almnc config set code_mode true`; set it to false to restore the default. The launcher requests Claude's experimental Code Mode over Almnc's existing HTTPS proxy, retaining memory and request processing. It needs OpenSSL, a direct Anthropic endpoint and an eligible Claude installation, model and account. Confirm the first-use prompt and check Claude's startup banner. Existing custom upstreams are preserved. Code Mode batches calls and filters intermediate output; prompt caching is separate. The builder continues to use its narrow native tool list.
 
-### Goal-driven development
+### TDD workflow
 
-Start a session with `almnc goal "the parser handles empty input and its regression test passes"`,
-or enter `/goal <completion condition>` inside Almnc. For unattended runs use
-`almnc -p "/goal <completion condition>"`. Claude Code owns goal evaluation,
-status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD plan and names the failing tests. The architect in PLAN mode splits that plan into individual builder prompts. The lead verifies red then green, and CI runs the full suite.
-
-The main chat can derive a measurable goal for multi-turn work. On clients offering `SetGoal`, Claude can set an outcome you explicitly requested or propose an inferred condition for approval. The startup memory block shows active goals for this project. Achievement, failure or a manual clear removes the native pin. On clients without native goal tools, the lead can use `memory_pin_add` and close the goal with evidence through `memory_pin_done`. These memory-only goals persist across sessions and rely on the lead for verification. Existing checklists remain available through `almnc memory pins`.
-
-The architect in PLAN mode assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together. Changes sharing a file or interface run in order. The swarm section of `almnc report` shows gate time, predicted warmth and actual cache-read tokens by role over the last 24 hours.
+The main chat writes the TDD plan and names the failing tests. The architect in PLAN mode splits that plan into builder prompts and assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together; changes that share a file or interface run in order. The verifier checks red then green, and CI runs the full suite. The swarm section of `almnc report` shows gate time, predicted warmth and actual cache-read tokens by role over the last 24 hours.
 
 ### Agent tools and test ownership
 
 Except for the builder, shipped agents can use Skill, native file reads and search, and the Almnc MCP
 read tools. Use Grep and Read for source; code_history and code_related stay
 available for file history and dependency lookup.
-The lead manages pins and Opus review verdicts. The generated profile allows the
+The lead manages Opus review verdicts. The generated profile allows the
 named Almnc tools when memory tools are enabled. User ask and deny rules
 still apply. A new Almnc launch regenerates the profile.
 The optional memory.review_gate Stop hook is off by default.

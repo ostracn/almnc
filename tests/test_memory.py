@@ -309,7 +309,7 @@ class MigrationTest(Case):
         self.store.run("delete from meta")
         self.memory = Memory(self.store, self.state)
         self.assertEqual([self.status(n) for n in (complete, context, decision, ordinary)], ["done", "noise", "done", "open"])
-        self.assertEqual(self.store.run("select value from meta where key = 'memory_version'")[0][0], "2")
+        self.assertEqual(self.store.run("select value from meta where key = 'memory_version'")[0][0], "3")
         self.assertEqual(self.store.run("pragma user_version")[0][0], 1)
         self.store.run("update node set status = 'open' where id = ?", (complete,))
         self.memory = Memory(self.store, self.state)
@@ -322,7 +322,7 @@ class MigrationTest(Case):
         self.store.run("pragma user_version = 2")
         self.memory = Memory(self.store, self.state)
         self.assertEqual(self.status(node), "open")
-        self.assertEqual(self.store.run("select value from meta where key = 'memory_version'")[0][0], "2")
+        self.assertEqual(self.store.run("select value from meta where key = 'memory_version'")[0][0], "3")
         self.store.run("pragma user_version = 3")
         self.store.run("delete from meta")
         self.store.run("pragma user_version = 1")
@@ -884,8 +884,7 @@ class McpTest(Case):
         self.assertEqual(self.ask("initialize", {"protocolVersion": "2025-06-18"})["result"]["protocolVersion"], "2025-06-18")
         self.assertEqual([t["name"] for t in self.ask("tools/list")["result"]["tools"]],
                          ["memory_search", "memory_read", "memory_projects",
-                          "memory_list", "memory_handover", "memory_user_messages", "library_find", "code_history", "code_related", "memory_review", "errors",
-                          "memory_pins", "memory_pin_done", "memory_pin_add"])
+                          "memory_list", "memory_handover", "memory_user_messages", "library_find", "code_history", "code_related", "memory_review", "errors"])
         self.assertIsNone(mcp.handle(self.memory, {"jsonrpc": "2.0", "method": "notifications/initialized"}, self.alpha))
         self.assertEqual(self.ask("nope")["error"]["code"], -32601)
 
@@ -940,164 +939,70 @@ class McpTest(Case):
         self.assertEqual(replies[1]["error"]["code"], -32700)
 
 
-class PinTest(Case):
-    def setUp(self):
-        super().setUp()
-        self.key = self.memory.projects.see(self.alpha)
+class DropPinsTest(Case):
+    OLD_TABLES = ("pin", "pin_item", "work_goal", "goal_session")
 
-    def test_manual_goal_is_idempotent_scoped_and_visible_without_conversations(self):
-        condition = {"condition": "Parser handles empty inputs"}
-        started = mcp.call(self.memory, "memory_pin_add", condition, self.alpha)
-        self.assertEqual(started, mcp.call(self.memory, "memory_pin_add", condition, self.alpha))
-        self.assertIn(condition["condition"], self.memory.banner(self.alpha))
-        self.assertNotIn(condition["condition"], self.memory.banner(self.beta))
-        done = {"goal": 1, "evidence": "test_empty passed"}
-        self.assertIn("No matching", mcp.call(self.memory, "memory_pin_done", done, self.beta))
-        self.assertIn("complete", mcp.call(self.memory, "memory_pin_done", done, self.alpha))
-        self.assertNotIn(condition["condition"], self.memory.banner(self.alpha))
+    def tables(self):
+        return {r["name"] for r in self.store.run("select name from sqlite_master where type = 'table'")}
 
-    def test_native_goal_pin_tracks_structured_events_and_ignores_chat(self):
-        from pathlib import Path
-        from getalmnc import goals
-        path = Path(self.tmp) / "session-a.jsonl"
-        goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
-        def append(record):
-            with path.open("a", encoding="utf8") as stream:
-                stream.write(json.dumps(record) + "\n")
-        for ending in ({"met": True}, {"met": False, "failed": True}, {"met": True, "sentinel": True}):
-            event = {"type": "goal_status", "met": False, "condition": "Deliver verified behavior"}
-            append({"type": "attachment", "attachment": event})
-            append({"type": "user", "attachment": dict(event, met=True)})
-            self.assertIn("Deliver verified behavior", self.memory.banner(self.alpha))
-            append({"type": "attachment", "attachment": dict(event, **ending)})
-            self.assertNotIn("Deliver verified behavior", self.memory.banner(self.alpha))
+    def version(self):
+        return self.store.run("select value from meta where key = 'memory_version'")[0][0]
 
-    def test_project_merge_keeps_native_and_manual_goals_and_coalesces_duplicates(self):
-        from pathlib import Path
-        from getalmnc import goals
+    def test_the_pin_tools_are_gone_and_calling_one_is_an_unknown_tool(self):
+        names = {t["name"] for t in mcp.TOOLS}
+        self.assertFalse(names & {"memory_pins", "memory_pin_add", "memory_pin_done"})
+        for name in ("memory_pins", "memory_pin_add", "memory_pin_done"):
+            reply = mcp.handle(self.memory, {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                             "params": {"name": name, "arguments": {}}}, self.alpha)
+            self.assertEqual(reply["error"]["code"], -32602)
+
+    def test_a_fresh_store_is_version_three_and_has_no_pin_or_goal_tables(self):
+        self.assertEqual(self.version(), "3")
+        self.assertFalse(set(self.OLD_TABLES) & self.tables())
+
+    def test_a_version_two_store_loses_its_pin_and_goal_rows_once_and_reopens_cleanly(self):
+        self.store.db.executescript("""
+            create table if not exists pin (id integer primary key autoincrement, project text not null, title text not null, source integer not null default 0, created real not null default 0);
+            create table if not exists pin_item (pin integer not null, seq integer not null, text text not null, done integer not null default 0, primary key (pin, seq));
+            create table if not exists goal_session (project text not null, session text not null, path text not null, offset integer not null default 0, condition text not null default '', primary key(project, session));
+            create table if not exists work_goal (id integer primary key autoincrement, project text not null, condition text not null, evidence text);
+            create unique index if not exists open_work_goal on work_goal(project, condition) where evidence is null;
+            insert into pin (project, title, created) values ('p', 'Plan', 0);
+            insert into pin_item (pin, seq, text) values (1, 1, 'a');
+            insert into goal_session (project, session, path) values ('p', 's', 'x');
+            insert into work_goal (project, condition) values ('p', 'Ship it');
+        """)
+        self.store.run("insert or replace into meta values ('memory_version', '2')")
+        self.memory = Memory(self.store, self.state)
+        self.assertFalse(set(self.OLD_TABLES) & self.tables())
+        self.assertEqual(self.version(), "3")
+        self.memory = Memory(self.store, self.state)
+        self.assertEqual(self.version(), "3")
+
+    def test_the_goal_module_and_command_are_gone(self):
+        import importlib
+        from getalmnc import cli
+        with self.assertRaises(ModuleNotFoundError):
+            importlib.import_module("getalmnc.goals")
+        self.assertNotIn("goal", cli.COMMANDS)
+
+    def test_the_memory_pin_verbs_are_not_commands(self):
+        from contextlib import redirect_stderr
+        from getalmnc import cli
+        for verb in (["pins"], ["pin-done", "1", "1"], ["unpin", "1"]):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                cli.main(["memory", *verb])
+            self.assertEqual(raised.exception.code, 2)
+        self.assertFalse(hasattr(self.memory, "pins") or hasattr(self.memory, "add_pin") or hasattr(self.memory, "pin_done") or hasattr(self.memory, "unpin"))
+
+    def test_forgetting_and_merging_a_project_still_move_and_delete_its_rows(self):
+        key = self.memory.projects.see(self.alpha)
         target = self.memory.projects.see(self.beta)
-        for project_key in (self.key, target):
-            goals.start(self.store, project_key, "Shared outcome")
-        goals.start(self.store, self.key, "Source outcome")
-        path = Path(self.tmp) / "session-b.jsonl"
-        record = {"type": "attachment", "attachment": {"type": "goal_status", "met": False, "condition": "Native outcome"}}
-        path.write_text(json.dumps(record) + "\n", encoding="utf8")
-        goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
-        self.memory.merge_projects(self.key, target)
-        banner = self.memory.banner(self.beta)
-        self.assertIn("Source outcome", banner)
-        self.assertIn("Native outcome", banner)
-        self.assertEqual(banner.count("Shared outcome"), 1)
-        self.assertEqual(goals.active(self.store, self.key), [])
-
-    def test_goals_redact_credentials_before_persisting_or_showing_them(self):
-        from pathlib import Path
-        from getalmnc import goals
-        token = "sk-ant-api03-" + "x" * 80
-        goals.start(self.store, self.key, f"Rotate {token}")
-        self.assertNotIn(token, self.memory.banner(self.alpha))
-        goals.finish(self.store, self.key, 1, f"Revoked {token}")
-        row = self.store.run("select condition, evidence from work_goal")[0]
-        self.assertNotIn(token, row["condition"] + row["evidence"])
-        path = Path(self.tmp) / "redact.jsonl"
-        record = {"type": "attachment", "attachment": {"type": "goal_status", "met": False, "condition": f"Rotate {token}"}}
-        path.write_text(json.dumps(record) + "\n", encoding="utf8")
-        goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
-        self.assertNotIn(token, self.memory.banner(self.alpha))
-        native = self.store.run("select condition from goal_session")[0]["condition"]
-        self.assertIn("Rotate", native)
-        self.assertNotIn(token, native)
-
-    def test_missing_native_transcript_unpins_and_can_be_recreated(self):
-        from pathlib import Path
-        from getalmnc import goals
-        path = Path(self.tmp) / "resume.jsonl"
-        goals.register(self.store, self.key, {"session_id": path.stem, "transcript_path": str(path)})
-        record = {"type": "attachment", "attachment": {"type": "goal_status", "met": False, "condition": "Ready"}}
-        line = json.dumps(record) + "\n"
-        for _ in range(2):
-            path.write_text(line, encoding="utf8")
-            self.assertIn("Ready", self.memory.banner(self.alpha))
-            path.unlink()
-            self.assertNotIn("Ready", self.memory.banner(self.alpha))
-
-    def test_pins_list_oldest_first_and_a_new_one_keeps_the_old(self):
-        first = self.memory.add_pin(self.key, "First plan", ["a", "b"], 7)
-        second = self.memory.add_pin(self.key, "Second plan", ["c"], 8)
-        pins = self.memory.pins(self.key)
-        self.assertEqual([p["id"] for p in pins], [first, second])
-        self.assertEqual([(i["seq"], i["text"], i["done"]) for i in pins[0]["items"]], [(1, "a", 0), (2, "b", 0)])
-        self.assertEqual(pins[0]["source"], 7)
-        self.assertEqual(self.memory.pins("other"), [])
-        out = mcp.call(self.memory, "memory_pins", {}, self.alpha)
-        self.assertLess(out.index("First plan"), out.index("Second plan"))
-        with self.assertRaises(ValueError):
-            self.memory.add_pin(self.key, "Empty", [], 1)
-
-    def test_the_pin_is_dropped_when_its_last_item_is_done(self):
-        pin = self.memory.add_pin(self.key, "Plan", ["a", "b"], 1)
-        self.assertIn("item 1 done.", mcp.call(self.memory, "memory_pin_done", {"pin": pin, "item": 1}, self.alpha))
-        self.assertEqual(len(self.memory.pins(self.key)), 1)
-        self.assertIn("dropped", self.memory.pin_done(self.key, pin, 2))
-        self.assertEqual(self.memory.pins(self.key), [])
-        self.assertEqual(self.store.run("select count(*) n from pin_item")[0]["n"], 0)
-        self.assertIn("No pin", self.memory.pin_done(self.key, pin, 1))
-
-    def test_memory_pin_add_stores_a_plan_visible_in_memory_pins(self):
-        reply = mcp.call(self.memory, "memory_pin_add", {"title": "Plan X", "items": ["a.py: do A", "b.py: do B"]}, self.alpha)
-        self.assertIn("Pinned plan", reply)
-        self.assertIn("2 items", reply)
-        listing = mcp.call(self.memory, "memory_pins", {}, self.alpha)
-        self.assertIn("Plan X", listing)
-        self.assertIn("a.py: do A", listing)
-        self.assertIn("b.py: do B", listing)
-
-    def test_memory_pin_add_refuses_an_empty_plan_and_creates_nothing(self):
-        reply = mcp.call(self.memory, "memory_pin_add", {"title": "t", "items": []}, self.alpha)
-        self.assertIn("at least one item", reply)
-        self.assertEqual(self.memory.pins(self.key), [])
-
-    def test_memory_pin_add_refuses_items_that_are_not_a_list(self):
-        reply = mcp.call(self.memory, "memory_pin_add", {"title": "t", "items": "notalist"}, self.alpha)
-        self.assertIn("needs items", reply)
-        self.assertEqual(self.memory.pins(self.key), [])
-
-    def test_memory_pin_add_refuses_non_string_and_oversized_items(self):
-        for items in ([{}], [1, "a"], ["x"] * 51, ["y" * 301]):
-            reply = mcp.call(self.memory, "memory_pin_add", {"title": "t", "items": items}, self.alpha)
-            self.assertIn("memory_pin_add", reply)
-        self.assertEqual(self.memory.pins(self.key), [])
-
-    def test_memory_pin_add_then_done_on_every_item_drops_the_pin(self):
-        mcp.call(self.memory, "memory_pin_add", {"title": "Plan X", "items": ["a.py: do A", "b.py: do B"]}, self.alpha)
-        pin = self.memory.pins(self.key)[0]["id"]
-        self.assertIn("item 1 done.", mcp.call(self.memory, "memory_pin_done", {"pin": pin, "item": 1}, self.alpha))
-        self.assertIn("dropped", mcp.call(self.memory, "memory_pin_done", {"pin": pin, "item": 2}, self.alpha))
-        self.assertIn("No pinned plans", mcp.call(self.memory, "memory_pins", {}, self.alpha))
-
-    def test_unpin_drops_it_by_hand_and_only_in_its_project(self):
-        pin = self.memory.add_pin(self.key, "Plan", ["a"], 1)
-        self.assertFalse(self.memory.unpin("other", pin))
-        self.assertTrue(self.memory.unpin(self.key, pin))
-        self.assertEqual(self.memory.pins(self.key), [])
-
-    def test_startup_note_shows_active_goal_and_stays_frozen(self):
-        self.memory.index("old", "old", self.key, [human("earlier work")], reply("ok"))
-        pin = self.memory.add_pin(self.key, "Ship it", ["step one", "step two"], 1)
-        mcp.call(self.memory, "memory_pin_add", {"condition": "Deliver verified behavior"}, self.alpha)
-        rig = Rig(layers=[ProjectLayer(self.memory), MemoryLayer(self.memory)], store=self.store, state=self.state)
-        self.addCleanup(rig.close)
-        env = f"# Environment\n - Primary working directory: {self.alpha}\n"
-        body = {"model": "m", "tools": [{"name": "Bash", "description": "x", "input_schema": {"type": "object"}}],
-                "messages": [human("start"), {"role": "system", "content": [{"type": "text", "text": env}]}]}
-        rig.messages(body)
-        note = rig.sent()["messages"][0]["content"][-2]["text"]
-        self.assertIn("Deliver verified behavior", note)
-        self.assertNotIn("step two", note)
-        self.assertNotIn("step one", note)
-        mcp.call(self.memory, "memory_pin_done", {"goal": 1, "evidence": "targeted test passed"}, self.alpha)
-        rig.messages(body)
-        self.assertEqual(rig.sent()["messages"][0]["content"][-2]["text"], note)
+        self.memory.index("lane", "s", key, [human("Why is it slow")], reply("A lock."), finished=True)
+        self.memory.merge_projects(key, target)
+        self.assertEqual(self.store.run("select count(*) n from convo where project = ?", (target,))[0]["n"], 1)
+        self.store.run("update convo set updated = updated - 7200")
+        self.assertEqual(self.memory.forget(project=target), 1)
 
 
 class StatusTest(Case):

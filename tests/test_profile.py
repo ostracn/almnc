@@ -13,7 +13,7 @@ from getalmnc import config, profile
 CFG = copy.deepcopy(config.DEFAULTS)
 CFG["memory"].update(review_gate=False, banner=False)  # these tests are about the user's own hooks
 CFG["playbooks"]["enforce"] = False
-SESSION_COMMAND = f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner --session'
+SESSION_COMMAND = f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner'
 USER = {
     "model": "opus",
     "enabledPlugins": {"keeper@market": True, "claude-mem@thedotmack": True, "logbook@logbook": True},
