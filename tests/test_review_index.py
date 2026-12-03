@@ -150,6 +150,15 @@ class BackfillTest(HomeCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual((rows[0]["pr"], rows[0]["sha"], rows[0]["project"]), (PR, HEAD, "git:github.com/vssehdave/almnc"))
 
+    def test_an_unchanged_indexed_receipt_keeps_its_finding_ids(self):
+        clock = mock.patch.object(logimport.time, "time", side_effect=(float(n) for n in range(1000, 2000)).__next__)
+        clock.start()
+        self.addCleanup(clock.stop)
+        logimport.run(self.store)
+        before = [(r["id"], r["ts"]) for r in self.rows()]
+        logimport.run(self.store)
+        self.assertEqual([(r["id"], r["ts"]) for r in self.rows()], before)
+
     def test_a_changed_receipt_is_reindexed_not_skipped(self):
         logimport.run(self.store)
         self.write(report(verdict="PASS", findings=[]))

@@ -99,7 +99,8 @@ def run(store):
             except (ValueError, KeyError, TypeError, AttributeError):
                 continue
             stored = store.db.execute("select request, verdict, evidence from inspection where name=?", (path.name,)).fetchone()
-            if stored is None or tuple(stored) != row[1:]:
+            changed = stored is None or tuple(stored) != row[1:]
+            if changed:
                 if stored is not None:
                     _forget(store, INSPECTOR, *_key(stored["request"], ""))
                     store.db.execute("delete from inspection where name=?", (path.name,))
@@ -107,8 +108,11 @@ def run(store):
                 counts["inspection"] += 1
             findings = report_.get("findings")
             if isinstance(findings, list) and findings:
-                pr = _key(row[1], "")[0]
-                index_report(store, INSPECTOR, report_, "", project=_project(pr), node=0)
+                pr, base, sha = _key(row[1], "")
+                indexed = store.db.execute("select 1 from finding where agent=? and pr=? and base=? and sha=? limit 1",
+                                           (INSPECTOR, pr, base, sha)).fetchone()
+                if changed or indexed is None:
+                    index_report(store, INSPECTOR, report_, "", project=_project(pr), node=0)
         reviews = home / "reviews"
         for path in sorted(reviews.glob("*")) if reviews.is_dir() else []:
             if path.name.endswith(".red") or not path.is_file():
