@@ -316,6 +316,21 @@ def record(event, line, text):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / full).write_text(json.dumps({"count": 1, "verdict": report["verdict"], "findings_files": files,
                                                "agent": event["agent_id"]}), encoding="utf-8")
+    if (config.home() / "almnc.db").is_file():
+        try:
+            from . import logimport
+            from .project import describe
+            from .store import Store
+
+            store = Store(config.home() / "almnc.db")
+            try:
+                logimport.setup(store)
+                logimport.index_report(store, "almnc:reviewer" if reviewer else "almnc:inspector", report, full,
+                                       project=describe(event["cwd"])[0] if event.get("cwd") else "", node=0)
+            finally:
+                store.close()
+        except Exception as exc:
+            print(f"findings not indexed: {exc}", file=sys.stderr)
     if report["verdict"] == "FAIL":
         try:
             file_lesson("; ".join(f"{f['path']}:{f['line']} {f['issue']}" for f in findings), files)
