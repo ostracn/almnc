@@ -145,6 +145,20 @@ class Contract:
         with self.assertRaisesRegex(ValueError, "changed files"):
             self.run_agent(read=str(repo / "src" / "xx.py"), cwd=str(repo))
 
+    def test_a_short_8_3_path_source_matches_its_long_form_root(self):
+        import ctypes
+        if os.name != "nt":
+            self.skipTest("8.3 short names are a Windows feature")
+        with tempfile.TemporaryDirectory() as tmp:
+            long_form = Path(tmp) / "longfoldername_root"
+            long_form.mkdir()
+            buf = ctypes.create_unicode_buffer(32768)
+            n = ctypes.windll.kernel32.GetShortPathNameW(str(long_form), buf, len(buf))
+            short_form = buf.value if n else ""
+            if not short_form or short_form == str(long_form):
+                self.skipTest("no distinct 8.3 short form for this path")
+            self.assertEqual(ins.repo_relative(short_form + "/src/a.py", str(long_form)), "src/a.py")
+
     def test_an_absolute_source_in_another_checkout_does_not_match(self):
         self.red()
         repo = self.root / "repo"
