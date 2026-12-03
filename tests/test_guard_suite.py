@@ -230,5 +230,30 @@ class PrCreateNeedsReview(unittest.TestCase):
         self.assertEqual(self.create("gh pr create", cwd=self.home.parent)[0], 0)
 
 
+class SuiteGuardAudit(unittest.TestCase):
+    def test_exe_and_upper_case_interpreters_still_count_as_whole_suite_runs(self):
+        for command in ("python.exe -m unittest discover -s tests", "py.exe -m pytest", "PYTHON -M UNITTEST DISCOVER",
+                        "Pytest", "C:\\Python\\python.exe -m pytest -q"):
+            self.assertEqual(run("Bash", command)[0], 2, command)
+
+    def test_runner_options_with_a_value_do_not_count_as_a_test_path(self):
+        for command in ("pytest -n auto", "pytest --maxfail 1", "python -m pytest -n 4 -q", "pytest --maxfail=1"):
+            code, _, err = run("Bash", command, agent_type="almnc:builder", background=True)
+            self.assertEqual(code, 2, command)
+            self.assertIn("full suite", err, command)
+
+    def test_a_named_test_path_after_an_option_with_a_value_is_still_targeted(self):
+        for command in ("pytest -n auto tests/test_x.py", "pytest --maxfail 1 tests/test_x.py"):
+            self.assertEqual(run("Bash", command, agent_type="almnc:builder", background=True)[0], 0, command)
+
+    def test_the_guard_no_longer_asks_about_pr_merge(self):
+        self.assertEqual(run("Bash", "gh pr merge 170 --merge"), (0, "", ""))
+        self.assertEqual(run("Bash", "GH.EXE PR MERGE 170"), (0, "", ""))
+
+    def test_a_windows_cd_target_keeps_its_backslashes(self):
+        for command in ("cd C:\\x\\y && python -m unittest discover", "CD C:\\x\\y; PYTEST"):
+            self.assertEqual(run("Bash", command)[0], 2, command)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -323,3 +323,32 @@ class DirectoryTracking(unittest.TestCase):
         self.assertEqual(run("cd nope; git push", cwd=self.on_main)[0], 2)
         self.assertEqual(run("cd nope; git push", cwd=self.on_feature), (0, ""))
         self.assertEqual(run("cd ../f; git push", cwd=self.on_main), (0, ""))
+
+
+class LineWordRule(unittest.TestCase):
+    def blocked(self, command, tool="Bash"):
+        code, err = run(command, tool=tool)
+        self.assertEqual(code, 2, command)
+        self.assertIn(REASON, err)
+
+    def test_gh_pr_merge_words_in_any_order_case_or_wrapper_are_blocked(self):
+        for command in ('cmd /c "gh pr merge 5"', "bash -c 'GH PR MERGE 5'", 'pwsh -Command "gh.exe pr merge"',
+                        "gh pr 5 merge", "gh merge pr 5", "echo hi; Gh.Exe Pr Merge 5 && echo done",
+                        'git commit -m "gh pr merge 5"', "gh pr merge 5; almnc ci-merge 5 abc123"):
+            self.blocked(command)
+
+    def test_git_push_main_words_in_any_order_case_or_wrapper_are_blocked(self):
+        for command in ("git --no-pager push origin main", "GIT PUSH ORIGIN MAIN", "git push origin master",
+                        "git -C x push -u origin feat/x main", "grep 'git push origin main' notes.txt",
+                        "git main push", 'powershell -c "git push origin main"'):
+            self.blocked(command)
+
+    def test_a_merge_endpoint_is_blocked_with_or_without_a_leading_slash(self):
+        for command in ("gh api repos/o/r/pulls/5/merge -X PUT", "gh api /repos/o/r/pulls/5/merge -X PUT",
+                        "curl -X PUT https://api.github.com/repos/o/r/PULLS/5/merge"):
+            self.blocked(command)
+
+    def test_ci_merge_and_read_only_commands_stay_allowed(self):
+        for command in ("gh pr checks 5; almnc ci-merge 5 abc123", "almnc ci-merge 5 abc123", "gh pr view 5",
+                        "ALMNC CI-MERGE 5 abc123", "git push origin feat/x"):
+            self.assertEqual(run(command), (0, ""), command)

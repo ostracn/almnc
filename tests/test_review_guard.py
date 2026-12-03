@@ -73,5 +73,40 @@ class ReviewsFolderGuard(unittest.TestCase):
             self.assertEqual(self.pre_tool(tool, tool_input)[0], 0, (tool, tool_input))
 
 
+class ReviewsGuardAudit(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.user = Path(tmp.name)
+        self.home = self.user / ".almnc"
+
+    def pre_tool(self, tool, tool_input, cwd=None):
+        payload = {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd or self.user)}
+        env = dict(os.environ, ALMNC_HOME=str(self.home), HOME=str(self.user), USERPROFILE=str(self.user))
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "pre_tool.py")], input=json.dumps(payload),
+                              capture_output=True, text=True, env=env)
+        return done.returncode, done.stderr
+
+    def blocked(self, tool, tool_input):
+        code, err = self.pre_tool(tool, tool_input)
+        self.assertEqual(code, 2, (tool, tool_input, err))
+        self.assertIn("reviews", err)
+
+    def test_any_write_after_a_cd_into_the_almnc_folder_that_mentions_reviews_is_blocked(self):
+        for command in ("cd ~/.almnc && rm -rf reviews", "cd ~/.almnc; Remove-Item reviews -Recurse",
+                        "CD ~/.ALMNC && echo x > Reviews/abc", "cd ~ && rm -r .almnc/reviews",
+                        "cd ~/.almnc && python -c \"import shutil; shutil.rmtree('reviews')\""):
+            self.blocked("Bash", {"command": command})
+
+    def test_a_tilde_path_is_expanded_in_edit_and_write(self):
+        target = "~/.almnc/reviews/" + "b" * 40
+        self.blocked("Write", {"file_path": target, "content": "{}"})
+        self.blocked("Edit", {"file_path": target, "old_string": "a", "new_string": "b"})
+
+    def test_a_cd_into_the_almnc_folder_without_reviews_is_allowed(self):
+        self.assertEqual(self.pre_tool("Bash", {"command": "cd ~/.almnc && ls logs"})[0], 0)
+        self.assertEqual(self.pre_tool("Write", {"file_path": "~/.almnc/notes.txt", "content": "x"})[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
