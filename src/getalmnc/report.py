@@ -4,7 +4,6 @@ import os
 import re
 import threading
 import time
-from collections import Counter
 from pathlib import Path
 
 from getplaybook.text import redact
@@ -279,30 +278,7 @@ def render_meter(records, now=None) -> list:
     c = m["cache"]
     share = "no usage yet" if c["read_share"] is None else f"{c['read_share']:.0%} of input read from cache"
     seen = ", ".join(f"{k} {v}" for k, v in sorted(c["ttl_seen"].items())) or "none seen"
-    return [*render_swarm(records, now), *lines("usage 5h", m["5h"]), *lines("usage 24h", m["24h"]), f"  {'cache':<10} {share}; ttl seen: {seen}"]
-
-
-def render_swarm(records, now=None):
-    cutoff = (now if now is not None else time.time()) - 86400
-    starts = {}
-    for r in records:
-        if not isinstance(r, dict) or not isinstance(r.get("swarm_wait_ms"), int):
-            continue
-        if not isinstance(r.get("ts"), (int, float)) or r["ts"] <= cutoff:
-            continue
-        group = starts.setdefault(r.get("agent_type") or "unknown", Counter())
-        group["starts"] += 1
-        group["ms"] += r["swarm_wait_ms"]
-        group["warm"] += str(r.get("swarm", "")).split(":")[0] in ("warm", "waited")
-        usage = r.get("usage")
-        reads = usage.get("cache_read_input_tokens") if isinstance(usage, dict) else None
-        if isinstance(reads, int):
-            group["hits"] += reads > 0
-            group["measured"] += 1
-            group["tokens"] += reads
-    return [f"  swarm 24h {role}: {g['starts']} starts, {g['ms']} ms total gate time, "
-            f"{g['warm']} predicted warm, {g['hits']}/{g['measured']} measured starts read cache, "
-            f"{g['tokens']:,} cache-read tokens" for role, g in sorted(starts.items())]
+    return [*lines("usage 5h", m["5h"]), *lines("usage 24h", m["24h"]), f"  {'cache':<10} {share}; ttl seen: {seen}"]
 
 
 def routing(records) -> dict:
@@ -472,4 +448,4 @@ def render(records) -> str:
         lines.append(prefix_line(records))
     lines.append(library_line(records))
     lines.append("Per-part figures are the exact total split by size, so treat them as estimates.")
-    return "\n".join([*lines, *render_swarm(records)]) + render_compaction(records) + render_routing(records) + render_agents(records)
+    return "\n".join([*lines]) + render_compaction(records) + render_routing(records) + render_agents(records)

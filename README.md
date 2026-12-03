@@ -721,7 +721,7 @@ Run `almnc code-mode` in an interactive terminal, or `almnc code-mode --resume` 
 
 ### TDD workflow
 
-The main chat writes the TDD plan and names the failing tests. The architect in PLAN mode splits that plan into builder prompts and assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together; changes that share a file or interface run in order. The verifier checks red then green, and CI runs the full suite. The swarm section of `almnc report` shows gate time, predicted warmth and actual cache-read tokens by role over the last 24 hours.
+The main chat writes the TDD plan and names the failing tests. The architect in PLAN mode splits that plan into builder prompts and assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together; changes that share a file or interface run in order. The verifier checks red then green, and CI runs the full suite.
 
 ### Agent tools and test ownership
 

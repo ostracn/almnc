@@ -4,6 +4,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -106,6 +108,33 @@ class PassthroughTest(unittest.TestCase):
         status, _, data = self.rig.messages(BODY)
         self.assertEqual(status, 502)
         self.assertEqual(json.loads(data)["error"]["type"], "api_error")
+
+
+class SubAgentsTest(unittest.TestCase):
+    def test_same_type_sub_agent_requests_sent_together_are_both_forwarded_without_a_hold(self):
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def respond(req):
+            release.wait(10)
+            return 200, {"content-type": "text/event-stream"}, sse()
+
+        rig = Rig(respond=respond)
+        self.addCleanup(rig.close)
+        body = {"model": "claude-test", "system": [{"type": "text", "text": "You are Claude Code"}],
+                "tools": [{"name": "Bash", "description": "run", "input_schema": {"type": "object"}}],
+                "messages": [{"role": "user", "content": [{"type": "text", "text": "find the bug"}]}]}
+        threads = [threading.Thread(target=rig.messages, args=(body,), daemon=True, kwargs={"extra": {
+            "x-claude-code-request-class": "subagent", "x-claude-code-agent-id": agent}}) for agent in ("a", "b")]
+        for t in threads:
+            t.start()
+        end = time.monotonic() + 3
+        while len(rig.upstream.requests) < 2 and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertEqual(len(rig.upstream.requests), 2)
+        release.set()
+        for t in threads:
+            t.join(5)
 
 
 class RewriteTest(unittest.TestCase):

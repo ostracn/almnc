@@ -34,7 +34,7 @@ class SuiteGuard(unittest.TestCase):
             self.assertIn("CI", err)
 
     def test_targeted_test_runs_are_allowed(self):
-        for command in ("python -m unittest test_accounts test_swarm", "pytest tests/test_x.py",
+        for command in ("python -m unittest test_accounts test_proxy", "pytest tests/test_x.py",
                         "pytest tests/test_x.py::T::test_a"):
             self.assertEqual(run("Bash", command, agent_type="almnc:builder", background=True)[0], 0, command)
 
