@@ -81,9 +81,9 @@ class MergeGuard(unittest.TestCase):
     def test_agents_get_no_exemption(self):
         self.blocked("gh pr merge 5", agent_type="almnc:builder")
 
-    def test_quoted_text_is_not_a_command(self):
-        self.allowed('git commit -m "gh pr merge 5"')
-        self.allowed("grep 'git push origin main' notes.txt")
+    def test_quoted_text_is_still_blocked(self):
+        self.blocked('git commit -m "gh pr merge 5"')
+        self.blocked("grep 'git push origin main' notes.txt")
 
 
 class BarePush(unittest.TestCase):

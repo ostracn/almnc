@@ -10,7 +10,9 @@ from suite_guard import _segments, _strip_wrappers
 
 BLOCKED = "Merge only through `almnc ci-merge PR SHA`; direct merges and pushes to main/master are blocked."
 DEFAULT_BRANCHES = ("main", "master")
-MERGE_ENDPOINT = re.compile(r"/pulls/\d+/merge/?(\?.*)?$")
+PULLS_MERGE = re.compile(r"pulls/\d+/merge")
+LINE_SEGMENT_BREAK = re.compile(r"[;&|()`\n]")
+LINE_WORD_BREAK = re.compile(r"[\s'\"`;&|()<>:]+")
 GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 PUSH_VALUE_FLAGS = {"--repo", "-o", "--push-option", "--receive-pack", "--exec", "--signed"}
 
@@ -27,6 +29,23 @@ SEPARATORS = ";&|\n"
 def _program(word):
     name = re.split(r"[\\/]", word)[-1].lower()
     return name[:-len(".exe")] if name.endswith(".exe") else name
+
+
+def _line_words(segment):
+    return [word for word in LINE_WORD_BREAK.split(segment) if word]
+
+
+def _line_blocked(command):
+    segments = [segment for segment in LINE_SEGMENT_BREAK.split(command.casefold())
+                if _line_words(segment)[:2] != ["almnc", "ci-merge"]]
+    words = [word for segment in segments for word in _line_words(segment)]
+    names = {_program(word) for word in words}
+    refs = {word.lstrip("+").removeprefix("refs/heads/") for word in words}
+    if {"gh", "pr", "merge"} <= names:
+        return True
+    if {"git", "push"} <= names and refs & set(DEFAULT_BRANCHES):
+        return True
+    return PULLS_MERGE.search(" ".join(segments)) is not None
 
 
 def _raw_segments(command):
@@ -192,9 +211,12 @@ def _pushes_to_default(args, directory):
 def check(tool_name, tool_input, payload):
     if tool_name not in ("Bash", "PowerShell"):
         return None
+    command = str(tool_input.get("command") or "")
+    if _line_blocked(command):
+        return BLOCKED
     _git_spent[0] = 0.0
     directories = [payload.get("cwd") or os.getcwd()]
-    for raw_segment in _raw_segments(str(tool_input.get("command") or "")):
+    for raw_segment in _raw_segments(command):
         for words in _segments(raw_segment):
             words = _strip_wrappers(words)
             if words:
@@ -206,9 +228,7 @@ def check(tool_name, tool_input, payload):
                 continue
             if words[:1] == ["gh"]:
                 positionals = _gh_positionals(words)
-                if positionals[:2] == ["pr", "merge"]:
-                    return BLOCKED
-                if positionals[:1] == ["api"] and any(MERGE_ENDPOINT.search(word) or "mergePullRequest" in word for word in words[2:]):
+                if positionals[:1] == ["api"] and any("mergePullRequest" in word for word in words[2:]):
                     return BLOCKED
             if words[:1] != ["git"]:
                 continue
