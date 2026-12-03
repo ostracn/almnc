@@ -888,6 +888,11 @@ class McpTest(Case):
         self.assertIsNone(mcp.handle(self.memory, {"jsonrpc": "2.0", "method": "notifications/initialized"}, self.alpha))
         self.assertEqual(self.ask("nope")["error"]["code"], -32601)
 
+    def test_every_tool_but_memory_review_is_marked_read_only(self):
+        for tool in self.ask("tools/list")["result"]["tools"]:
+            expected = None if tool["name"] == "memory_review" else {"readOnlyHint": True}
+            self.assertEqual(tool.get("annotations"), expected, tool["name"])
+
     def test_the_tool_list_follows_the_memory_switch_and_leaves_the_playbook_tools_to_their_own_server(self):
         def names(**sections):
             cfg = config.load()
