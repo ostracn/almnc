@@ -64,7 +64,7 @@ class TextTest(Fresh):
         for model in (LARGE, MEDIUM, SMALL, "claude-fable-1", "claude-mythos-2", "Claude-OPUS-4-1"):
             self.assertEqual(cheatsheet.text_for(model), want)
         self.assertNotIn("## Lean changes", want)
-        self.assertLessEqual(len(cheatsheet.read("lead").split()), 520)
+        self.assertLessEqual(len(cheatsheet.read("lead").split()), 640)
 
     def test_lead_sheet_orders_verifier_pr_then_owner_choice(self):
         text = cheatsheet.read("lead")
@@ -412,6 +412,28 @@ class HandoverSkillTest(unittest.TestCase):
         marker = cheatsheet.HANDBACK_NOTE.rsplit("HANDOVER:", 1)[1].format(agent_type="<agent_type>")
         self.assertIn("HANDOVER:" + marker, text)
         self.assertIn("name: handover", text)
+
+
+class PlanningSkillsTest(unittest.TestCase):
+    BUNDLE = Path(cheatsheet.__file__).parent / "bundle"
+    NAMES = ("grilling", "writing-plans", "decision-records")
+
+    def test_the_three_planning_skills_ship_with_their_name_and_credit(self):
+        sources = (self.BUNDLE / "SOURCES.md").read_text(encoding="utf-8")
+        for name in self.NAMES:
+            text = (self.BUNDLE / "almnc" / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+            self.assertIn("name: " + name, text)
+            self.assertIn("almnc/skills/" + name, sources)
+            for word in ("graphify", "floorplan", "superpowers"):
+                self.assertNotIn(word, text.lower(), name)
+
+    def test_lead_sheet_starts_in_plan_mode_before_the_build_phase(self):
+        text = cheatsheet.read("lead")
+        self.assertLess(text.index("## Plan"), text.index("## Build"))
+        for needle in ("plan mode", "`grilling`", "`writing-plans`", "`decision-records`"):
+            self.assertIn(needle, text.split("## Build")[0])
+        self.assertIn("Ask only when two readings", text.split("## Build")[1])
+        self.assertNotIn("artisan", text)
 
 
 if __name__ == "__main__":
