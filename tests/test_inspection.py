@@ -139,6 +139,7 @@ class InspectTest(unittest.TestCase):
             subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", str(number)], check=True)
             shas.append(subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip())
         self.args = ["example/app#7", shas[0], shas[2]]
+        (self.root / "reviews" / (shas[2] + ".red")).write_text("red", encoding="utf-8")
         return repo, shas
 
     def spawn(self, repo):

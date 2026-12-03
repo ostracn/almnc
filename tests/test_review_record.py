@@ -1,3 +1,5 @@
+import contextlib
+import io
 import types
 import json
 import os
@@ -10,6 +12,7 @@ from unittest.mock import patch
 
 from getalmnc import cli
 from getalmnc import inspection as ins
+from getalmnc import report
 
 HOOKS = Path(ins.__file__).parent / "bundle" / "almnc" / "hooks" / "hooks.json"
 BASE, HEAD = "a" * 40, "b" * 40
@@ -46,7 +49,7 @@ class Contract:
     def stored(self):
         return json.loads(self.record_path().read_text(encoding="utf-8"))
 
-    def run_agent(self, verdict="PASS", sources=None, request=None, agent_type=None, prompt=None, findings=None, report=None, read="src/x.py", cwd=None, tool="Read", handback=False, closing=None):
+    def run_agent(self, verdict="PASS", sources=None, request=None, agent_type=None, prompt=None, findings=None, report=None, read="src/x.py", cwd=None, tool="Read", handback=False, closing=None, active=False):
         line = self.line()
         if report is None:
             report = dict(request=request or line, verdict=verdict, findings=[] if findings is None else findings,
@@ -64,10 +67,88 @@ class Contract:
         event = dict(session_id="session", agent_type=agent_type or self.agent_type, agent_id="rev", agent_transcript_path=str(transcript), cwd=cwd)
         if handback:
             ins.hook(dict(event, hook_event_name="PreToolUse", tool_name="SubagentHandback", tool_input={"message": text}))
-        ins.hook(dict(event, hook_event_name="SubagentStop", last_assistant_message=text if closing is None else closing))
+        ins.hook(dict(event, hook_event_name="SubagentStop", stop_hook_active=active, last_assistant_message=text if closing is None else closing))
 
     def passed(self):
         return ins.has_review_pass(HEAD)
+
+    def logged(self):
+        return report.recent_errors(report.Log(self.root / "logs" / "requests.jsonl"))
+
+    def logged_codes(self):
+        return sorted(r["where"] for r in self.logged())
+
+    def test_a_stop_with_no_verdict_is_refused_and_logged(self):
+        self.red()
+        with self.assertRaises(ValueError) as caught:
+            self.run_agent(report="Done.")
+        self.assertEqual(str(caught.exception), "No verdict delivered: call SubagentHandback with your JSON verdict.")
+        self.assertEqual(self.logged_codes(), ["INSP-NO-VERDICT"])
+        self.assertIn(self.agent_type, self.logged()[0]["error"])
+        self.assertIn(self.prefix, self.logged()[0]["error"])
+
+    def test_a_second_stop_with_no_verdict_is_let_through_and_logged(self):
+        self.red()
+        self.run_agent(report="Done.", active=True)
+        self.assertEqual(self.logged_codes(), ["INSP-NO-VERDICT"])
+
+    def test_a_second_stop_with_a_bad_report_is_let_through_and_logged_once(self):
+        self.red()
+        self.run_agent(report="{not json", active=True)
+        self.assertEqual(self.logged_codes(), ["INSP-INCOMPLETE"])
+
+    def test_a_second_stop_with_a_pass_and_no_red_record_is_let_through_and_logged_once(self):
+        self.run_agent(active=True)
+        self.assertEqual(self.logged_codes(), ["INSP-NO-RED-RECORD"])
+
+    def test_main_prints_the_no_verdict_message_and_exits_2(self):
+        err = io.StringIO()
+        with patch.object(ins, "hook", side_effect=ins.NoVerdict(ins.NO_VERDICT)), patch.object(ins.sys, "stdin", io.StringIO("{}")), \
+                contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:
+            ins.main()
+        self.assertEqual((caught.exception.code, err.getvalue().strip()),
+                         (2, "No verdict delivered: call SubagentHandback with your JSON verdict."))
+
+    def test_a_missing_red_record_is_logged_and_tells_the_agent_to_hand_back_a_fail(self):
+        with self.assertRaises(ValueError) as caught:
+            self.run_agent(handback=True, closing="Done.")
+        self.assertIn(f"Run `almnc red-check {self.base}` first", str(caught.exception))
+        self.assertIn("verdict FAIL", str(caught.exception))
+        self.assertEqual(self.logged_codes(), ["INSP-NO-RED-RECORD"])
+
+    def test_a_refused_handback_is_logged(self):
+        self.red()
+        with self.assertRaises(ValueError):
+            self.run_agent(handback=True, verdict="MAYBE", closing="Done.")
+        self.assertEqual(self.logged_codes(), ["INSP-HANDBACK-REFUSED"])
+
+    def test_an_unreadable_request_is_logged_as_not_recorded(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.run_agent(prompt="no request line here")
+        self.assertEqual(self.logged_codes(), ["INSP-NOT-RECORDED"])
+
+    def test_main_logs_an_incomplete_inspection(self):
+        with patch.object(ins.sys, "stdin", io.StringIO("not json")), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ins.main()
+        self.assertEqual(self.logged_codes(), ["INSP-INCOMPLETE"])
+
+    def test_a_stop_with_a_bad_report_is_logged_once_as_incomplete(self):
+        self.red()
+        with self.assertRaises(ValueError):
+            self.run_agent(report="{}")
+        self.assertEqual(self.logged_codes(), ["INSP-INCOMPLETE"])
+
+    def test_an_indexing_failure_is_logged(self):
+        self.red()
+        (self.root / "almnc.db").write_text("", encoding="utf-8")
+        with patch("getalmnc.store.Store", side_effect=RuntimeError("no database")), contextlib.redirect_stderr(io.StringIO()):
+            self.run_agent()
+        self.assertEqual(self.logged_codes(), ["INSP-NOT-INDEXED"])
+
+    def test_a_lesson_failure_is_logged(self):
+        with patch.object(ins, "file_lesson", side_effect=RuntimeError("boom")), contextlib.redirect_stderr(io.StringIO()):
+            self.run_agent(verdict="FAIL", findings=[FINDING])
+        self.assertEqual(self.logged_codes(), ["INSP-LESSON-FAILED"])
 
     def test_a_handback_records_and_the_closing_text_does_not_error(self):
         self.red()
@@ -305,15 +386,52 @@ class InspectorContract(Contract, unittest.TestCase):
 
 
 class DispatchAskTest(unittest.TestCase):
-    def dispatch(self, agent, line, count):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, ALMNC_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.root = Path(tmp.name)
+
+    def red(self):
+        (self.root / "reviews").mkdir(exist_ok=True)
+        (self.root / "reviews" / (HEAD + ".red")).write_text("red", encoding="utf-8")
+
+    def dispatch(self, agent, line, count, red=True):
         import io, contextlib
+        if red:
+            self.red()
         out = io.StringIO()
-        with patch.object(ins, "review_state", lambda head, cwd=None: count), patch.object(ins, "full_sha", lambda sha, cwd=None: sha),                 patch.object(ins, "git_out", lambda *a: types.SimpleNamespace(returncode=0)), \
-                patch.object(ins, "saved", side_effect=ValueError), patch.object(ins, "mode_file", lambda e: Path(tempfile.mkdtemp()) / "m.json"), \
-                contextlib.redirect_stdout(out):
+        with patch.object(ins, "review_state", lambda head, cwd=None: count), patch.object(ins, "full_sha", lambda sha, cwd=None: sha),                 patch.object(ins, "git_out", lambda *a: types.SimpleNamespace(returncode=0)),                 patch.object(ins, "saved", side_effect=ValueError), patch.object(ins, "mode_file", lambda e: Path(tempfile.mkdtemp()) / "m.json"),                 contextlib.redirect_stdout(out):
             ins.hook(dict(hook_event_name="PreToolUse", tool_name="Agent", session_id="s", cwd=".",
                           tool_input={"subagent_type": agent, "prompt": line + "\nPacket"}))
         return out.getvalue()
+
+    def logged(self):
+        log = self.root / "logs" / "requests.jsonl"
+        rows = [json.loads(row) for row in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+        return [r for r in rows if r.get("kind") == "error"]
+
+    def test_a_dispatch_without_a_red_record_is_refused_and_logged(self):
+        for agent, line in (("almnc:reviewer", f"REVIEW {BASE} {HEAD}"), ("reviewer", f"REVIEW {BASE} {HEAD}"),
+                            ("almnc:inspector", f"INSPECT example/app#7 {BASE} {HEAD}")):
+            before = len(self.logged())
+            with self.assertRaises(ValueError) as caught:
+                self.dispatch(agent, line, 0, red=False)
+            self.assertEqual(str(caught.exception),
+                             f"Run `almnc red-check {BASE}` on HEAD first (the verifier does this): no red record for {HEAD[:7]}.")
+            rows = self.logged()[before:]
+            self.assertEqual([r["where"] for r in rows], ["INSP-NO-RED-RECORD"])
+            self.assertIn(line, rows[0]["error"])
+
+    def test_a_refused_dispatch_is_logged_once_by_main(self):
+        event = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": "s", "cwd": ".",
+                 "tool_input": {"subagent_type": "almnc:reviewer", "prompt": f"REVIEW {BASE} {HEAD}\nPacket"}}
+        with patch.object(ins, "full_sha", lambda sha, cwd=None: sha), patch.object(ins.sys, "stdin", io.StringIO(json.dumps(event))),                 contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            ins.main()
+        self.assertEqual(caught.exception.code, 2)
+        self.assertEqual([r["where"] for r in self.logged()], ["INSP-NO-RED-RECORD"])
 
     def test_a_reviewer_dispatch_never_asks_whatever_the_count(self):
         for count in (0, 1, None):
