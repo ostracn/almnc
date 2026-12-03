@@ -22,10 +22,8 @@
         "mcp__almnc__memory_projects",
         "mcp__almnc__memory_handover",
         "mcp__almnc__memory_user_messages",
-        "mcp__almnc__memory_pins",
         "mcp__almnc__library_find",
-        "mcp__almnc__errors",
-        "mcp__almnc__memory_runbook_add"
+        "mcp__almnc__errors"
       ]
     },
     "artisan": {
@@ -44,7 +42,6 @@
         "mcp__almnc__memory_projects",
         "mcp__almnc__memory_handover",
         "mcp__almnc__memory_user_messages",
-        "mcp__almnc__memory_pins",
         "mcp__almnc__library_find",
         "mcp__almnc__errors"
       ]
@@ -73,7 +70,6 @@
         "mcp__almnc__memory_projects",
         "mcp__almnc__memory_handover",
         "mcp__almnc__memory_user_messages",
-        "mcp__almnc__memory_pins",
         "mcp__almnc__library_find",
         "mcp__almnc__errors"
       ]
@@ -95,10 +91,8 @@
         "mcp__almnc__memory_projects",
         "mcp__almnc__memory_handover",
         "mcp__almnc__memory_user_messages",
-        "mcp__almnc__memory_pins",
         "mcp__almnc__library_find",
-        "mcp__almnc__errors",
-        "mcp__almnc__memory_runbook_add"
+        "mcp__almnc__errors"
       ]
     },
     "inspector": {
@@ -116,7 +110,6 @@
         "mcp__almnc__memory_projects",
         "mcp__almnc__memory_handover",
         "mcp__almnc__memory_user_messages",
-        "mcp__almnc__memory_pins",
         "mcp__almnc__library_find",
         "mcp__almnc__errors"
       ]
@@ -135,7 +128,6 @@
         "mcp__almnc__memory_projects",
         "mcp__almnc__memory_handover",
         "mcp__almnc__memory_user_messages",
-        "mcp__almnc__memory_pins",
         "mcp__almnc__library_find",
         "mcp__almnc__errors",
         "mcp__almnc__memory_review"
@@ -154,7 +146,6 @@
         "mcp__almnc__memory_projects",
         "mcp__almnc__memory_handover",
         "mcp__almnc__memory_user_messages",
-        "mcp__almnc__memory_pins",
         "mcp__almnc__library_find",
         "mcp__almnc__errors"
       ]
@@ -174,7 +165,6 @@
         "mcp__almnc__memory_projects",
         "mcp__almnc__memory_handover",
         "mcp__almnc__memory_user_messages",
-        "mcp__almnc__memory_pins",
         "mcp__almnc__library_find",
         "mcp__almnc__errors"
       ]
@@ -195,10 +185,8 @@
         "mcp__almnc__memory_projects",
         "mcp__almnc__memory_handover",
         "mcp__almnc__memory_user_messages",
-        "mcp__almnc__memory_pins",
         "mcp__almnc__library_find",
-        "mcp__almnc__errors",
-        "mcp__almnc__memory_runbook_add"
+        "mcp__almnc__errors"
       ]
     },
     "surveyor": {
@@ -215,7 +203,6 @@
         "mcp__almnc__memory_projects",
         "mcp__almnc__memory_handover",
         "mcp__almnc__memory_user_messages",
-        "mcp__almnc__memory_pins",
         "mcp__almnc__library_find",
         "mcp__almnc__errors"
       ]
