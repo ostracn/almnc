@@ -104,6 +104,17 @@ class BarePush(unittest.TestCase):
                 self.assertEqual(code, 2, (command, repo))
                 self.assertIn(REASON, err)
 
+    def test_upper_case_subcommand_and_flags_still_block_a_bare_push_on_main(self):
+        for command in ("GIT PUSH", "Git Push origin", "GIT --GIT-DIR=.git PUSH", "git push --REPO r origin"):
+            self.assertEqual(run(command, cwd=self.on_main)[0], 2, command)
+        self.assertEqual(run("GIT PUSH", cwd=self.on_feature), (0, ""))
+
+    def test_the_raw_git_directory_pattern_is_case_insensitive(self):
+        sys.path.insert(0, SCRIPTS)
+        self.addCleanup(sys.path.remove, SCRIPTS)
+        import merge_guard
+        self.assertIsNotNone(merge_guard.RAW_GIT_DIRECTORY.search('GIT -C "x" push'))
+
     def test_bare_push_on_other_branch_is_allowed(self):
         for command in ("git push", "git push origin", "git push --force-with-lease"):
             self.assertEqual(run(command, cwd=self.on_feature), (0, ""), command)

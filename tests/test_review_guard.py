@@ -98,6 +98,18 @@ class ReviewsGuardAudit(unittest.TestCase):
                         "cd ~/.almnc && python -c \"import shutil; shutil.rmtree('reviews')\""):
             self.blocked("Bash", {"command": command})
 
+    def test_a_cd_followed_by_a_background_subshell_or_backtick_operator_is_blocked(self):
+        for command in ("cd ~/.almnc & rm -r reviews", "(cd ~/.almnc && rm -r reviews)",
+                        "x=`cd ~/.almnc; rm -r reviews`"):
+            self.blocked("Bash", {"command": command})
+
+    def test_the_cd_check_is_case_insensitive_on_its_own(self):
+        sys.path.insert(0, SCRIPTS)
+        self.addCleanup(sys.path.remove, SCRIPTS)
+        import reviews_guard
+        self.assertTrue(reviews_guard._enters_almnc_home_then_reviews("CD ~/.almnc && rm -r reviews"))
+        self.assertTrue(reviews_guard._enters_almnc_home_then_reviews("cd ~/.almnc && rm -r REVIEWS"))
+
     def test_a_tilde_path_is_expanded_in_edit_and_write(self):
         target = "~/.almnc/reviews/" + "b" * 40
         self.blocked("Write", {"file_path": target, "content": "{}"})

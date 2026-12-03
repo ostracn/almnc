@@ -57,6 +57,10 @@ class LeadDelegates(unittest.TestCase):
                         "cat f | tee tests/t.py", "cp /tmp/x src/m.py"):
             self.assertEqual(self.pre_tool("Bash", {"command": command})[0], 2, command)
 
+    def test_upper_case_in_place_and_target_directory_flags_are_denied(self):
+        for command in ("sed -I s/a/b/ src/m.py", "SED -I s/a/b/ tests/t.py", "CP -T src x", "cp -T tests x"):
+            self.assertEqual(self.pre_tool("Bash", {"command": command})[0], 2, command)
+
     def test_shell_reads_and_other_writes_are_allowed(self):
         for command in ("cat src/m.py", "grep -rn x src tests", "git status", "python -m json.tool x.json",
                         f"echo x > {self.scratch / 'o.txt'}", "echo x > notes.txt", "sed -i 's/a/b/' README.md"):
