@@ -250,7 +250,9 @@ def call(ctx, body, timeout=TIMEOUT, seen=None):
         if seen is not None:
             seen["status"] = resp.status
         if getattr(ctx, "cfg", None) and accounts.is_limit(resp.status, data, resp.getheader):
-            accounts.mark(ctx.cfg, headers["authorization"][7:].strip(), accounts.reset_at(ctx.cfg, resp.getheader, data))
+            token = headers.get("authorization", "")[7:].strip()
+            if token:
+                accounts.mark(ctx.cfg, token, accounts.reset_at(ctx.cfg, resp.getheader, data))
         elif resp.status in PAUSE_ON:
             store.put("summary:pause", time.time() + PAUSE_SECONDS)
         if resp.status != 200:
