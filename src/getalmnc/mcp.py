@@ -93,6 +93,9 @@ TOOLS = [
          "since": {"type": "string", "description": "How far back: 30m, 24h or 7d (default 24h)"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 100}}}},
 ]
+for _tool in TOOLS:
+    if _tool["name"] != "memory_review":
+        _tool["annotations"] = {"readOnlyHint": True}
 
 
 # Claude Code adds this to its system prompt when the server connects, so it is constant and stays cached.
