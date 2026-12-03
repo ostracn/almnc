@@ -284,8 +284,9 @@ def repo_relative(path, root):
         p = p[2:]
     if not (p.startswith("/") or re.match(r"[A-Za-z]:/", p)):
         return p
+    p = slashed(os.path.realpath(p))
     for base in ([root] if isinstance(root, str) else root or []):
-        prefix = base.rstrip("/") + "/"
+        prefix = slashed(os.path.realpath(base)).rstrip("/") + "/"
         if os.path.normcase(p).startswith(os.path.normcase(prefix)):
             return p[len(prefix):]
     return None
