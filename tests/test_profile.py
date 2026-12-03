@@ -124,6 +124,13 @@ class ClaudeMdTest(unittest.TestCase):
         self.assertNotIn("Logbook", text)
         self.assertNotIn("<!--", text)
 
+    def test_a_heading_that_only_contains_an_off_name_stays(self):
+        folder = temp()
+        (folder / "CLAUDE.md").write_text("# Logbooks and shelves\n\nkeep me\n\n## Logbook (shared memory)\n\ngone\n", encoding="utf-8")
+        text = profile.claude_md(folder, CFG)
+        self.assertIn("keep me", text)
+        self.assertNotIn("gone", text)
+
     def test_no_file_no_text(self):
         self.assertEqual(profile.claude_md(temp(), CFG), "")
 
