@@ -2,7 +2,7 @@
 name: scaffold
 description: Sonnet agent. Turns repeated agent lessons into lasting harness fixes (an agent file, skill, hook or setting), graded with evals; use when an agent's lessons reach 5 or one keeps repeating, or agent runs are slow or unreliable.
 model: sonnet
-tools: Read, Grep, Glob, Bash, Edit, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors, mcp__almnc__memory_runbook_add
+tools: Read, Grep, Glob, Bash, Edit, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors
 effort: medium
 autoCompactWindow: 113000
 ---

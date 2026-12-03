@@ -735,8 +735,7 @@ The architect in PLAN mode assigns each builder a verifiable change and exclusiv
 Except for the builder, shipped agents can use Skill, native file reads and search, and the Almnc MCP
 read tools. Use Grep and Read for source; code_history and code_related stay
 available for file history and dependency lookup.
-Implementation agents may record verified fixes with memory_runbook_add. The
-lead manages pins and Opus review verdicts. The generated profile allows the
+The lead manages pins and Opus review verdicts. The generated profile allows the
 named Almnc tools when memory tools are enabled. User ask and deny rules
 still apply. A new Almnc launch regenerates the profile.
 The optional memory.review_gate Stop hook is off by default.

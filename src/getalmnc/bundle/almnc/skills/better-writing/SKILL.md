@@ -46,7 +46,7 @@ Pick one name for each object and use it everywhere. "Project" and "workspace" f
 
 ## Code comments
 
-Write no comments or docstrings in code. The why goes in the commit body and, for a fix, the runbook. Keep only licence headers and tool markers (`noqa`, `type:`).
+Write no comments or docstrings in code. The why goes in the commit body. Keep only licence headers and tool markers (`noqa`, `type:`).
 
 ## Commit bodies
 
