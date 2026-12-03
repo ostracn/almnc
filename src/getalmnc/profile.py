@@ -116,7 +116,7 @@ def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
         gate = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmnc review-gate', "timeout": 10}
         out["hooks"] = {**out.get("hooks", {}), "Stop": [*out.get("hooks", {}).get("Stop", []), {"hooks": [gate]}]}
     if cfg["memory"]["enabled"]:  # a systemMessage is shown to the person only, so the prompt bytes are untouched
-        show = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner --session', "timeout": 10}
+        show = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner', "timeout": 10}
         out["hooks"] = {**out.get("hooks", {}), "SessionStart": [*out.get("hooks", {}).get("SessionStart", []), {"matcher": "startup|resume|clear|compact", "hooks": [show]}]}
     books = cfg.get("playbooks") or {}
     if books.get("enabled", True) and books.get("enforce", True):  # no Playbook plugin runs under Almnc, and enforce needs this hook

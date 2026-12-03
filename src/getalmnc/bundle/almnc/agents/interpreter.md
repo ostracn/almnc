@@ -2,7 +2,7 @@
 name: interpreter
 description: Haiku agent. Analyzes conversation transcripts to find behaviors worth preventing with hooks; use when deciding which hooks to write.
 model: haiku
-tools: Read, Grep, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors
+tools: Read, Grep, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__library_find, mcp__almnc__errors
 effort: high
 autoCompactWindow: 113000
 ---

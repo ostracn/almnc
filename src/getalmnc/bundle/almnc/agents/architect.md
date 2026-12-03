@@ -2,7 +2,7 @@
 name: architect
 description: Sonnet agent with two modes. PLAN writes the failing tests from the lead's TDD plan, runs them red and writes builder briefs; DEBUG debugs defects a builder handed back, runs the tests and commits. Multi-file changes go to builders.
 model: sonnet
-tools: Read, Edit, Write, Bash, Grep, Glob, mcp__playbook__playbook_find, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors
+tools: Read, Edit, Write, Bash, Grep, Glob, mcp__playbook__playbook_find, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__library_find, mcp__almnc__errors
 effort: medium
 autoCompactWindow: 113000
 ---
