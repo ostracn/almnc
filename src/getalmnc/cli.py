@@ -52,10 +52,6 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc skill accept ITEM    stop the launch warning for this item at its current contents (`unaccept` undoes it)
   almnc pack list            the pack: third-party skills and plugins, each pinned to a commit
   almnc pack install [NAME]  install the pack's skills through the scan; plugins and programs are only shown
-  almnc playbook list|show|approve [--auto]|remove|path|run   recorded ways of doing repeated tasks, and their scripts
-  almnc playbook mine        find tasks you repeat in past sessions, no model (--days 30, --min 3)
-  almnc playbook compile     have one Claude Code session write the best repeat up as a playbook (--top N, --dry-run)
-  almnc playbook dedupe      merge playbooks that do the same route into one (--include-approved to touch approved ones)
   almnc code sync [--project P]    tie recorded edits to git commits
   almnc code history PATH [-n N]   the recorded changes to a file, newest first, with the exchange that made each
   almnc library list|show|forget   the prompt library: how past prompts were solved (list --project NAME; show ID; forget ID)
@@ -674,15 +670,6 @@ def _pack(rest):
     return skills.pack_install(entries, args.accept_caution, args.replace, out=_print)
 
 
-def _playbook(rest):
-    """`almnc playbook ...` is the getplaybook command, on Almnc's playbooks (a library of repeated prompts feeds its miner)."""
-    from getplaybook import cli as playbook_cli
-
-    from . import _pbind  # noqa: F401
-
-    return playbook_cli.main(rest)
-
-
 def _code(rest):
     from . import codemem
 
@@ -877,7 +864,7 @@ def _code_mode(rest):
 COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "red-check": _red_check, "review-count": _review_count, "inspect-result": _inspect_result, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "eval": _eval, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
-            "playbook": _playbook, "library": _library, "code": _code, "lessons": _lessons, "review-gate": _review_gate,
+            "library": _library, "code": _code, "lessons": _lessons, "review-gate": _review_gate,
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 
 

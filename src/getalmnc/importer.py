@@ -42,7 +42,7 @@ _GIT_C = re.compile(r"\bgit\s+(?:-[\w-]+\s+)*?-C\s+" + _ARG)
 def transcript_dirs(cfg, purpose) -> list:
     """The Claude Code config folder (with a projects/ folder of session files) a reader may use: $CLAUDE_CONFIG_DIR
     when set, else ~/.claude, the login Almnc runs with. `purpose` ("autoimport" or "import") is kept for callers;
-    both read the same folder. (The playbook miner's folders are getplaybook's: config.transcript_dirs.)"""
+    both read the same folder."""
     env = os.environ.get("CLAUDE_CONFIG_DIR") or ""
     return [Path(env).expanduser() if env else Path.home() / ".claude"]
 

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "getalmnc"
 version = "0.2.0"
-description = "A local proxy for Claude Code: smaller startup context and per-project memory, with nothing leaving your machine (stdlib only, plus its Playbook package)."
+description = "A local proxy for Claude Code: smaller startup context and per-project memory, with nothing leaving your machine (stdlib only)."
 readme = "README.md"
 requires-python = ">=3.13"
 license = "MIT"
@@ -21,7 +21,6 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Topic :: Software Development",
 ]
-dependencies = ["getplaybook @ git+https://github.com/vssehdave/Playbook@96d5816d693bbeafbf73aecedff4effa78ac3588"]
 
 [project.optional-dependencies]
 test = ["PyYAML>=6,<7"]

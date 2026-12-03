@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, urlsplit
 from . import accounts, autoimport, compact, config, keepalive
 from . import request as rq
 from . import sse
-from . import upstream
+from . import upstream, usage
 from .memory import redact
 from .report import Log, cache_marks, is_cold, log_error, sections
 
@@ -248,6 +248,48 @@ class Proxy:
         """When the lane's previous request started, from memory or else from before the last restart."""
         return self.last_seen.get(lane) or (self.state.get(f"seen:{lane}") if self.state is not None else None)
 
+    def track_usage(self, ctx, orig, reply, status, tee, record):
+        """Per-run usage, cache breaks and the 5-hour window. Observation only: a failure is logged, never raised."""
+        if self.state is None or ctx.kind != "messages":
+            return
+        try:
+            tokens = sum(v for k, v in (reply["usage"] if reply else {}).items()
+                         if k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+                         and isinstance(v, int))
+            if ctx.lane and ctx.thread in ("main", "sub") and reply and orig:
+                calls = [b.get("name") for b in rq.blocks(next((m for m in reversed(orig["messages"][:-1])
+                                                                if m.get("role") == "assistant"), None))
+                         if b.get("type") == "tool_use"]
+                turns = rq.human_turns(orig["messages"])
+                task = " ".join(redact(rq.human_text(orig["messages"][turns[0]])).split())[:80] if turns else ""
+                broke = usage.record(self.state, ctx.lane, reply["usage"], calls, task, "compaction" in ctx.stats)
+                if broke and ctx.thread == "main":
+                    record["cache_break"] = broke
+            limit = accounts.is_limit(status, tee)
+            if tokens or limit:
+                usage.window(self.state, self.account_name(ctx), time.time(), tokens, limit)
+        except Exception as exc:
+            log_error("usage", exc, ctx, self.log)
+
+    @staticmethod
+    def account_name(ctx):
+        return ctx.stats.get("login") or "main"
+
+    def forecast_note(self, ctx, sent, folder):
+        """`sent` with a usage line on the newest user message when the main thread is on pace to hit the limit."""
+        if self.state is None or ctx.kind != "messages" or ctx.thread != "main":
+            return sent
+        try:
+            line = usage.forecast(self.state, accounts.name(folder) if folder else "main", time.time())
+            if not line:
+                return sent
+            work = json.loads(sent)
+            usage.append_note(work["messages"], line)
+            return rq.dumps(work)
+        except Exception as exc:
+            log_error("usage", exc, ctx, self.log)
+            return sent
+
     def finish(self, ctx, orig, raw, sent, status, tee, started):
         reply = sse.parse(tee) if status == 200 and ctx.kind == "messages" and tee else None
         record = {"ts": round(started, 3), "ms": int((time.time() - started) * 1000), "kind": ctx.kind,
@@ -281,6 +323,7 @@ class Proxy:
             except Exception:
                 record.pop("cache", None)
         record.update(ctx.stats)
+        self.track_usage(ctx, orig, reply, status, tee, record)
         if orig and reply and len(orig["messages"]) <= 3 and orig.get("tools"):
             record["sections"] = sections(ctx.after or orig)
             if ctx.after:
@@ -717,6 +760,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         try:
             auth, used, folder = self._account(ctx)  # a login known to be out of usage is skipped from the start
             sent = self._rewarm(proxy, ctx, raw, sent, used)
+            if ctx:
+                sent = proxy.forecast_note(ctx, sent, folder)
             resp = self._send(sent, identity=ctx is not None, authorization=auth)
             if ctx and sent is not raw and (resp.status == 400 or (resp.status in ROUTE_REFUSED and "route" in ctx.stats)):
                 detail = resp.read()[:400].decode("utf-8", "replace")
@@ -853,8 +898,8 @@ def build(cfg=None) -> Proxy:
     """A proxy with every layer attached. Each layer reads its own on/off setting."""
     from .cheatsheet import CheatsheetLayer
     from .compact import CompactLayer
+    from .library_layer import LibraryLayer
     from .memory import Memory, MemoryLayer, ProjectLayer
-    from .playbook_layer import PlaybookLayer
     from .routing import RoutingLayer
     from .startup import AgentsLayer, ForceAgentsLayer, SkillsLayer, SubTtlLayer, ToolsLayer
     from .strip import StripLayer
@@ -868,6 +913,9 @@ def build(cfg=None) -> Proxy:
     store = Store(config.home() / "almnc.db")
     memory = Memory(store)  # opens state.db beside it
     migrate.rename_agent_prefix(memory)
+    dropped = migrate.drop_playbooks(memory, config.home())
+    if dropped:
+        print(f"Almnc: removed the playbook data: {', '.join(dropped)}", file=sys.stderr, flush=True)
     memory.prune(cfg["memory"]["keep_days"])
     from . import codemem
     codemem.start_sync(cfg, store)
@@ -879,7 +927,7 @@ def build(cfg=None) -> Proxy:
     # Routing comes after them: it prices the prefix as it will really be sent.
     # The cheatsheet comes after routing: it is chosen by the model the request goes out on.
     # The system prefix comes last of the rewriters: it moves what they leave, and must see their final text.
-    layers = [StripLayer(), ProjectLayer(memory), CompactLayer(memory), MemoryLayer(memory), PlaybookLayer(), SkillsLayer(), AgentsLayer(), ForceAgentsLayer(), ToolsLayer(), RoutingLayer(),
+    layers = [StripLayer(), ProjectLayer(memory), CompactLayer(memory), MemoryLayer(memory), LibraryLayer(), SkillsLayer(), AgentsLayer(), ForceAgentsLayer(), ToolsLayer(), RoutingLayer(),
               CheatsheetLayer(), SysPrefixLayer(), SubTtlLayer(), SummaryLayer(memory)]
     if cfg["cloud"]["auto"] is True:  # off adds nothing: no layer, no thread, no git; a hand-typed "false" is off too
         from .cloud import HandoffLayer

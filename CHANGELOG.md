@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed playbooks: the `almnc playbook` command, the playbook MCP server and hook, the `playbooks` settings, the `getplaybook` dependency and the playbook candidates in the prompt library. The library note is now put in by its own layer. Lessons are the one learning loop. On its next start Almnc deletes `~/.almnc/playbooks`, `auto.json` and `auto.key`.
 - Removed pins, goals and the /goal loop: the memory_pins, memory_pin_add and memory_pin_done tools, `almnc goal`, `almnc memory pins`/`pin-done`/`unpin` and the start-up hook's `--session` flag. The store migrates to version 3 and drops the pin and goal tables.
 - Removed the runbook tool and table; reviewer and inspector findings are now indexed and searchable, and recall lists past findings for a named file.
 - **The proxy decides when the main chat compacts.** `almnc` sets Claude Code's

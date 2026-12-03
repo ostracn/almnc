@@ -6,7 +6,7 @@ import threading
 import time
 from pathlib import Path
 
-from getplaybook.text import redact
+from .text import redact
 
 from . import config
 from .cheatsheet import family

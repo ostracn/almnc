@@ -2,11 +2,10 @@ import json
 import unittest
 
 import test_library as tl
-from helpers import Rig, playbook
-from test_playbook import Home, SetProject, body, human, make, said
+from helpers import Home, Rig, SetProject, body, human, said
 from getalmnc import library
 from getalmnc import request as rq
-from getalmnc.playbook_layer import PlaybookLayer
+from getalmnc.library_layer import LibraryLayer
 
 PROMPT = "Make the x test pass in the proxy"
 TYPED = "Make the x test pass in the proxy please"
@@ -27,7 +26,7 @@ class NoteCase(tl.LibraryCase, Home):
         self.sessions = 0
 
     def rig(self, **overrides):
-        rig = Rig(layers=[SetProject(self.key), PlaybookLayer()], store=self.store, state=self.state, overrides=overrides or None)
+        rig = Rig(layers=[SetProject(self.key), LibraryLayer()], store=self.store, state=self.state, overrides=overrides or None)
         self.addCleanup(rig.close)
         return rig
 
@@ -44,7 +43,7 @@ class NoteCase(tl.LibraryCase, Home):
 
 
 class NoteTest(NoteCase):
-    def test_a_matching_typed_prompt_gets_the_note_in_the_playbook_slot(self):
+    def test_a_matching_typed_prompt_gets_the_note_in_the_note_slot(self):
         self.solved()
         sent = self.send(self.rig(), human(TYPED))
         (text,) = notes(sent)
@@ -82,17 +81,6 @@ class NoteTest(NoteCase):
         raw = json.dumps(body(human(TYPED))).encode()
         rig.messages(raw, extra=AGENT)
         self.assertEqual(rig.upstream.requests[-1]["body"], raw)
-        self.assertEqual(self.rows()[0]["uses"], 1)
-
-    def test_absent_when_a_playbook_matched(self):
-        asked = "please send the weekly report for the team"
-        self.solved(asked)
-        self.assertEqual(len(notes(self.send(self.rig(), human(asked)))), 1)  # the control
-        playbook.save(make())
-        playbook.approve("weekly-report")
-        sent = self.send(self.rig(), human(asked))
-        self.assertEqual(notes(sent), [])
-        self.assertIn("Almnc playbook", json.dumps(sent))
         self.assertEqual(self.rows()[0]["uses"], 1)
 
     def test_a_pasted_block_does_not_match(self):
@@ -157,10 +145,6 @@ class NoteTest(NoteCase):
         near = "fix the parser test in the proxy and update the docs"  # 4 of the stored prompt's 8 words: 0.5
         self.assertEqual(notes(self.send(self.rig(), human(near))), [])
         self.assertEqual(len(notes(self.send(self.rig(**{"library.threshold": 0.4}), human(near)))), 1)
-
-    def test_with_playbooks_off_the_library_still_speaks(self):
-        self.solved()
-        self.assertEqual(len(notes(self.send(self.rig(**{"playbooks.enabled": False}), human(TYPED)))), 1)
 
 
 def words(count, start=0, tail=""):

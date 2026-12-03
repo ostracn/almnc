@@ -12,7 +12,6 @@ from getalmnc import config, profile
 
 CFG = copy.deepcopy(config.DEFAULTS)
 CFG["memory"].update(review_gate=False, banner=False)  # these tests are about the user's own hooks
-CFG["playbooks"]["enforce"] = False
 SESSION_COMMAND = f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner'
 USER = {
     "model": "opus",
@@ -73,16 +72,6 @@ class SettingsTest(unittest.TestCase):
         cfg["memory"]["enabled"] = False
         self.assertNotIn("hooks", profile.curated_settings({"model": "x"}, cfg))
         cfg["memory"].update(enabled=True, tools=False)  # the verdict is filed by a memory tool: no tool, no gate
-        self.assertEqual(set(profile.curated_settings({"model": "x"}, cfg)["hooks"]), {"SessionStart"})
-
-    def test_the_playbook_enforce_hook_is_added_as_a_pre_tool_use_hook(self):
-        cfg = copy.deepcopy(CFG)
-        cfg["playbooks"]["enforce"] = True
-        pre = profile.curated_settings(USER, cfg)["hooks"]["PreToolUse"]
-        self.assertEqual(pre[0], USER["hooks"]["PreToolUse"][0])  # the user's own stay first, the Logbook one is still left out
-        self.assertEqual(len(pre), 2)
-        self.assertTrue(pre[-1]["hooks"][0]["command"].endswith("-m getplaybook hook pre-tool-use"))
-        cfg["playbooks"]["enabled"] = False
         self.assertEqual(set(profile.curated_settings({"model": "x"}, cfg)["hooks"]), {"SessionStart"})
 
     def test_a_hidden_banner_still_registers_native_sessions_for_memory(self):

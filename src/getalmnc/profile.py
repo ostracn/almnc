@@ -118,10 +118,6 @@ def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
     if cfg["memory"]["enabled"]:  # a systemMessage is shown to the person only, so the prompt bytes are untouched
         show = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner', "timeout": 10}
         out["hooks"] = {**out.get("hooks", {}), "SessionStart": [*out.get("hooks", {}).get("SessionStart", []), {"matcher": "startup|resume|clear|compact", "hooks": [show]}]}
-    books = cfg.get("playbooks") or {}
-    if books.get("enabled", True) and books.get("enforce", True):  # no Playbook plugin runs under Almnc, and enforce needs this hook
-        deny = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getplaybook hook pre-tool-use', "timeout": 10}
-        out["hooks"] = {**out.get("hooks", {}), "PreToolUse": [*out.get("hooks", {}).get("PreToolUse", []), {"matcher": "*", "hooks": [deny]}]}
     if md_path:  # the filtered CLAUDE.md is read from the profile folder instead: do not read the original too
         home_md = Path.home() / ".claude" / "CLAUDE.md"
         extra = [] if home_md == user_dir() / "CLAUDE.md" else [home_md.as_posix()]

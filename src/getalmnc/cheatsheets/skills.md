@@ -14,7 +14,3 @@ apply, and load them before you start. Say in one line which you used.
 - A skill that changes a lot without supervision (a clean-up of a whole
   codebase, unattended improvements on a branch): start it only when the owner
   has asked for that outcome in words, and on a clean branch.
-- When a note says an Almnc playbook matches the request, follow it, and
-  where it has an approved script run that with `playbook_run` and do not redo
-  the steps by hand. At the end of a multi-step task that will come up again,
-  record it with the `playbook` skill.

@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 15
     env:
       CLOUD: test_cloud
-      MEMORY: test_codemem test_compact test_memory test_playbook
+      MEMORY: test_codemem test_compact test_memory
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import accounts, codemem, lessons, profile, report
+from . import accounts, codemem, lessons, profile, report, usage
 from .memory import SHOWN_STATUS, MemoryLayer, clean
 from .status import STATUSES
 
@@ -452,6 +452,8 @@ class SummaryLayer:
         own = self.memory.convo_of(ctx.lane)
         if own:
             try:
+                for child in self.memory.store.run("select id from convo where parent = ?", (own["id"],)):
+                    usage.score(self.memory, child["id"])
                 lessons.distil(self.memory, ctx, orig, own["id"])
             except Exception as exc:  # lessons are extra: this turn's summaries still run
                 report.log_error("lessons", exc, ctx)

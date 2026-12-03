@@ -105,4 +105,4 @@ Before finalizing a growth log entry:
 
 ## Storage
 
-Almnc memory already keeps every conversation, so do not keep a separate notes or journal file. Before writing an entry, run `memory_search` for the root cause (the merge check in Rule 2). Put the entry in the conversation's final answer. When it is a repeatable procedure rather than a lesson, save it with `playbook_save` (check `playbook_find` first).
+Almnc memory already keeps every conversation, so do not keep a separate notes or journal file. Before writing an entry, run `memory_search` for the root cause (the merge check in Rule 2). Put the entry in the conversation's final answer.

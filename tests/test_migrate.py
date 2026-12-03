@@ -12,7 +12,7 @@ from unittest import mock
 from getalmnc import config, migrate
 from getalmnc.memory import Memory, SCHEMA
 from getalmnc.project import Projects
-from getalmnc.store import Store
+from getalmnc.store import State, Store
 
 
 class FakeHome(unittest.TestCase):
@@ -246,3 +246,36 @@ class Concurrent(FakeHome):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DropPlaybooksTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="almnc-pb-"))
+        (self.root / "playbooks").mkdir()
+        (self.root / "playbooks" / "weekly.json").write_text("{}", encoding="utf-8")
+        (self.root / "auto.json").write_text("{}", encoding="utf-8")
+        (self.root / "auto.key").write_text("k", encoding="utf-8")
+        (self.root / "keep.txt").write_text("keep", encoding="utf-8")
+        self.store = Store(self.root / "a.db")
+        self.addCleanup(self.store.close)
+        self.memory = Memory(self.store, State(self.root / "state.db"))
+        state = self.memory.state
+        for key in ("playbook:lane:1:ab", "playbooknudge:lane:1", "playbookskip:lane:1", "playbookroute:lane:1:x",
+                    "playbooktaken:lane:1:n", "playbookfacts:lane:1"):
+            state.put(key, 1)
+        state.put("lesson:coder", [{"cause": "c", "sign": "s"}])
+
+    def test_the_playbook_data_is_removed_and_the_rest_kept(self):
+        removed = migrate.drop_playbooks(self.memory, self.root)
+        self.assertFalse((self.root / "playbooks").exists())
+        self.assertFalse((self.root / "auto.json").exists())
+        self.assertFalse((self.root / "auto.key").exists())
+        self.assertTrue((self.root / "keep.txt").exists())
+        self.assertEqual(self.memory.state.scan("playbook:", "playbooknudge:", "playbookskip:", "playbookroute:",
+                                                "playbooktaken:", "playbookfacts:"), {})
+        self.assertEqual(self.memory.state.get("lesson:coder"), [{"cause": "c", "sign": "s"}])
+        self.assertTrue(removed)
+
+    def test_a_second_run_removes_nothing(self):
+        migrate.drop_playbooks(self.memory, self.root)
+        self.assertFalse(migrate.drop_playbooks(self.memory, self.root))
