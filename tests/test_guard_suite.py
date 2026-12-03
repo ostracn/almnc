@@ -68,6 +68,13 @@ class SuiteGuard(unittest.TestCase):
                         "python -m unittest -v -k name"):
             self.assertEqual(run("Bash", command)[0], 2, command)
 
+    def test_upper_case_env_and_timeout_value_flags_do_not_hide_the_full_suite(self):
+        for command in ("env -U X pytest", "ENV -U X A=1 python -m unittest", "timeout -K 3 9 pytest",
+                        "timeout -S KILL 9 pytest"):
+            code, _, err = run("Bash", command)
+            self.assertEqual(code, 2, command)
+            self.assertIn("CI", err)
+
     def test_upper_case_and_exe_wrappers_do_not_hide_the_full_suite(self):
         for command in ("RTK pytest", "Env X=1 pytest", "timeout.exe 5 pytest", "RTK Bypass python -m unittest",
                         "TIMEOUT.EXE 5 ENV.EXE X=1 pytest"):

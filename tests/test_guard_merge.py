@@ -109,6 +109,12 @@ class BarePush(unittest.TestCase):
             self.assertEqual(run(command, cwd=self.on_main)[0], 2, command)
         self.assertEqual(run("GIT PUSH", cwd=self.on_feature), (0, ""))
 
+    def test_equals_form_git_global_options_still_block_a_bare_push_on_main(self):
+        for command in ("git --git-dir=.git push", "GIT --GIT-DIR=.git PUSH", "git --work-tree=. --namespace=n push",
+                        "git -c=x.y=z push"):
+            self.assertEqual(run(command, cwd=self.on_main)[0], 2, command)
+        self.assertEqual(run("git --git-dir=.git push", cwd=self.on_feature), (0, ""))
+
     def test_the_raw_git_directory_pattern_is_case_insensitive(self):
         sys.path.insert(0, SCRIPTS)
         self.addCleanup(sys.path.remove, SCRIPTS)
