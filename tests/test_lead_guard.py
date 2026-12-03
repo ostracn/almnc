@@ -57,6 +57,10 @@ class LeadDelegates(unittest.TestCase):
                         "cat f | tee tests/t.py", "cp /tmp/x src/m.py"):
             self.assertEqual(self.pre_tool("Bash", {"command": command})[0], 2, command)
 
+    def test_upper_case_in_place_and_target_directory_flags_are_denied(self):
+        for command in ("sed -I s/a/b/ src/m.py", "SED -I s/a/b/ tests/t.py", "CP -T src x", "cp -T tests x"):
+            self.assertEqual(self.pre_tool("Bash", {"command": command})[0], 2, command)
+
     def test_shell_reads_and_other_writes_are_allowed(self):
         for command in ("cat src/m.py", "grep -rn x src tests", "git status", "python -m json.tool x.json",
                         f"echo x > {self.scratch / 'o.txt'}", "echo x > notes.txt", "sed -i 's/a/b/' README.md"):
@@ -125,6 +129,43 @@ class LeadDelegates(unittest.TestCase):
     def test_the_lead_sheet_no_longer_licenses_self_editing(self):
         text = (ROOT / "src" / "getalmnc" / "cheatsheets" / "lead.md").read_text(encoding="utf-8")
         self.assertNotIn("yourself", text.split("## Build")[1].split("\n- At once")[0])
+
+
+class LeadAudit(unittest.TestCase):
+    setUp = LeadDelegates.setUp
+    pre_tool = LeadDelegates.pre_tool
+    edit = LeadDelegates.edit
+
+    def denied(self, command, tool="Bash"):
+        code, err = self.pre_tool(tool, {"command": command})
+        self.assertEqual((code, err.strip()), (2, DELEGATE), command)
+
+    def test_upper_and_mixed_case_paths_are_denied(self):
+        for parts in (("SRC", "x.py"), ("Tests", "t.py"), ("src", "PKG", "m.py")):
+            code, err = self.pre_tool("Edit", self.edit(self.repo.joinpath(*parts)))
+            self.assertEqual((code, err.strip()), (2, DELEGATE), parts)
+        self.denied(r"echo hi > SRC\x.py")
+        self.denied("Set-Content Tests/t.py hi", tool="PowerShell")
+
+    def test_interpreter_one_liners_and_heredocs_naming_src_or_tests_are_denied(self):
+        self.denied("python -c \"open('src/x.py', 'w').write('x')\"")
+        self.denied("node -e \"require('fs').writeFileSync('tests/t.js', 'x')\"")
+        self.denied("PYTHON -C \"open('SRC/x.py','w')\"")
+        self.denied("python - <<'EOF'\nopen('src/x.py', 'w').write('x')\nEOF")
+
+    def test_powershell_colon_syntax_and_cp_target_directory_are_denied(self):
+        self.denied("Set-Content -FilePath:src/x.py -Value hi", tool="PowerShell")
+        self.denied("cp -t src a.py")
+        self.denied("cp --target-directory=tests a.py")
+
+    def test_every_directory_change_command_moves_the_working_directory(self):
+        for move in ("Set-Location src", "sl src", "pushd src", "Push-Location src", "SET-LOCATION SRC"):
+            self.denied(f"{move}; echo hi > x.py", tool="PowerShell")
+
+    def test_safe_one_liners_and_other_directories_stay_allowed(self):
+        for command in ('python -c "print(1)"', 'node -e "console.log(2)"', "cp a.py docs", "echo hi > docs/x.py",
+                        "Set-Location docs; echo hi > x.py"):
+            self.assertEqual(self.pre_tool("Bash", {"command": command})[0], 0, command)
 
 
 if __name__ == "__main__":

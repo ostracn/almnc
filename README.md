@@ -575,7 +575,7 @@ weighting, since a plan counts usage its own way), the cold returns of each
 period (a request that came back after a pause longer than the shortest cache
 life it asked for) with the cache tokens they wrote, that as a share of the
 period's cache writes plus input, how many Almnc compacted
-(`compaction.on_cold`) and the estimated tokens that saved, and a cache line:
+(`compaction`) and the estimated tokens that saved, and a cache line:
 the share of input read from cache and the cache lives Claude Code asked for. `almnc report --json`
 carries the same under `meter`. The log records `cache` and `idle` per request.
 
@@ -1443,7 +1443,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `skills.always_full` | `[]` | Skill names or plugin prefixes ending in `:` never collapsed or dropped; `on_demand` still wins |
 | `skills.skill_window` | `3` | A skill stays in the listing only if one of the last this-many conversations of the same kind used it; `0` lists every skill |
 | `skills.on_demand` | `[]` | Skill names or plugin prefixes (`"interfaces:"`) never listed and never counted as used; they show in full when a message matches |
-| `startup.agent_chars` | `60` | Characters kept for a listed agent type (`0` leaves the agent list alone) |
+| `startup.agent_chars` | `160` | Characters kept for a listed agent type (`0` leaves the agent list alone) |
 | `startup.sub_skill_chars` | `0` | Description characters kept per listed skill in a sub-agent thread (`0`: names only; the full text shows on a match) |
 | `startup.sub_cold` | `["Agent", "Task"]` | Tools also deferred in sub-agent threads |
 | `startup.sub_ttl` | `"1h"` | Cache life of a sub-agent's tools and system prompt (`""` keeps the client's 5 minutes) |
@@ -1470,7 +1470,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `library.note_chars` | `800` | Most characters of that note |
 | `compaction.enabled` | `true` | Compact long conversations |
 | `compaction.target_tokens` | `40000` | Most the summary may take |
-| `compaction.on_cold` | `true` | A request that returns after its cache expired (a pause longer than its shortest cache ttl) is compacted from twice `target_tokens` instead of the trigger, since its prefix is rewritten anyway; sub-agents and long turns get the stubs |
 | `compaction.stub_over_tokens` | `1000` | Tool results over this many tokens are stubbed once `compaction.stub_after_calls` later tool calls exist |
 | `compaction.stub_after_calls` | `3` | Later tool calls a result must have behind it before it can be stubbed |
 | `routing.mode` | `"off"` | `"off"`, `"subagents"` or `"all"`: which requests get a chosen model |
@@ -1746,8 +1745,8 @@ outage, and not with a live Claude Code retry.
 - Corporate proxies must be plain `http://` ones with no login or a basic login. A company certificate
   that re-signs HTTPS is trusted only if you point to its file. That setup is
   tested with a fake proxy, not a real company network.
-- Tested on Windows with a Claude subscription login. The test suite also runs
-  on macOS and Linux, but live sessions there have not been tried.
+- Tested on Windows with a Claude subscription login. CI runs the test suite on Windows only (`.github/workflows/ci.yml`);
+  macOS and Linux have not been tried.
 - Claude Code's request format is not a published contract. Almnc looks for
   specific markers in it and leaves a request alone when they are missing, so a
   Claude Code update can reduce what it saves until Almnc catches up.

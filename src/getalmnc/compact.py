@@ -16,7 +16,6 @@ NO_TEXT = "(this result held no text, for example only an image, so nothing was 
 CLEARED_TEXT = "[Old tool result content cleared]"
 SUMMARY_TASK = "Your task is to create a detailed summary of the conversation"
 SUMMARY_HINT = "Earlier tool results and their details can be read back with memory_read by id, or found with memory_search."
-COLD_FLOOR = 1.5  # x target_tokens: a cold return is compacted from this size, since its prefix is rewritten anyway
 RETRY_AFTER = 40  # messages: a refused compaction is tried again after this much growth
 
 
