@@ -93,7 +93,12 @@ def _split_git(words):
     """Return (directory given by -C or None, the words after the git global options)."""
     directory = None
     rest = words[1:]
-    while rest and rest[0].startswith("-") and rest[0].lower() in GIT_VALUE_FLAGS and len(rest) > 1:
+    while rest and rest[0].startswith("-"):
+        if "=" in rest[0] and rest[0].partition("=")[0].lower() in GIT_VALUE_FLAGS:
+            rest = rest[1:]
+            continue
+        if rest[0].lower() not in GIT_VALUE_FLAGS or len(rest) < 2:
+            break
         if rest[0] == "-C":
             directory = rest[1] if directory is None else os.path.join(directory, rest[1])
         rest = rest[2:]

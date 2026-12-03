@@ -39,7 +39,7 @@ def _segments(command):
 
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # Options that take a separate value argument (e.g. `env -u NAME`, `timeout -s KILL`).
-ENV_VALUE_FLAGS = {"-u", "-C", "-S"}
+ENV_VALUE_FLAGS = {"-u", "-c", "-s"}
 TIMEOUT_VALUE_FLAGS = {"-s", "-k"}
 PYTEST_VALUE_FLAGS = {"-n", "--maxfail", "-p", "-W", "-c", "--rootdir"}
 
@@ -57,12 +57,12 @@ def _strip_wrappers(words):
         elif _name(head) == "env":
             words = words[1:]
             while words and (ASSIGNMENT.match(words[0]) or words[0].startswith("-")):
-                takes_value = words[0] in ENV_VALUE_FLAGS
+                takes_value = words[0].lower() in ENV_VALUE_FLAGS
                 words = words[2:] if takes_value else words[1:]
         elif _name(head) == "timeout":
             words = words[1:]
             while words and words[0].startswith("-"):
-                takes_value = words[0] in TIMEOUT_VALUE_FLAGS
+                takes_value = words[0].lower() in TIMEOUT_VALUE_FLAGS
                 words = words[2:] if takes_value else words[1:]
             words = words[1:]  # the duration
         else:
