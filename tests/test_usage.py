@@ -2,10 +2,14 @@ import os
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
 
-from getalmnc import usage
+import test_compact as tc
+
+from getalmnc import config, usage
 from getalmnc.memory import Memory
 from getalmnc.store import State, Store
+from getalmnc.summarize import SummaryLayer
 
 HOUR = 3600
 T0 = 1_800_000_000.0
@@ -198,6 +202,22 @@ class ScoreTest(Fresh):
         usage.score(self.memory, self.child)
         self.assertEqual(len(self.state.get("usagehist:reviewer")), 6)
         self.assertEqual(self.row()["review_note"].count("Usage:"), 1)
+
+    def test_a_summary_pass_on_the_conversation_appends_the_note_to_its_child_verdict(self):
+        self.review()
+        cfg = config.load()
+        cfg["memory"]["summary_model"] = "claude-haiku-5-5"
+        ctx = SimpleNamespace(cfg=cfg, state=self.state, headers={"authorization": "Bearer t"}, proxy=None,
+                              thread="main", lane="main-lane", project="p", session="s")
+        orig = {"model": "m", "system": [{"type": "text", "text": "You are Claude Code."}], "tools": tc.TOOLS,
+                "messages": [tc.human("fix the parser")]}
+        layer = SummaryLayer(self.memory)
+        try:
+            layer.observe(ctx, orig, {"stop_reason": "end_turn", "content": []})
+        finally:
+            for timer, _ in layer.pending.values():
+                timer.cancel()
+        self.assertTrue(self.row()["review_note"].startswith(self.VERDICT + "\nUsage: reviewer 412k tok"))
 
     def test_the_history_keeps_the_last_twenty(self):
         self.state.put("usagehist:reviewer", list(range(1, 21)))
