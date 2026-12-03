@@ -45,8 +45,8 @@ Start with `memory_search` on the change's files or subject and answer from memo
 
 Your final message is exactly one JSON object, with no text before or after it. A hook parses it whole.
 
-{"request": "<REVIEW BASE_SHA HEAD_SHA | INSPECT OWNER/REPO#N BASE_SHA HEAD_SHA>", "verdict": "PASS" or "FAIL", "findings": [{"path": "<file>", "line": <number>, "issue": "<what is wrong and what it breaks>"}], "sources": ["<paths you opened with Read or matched with Grep>"]}
+{"request": "<REVIEW BASE_SHA HEAD_SHA>", "verdict": "PASS" or "FAIL", "findings": [{"path": "<file>", "line": <number>, "issue": "<what is wrong and what it breaks>"}], "sources": ["<paths you opened with Read or matched with Grep>"]}
 
-Copy "request" verbatim from the REVIEW or INSPECT line that opens your brief. Every source must be a file you opened with Read or that Grep matched; a PASS needs at least one source among the files changed between base and head. A FAIL needs at least one finding; a PASS has findings [].
+Copy "request" verbatim from the REVIEW line that opens your brief. Every source must be a file you opened with Read or that Grep matched; a PASS needs at least one source among the files changed between base and head. A FAIL needs at least one finding; a PASS has findings [].
 
 Any open finding means FAIL. Report no finding you have not verified in the code, and never guess a line number.
