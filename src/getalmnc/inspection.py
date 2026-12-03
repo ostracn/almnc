@@ -263,15 +263,31 @@ def checkout_root(cwd):
     return slashed(out.stdout.strip()) if out.returncode == 0 and out.stdout.strip() else slashed(cwd)
 
 
+def worktree_roots(cwd, head):
+    try:
+        out = git_out(cwd, "worktree", "list", "--porcelain")
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if out.returncode:
+        return []
+    roots = []
+    for block in out.stdout.split("\n\n"):
+        fields = dict(line.split(" ", 1) for line in block.splitlines() if " " in line)
+        if fields.get("HEAD") == head and fields.get("worktree"):
+            roots.append(slashed(fields["worktree"]))
+    return roots
+
+
 def repo_relative(path, root):
     p = slashed(path)
     if p.startswith("./"):
         p = p[2:]
     if not (p.startswith("/") or re.match(r"[A-Za-z]:/", p)):
         return p
-    prefix = root.rstrip("/") + "/" if root else None
-    if prefix and os.path.normcase(p).startswith(os.path.normcase(prefix)):
-        return p[len(prefix):]
+    for base in ([root] if isinstance(root, str) else root or []):
+        prefix = base.rstrip("/") + "/"
+        if os.path.normcase(p).startswith(os.path.normcase(prefix)):
+            return p[len(prefix):]
     return None
 
 
@@ -302,7 +318,8 @@ def record(event, line, text):
         if not (config.home() / "reviews" / (full + ".red")).is_file():
             raise ValueError(f"Run `almnc red-check {base}` first: no red record for {full[:7]}.")
         changed = changed_files(base, full, event.get("cwd"))
-        if not any(same_file(source, path, root) for source in report["sources"] for path in changed):
+        roots = [root, *worktree_roots(event.get("cwd"), full)] if root else []
+        if not any(same_file(source, path, roots) for source in report["sources"] for path in changed):
             raise ValueError("No source read in this review matches the changed files of the PR.")
     files = sorted({repo_relative(finding["path"], root) or slashed(finding["path"]) for finding in findings})
     if not reviewer:

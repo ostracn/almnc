@@ -2,6 +2,7 @@ import types
 import json
 import os
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -150,6 +151,35 @@ class Contract:
         repo.mkdir()
         with self.assertRaisesRegex(ValueError, "changed files"):
             self.run_agent(read=str(self.root / "other" / "src" / "x.py"), cwd=str(repo))
+
+    def linked_worktree(self, commit_in_worktree):
+        repo = self.root / "repo"
+        repo.mkdir()
+        def git(cwd, *args):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+        git(repo, "init", "-q")
+        git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+        tree = self.root / "tree"
+        git(repo, "worktree", "add", "-q", "-b", "topic", str(tree))
+        if commit_in_worktree:
+            git(tree, "commit", "-q", "--allow-empty", "-m", "more")
+        self.head = git(tree, "rev-parse", "HEAD")
+        return repo, tree
+
+    def test_a_source_in_a_linked_worktree_at_the_head_matches_when_the_event_cwd_is_the_main_checkout(self):
+        repo, tree = self.linked_worktree(False)
+        self.red(self.head)
+        self.run_agent(read=str(tree / "src" / "x.py"), cwd=str(repo))
+        self.assertTrue(ins.has_review_pass(self.head))
+
+    def test_a_source_in_a_linked_worktree_at_another_commit_does_not_match(self):
+        repo, tree = self.linked_worktree(False)
+        self.red(self.head)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "later"],
+                       cwd=tree, check=True)
+        with self.assertRaisesRegex(ValueError, "changed files"):
+            self.run_agent(read=str(tree / "src" / "x.py"), cwd=str(repo))
 
     def test_findings_paths_are_stored_repo_relative(self):
         repo = self.root / "repo"
