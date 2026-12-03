@@ -130,18 +130,21 @@ def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
     return out
 
 
+def _names_word(names, text): return any(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", text, re.I) for n in names)
+
+
 def drop_sections(text: str, names) -> str:
     """Markdown without the sections whose heading names one of `names` (up to the next heading of the same or a higher level)."""
     out, skip = [], 0
     for line in text.splitlines():
-        if re.match(r"\s*<!--.*-->\s*$", line) and any(n.lower() in line.lower() for n in names):
+        if re.match(r"\s*<!--.*-->\s*$", line) and _names_word(names, line):
             continue  # a marker such as <!-- logbook:start -->
         head = re.match(r"(#+)\s+(.*)", line)
         if head:
             level = len(head.group(1))
             if skip and level <= skip:
                 skip = 0
-            if not skip and any(n.lower() in head.group(2).lower() for n in names):
+            if not skip and _names_word(names, head.group(2)):
                 skip = level
         if not skip:
             out.append(line)
