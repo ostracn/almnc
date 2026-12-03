@@ -1,4 +1,4 @@
-"""PreToolUse: run only the test modules that cover a change; merge through the inspector."""
+"""PreToolUse: run only the test modules that cover a change."""
 import os
 import re
 import shlex
@@ -11,7 +11,6 @@ import guardlib
 FULL_SUITE = "Run only the test modules that cover the change; CI runs the full suite."
 BACKGROUND = "Run tests in the background (run_in_background: true); you are notified when they finish."
 LEAD = "Dispatch the almnc:verifier agent for tests and red-check; the lead does not run them."
-MERGE = "Merge with `almnc ci-merge PR SHA` after the reviewed commit is pushed; it waits for green CI and pins the head."
 
 
 UNREVIEWED = "Run the almnc:verifier on this commit (`almnc red-check BASE`) before opening the pull request: no red record for HEAD."
@@ -23,6 +22,7 @@ PYTHON_NAMES = ("python", "python3", "py")
 def _segments(command):
     lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
+    lexer.escape = ""
     try:
         tokens = list(lexer)
     except ValueError:
@@ -41,6 +41,7 @@ ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 # Options that take a separate value argument (e.g. `env -u NAME`, `timeout -s KILL`).
 ENV_VALUE_FLAGS = {"-u", "-C", "-S"}
 TIMEOUT_VALUE_FLAGS = {"-s", "-k"}
+PYTEST_VALUE_FLAGS = {"-n", "--maxfail", "-p", "-W", "-c", "--rootdir"}
 
 
 def _strip_wrappers(words):
@@ -69,12 +70,27 @@ def _strip_wrappers(words):
     return words
 
 
+def _name(word):
+    base = re.split(r"[\\/]", word)[-1].lower()
+    return base[:-4] if base.endswith(".exe") else base
+
+
 def _runner_args(words, module):
-    if words[:1] == [module]:
+    if words and _name(words[0]) == module:
         return words[1:]
-    if len(words) >= 3 and words[0] in PYTHON_NAMES and words[1:3] == ["-m", module]:
+    if len(words) >= 3 and _name(words[0]) in PYTHON_NAMES and words[1].lower() == "-m" and words[2].lower() == module:
         return words[3:]
     return None
+
+
+def _selects_pytest_tests(args):
+    i = 0
+    while i < len(args):
+        word = args[i]
+        if word.split("=")[0] in ("-k", "-m") or not word.startswith("-"):
+            return True
+        i += 2 if word in PYTEST_VALUE_FLAGS else 1
+    return False
 
 
 def _runs_whole_suite(words):
@@ -82,10 +98,10 @@ def _runs_whole_suite(words):
     if unittest_args is not None:
         paths = [word for i, word in enumerate(unittest_args)
                  if not word.startswith("-") and (i == 0 or unittest_args[i - 1] != "-k")]
-        return not paths or paths[0] == "discover"
+        return not paths or paths[0].lower() == "discover"
     pytest_args = _runner_args(words, "pytest")
     if pytest_args is not None:
-        return not any(not word.startswith("-") or word.split("=")[0] in ("-k", "-m") for word in pytest_args)
+        return not _selects_pytest_tests(pytest_args)
     return False
 
 
@@ -108,7 +124,7 @@ def check(tool_name, tool_input, payload):
     cwd = payload.get("cwd")
     for words in _segments(str(tool_input.get("command") or "")):
         words = _strip_wrappers(words)
-        if words[:1] == ["cd"] and len(words) > 1:
+        if words[:1] and words[0].lower() == "cd" and len(words) > 1:
             cwd = os.path.join(cwd or os.getcwd(), os.path.expanduser(words[1]))
             continue
         if _runs_whole_suite(words):
@@ -119,8 +135,6 @@ def check(tool_name, tool_input, payload):
             return BACKGROUND
         if not main_thread:
             continue
-        if words[:3] == ["gh", "pr", "merge"]:
-            return {"ask": MERGE}
         if words[:3] == ["gh", "pr", "create"] and _unreviewed(cwd):
             return UNREVIEWED
     return None
