@@ -1,0 +1,234 @@
+{
+  "never": [
+    "git push",
+    "gh pr merge"
+  ],
+  "agents": {
+    "architect": {
+      "tools": [
+        "Read",
+        "Edit",
+        "Write",
+        "Bash",
+        "Grep",
+        "Glob",
+        "mcp__playbook__playbook_find",
+        "Skill",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read",
+        "mcp__almnc__code_history",
+        "mcp__almnc__code_related",
+        "mcp__almnc__memory_list",
+        "mcp__almnc__memory_projects",
+        "mcp__almnc__memory_handover",
+        "mcp__almnc__memory_user_messages",
+        "mcp__almnc__memory_pins",
+        "mcp__almnc__library_find",
+        "mcp__almnc__errors",
+        "mcp__almnc__memory_runbook_add"
+      ]
+    },
+    "artisan": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Edit",
+        "Write",
+        "Skill",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read",
+        "mcp__almnc__code_history",
+        "mcp__almnc__code_related",
+        "mcp__almnc__memory_list",
+        "mcp__almnc__memory_projects",
+        "mcp__almnc__memory_handover",
+        "mcp__almnc__memory_user_messages",
+        "mcp__almnc__memory_pins",
+        "mcp__almnc__library_find",
+        "mcp__almnc__errors"
+      ]
+    },
+    "builder": {
+      "tools": [
+        "Read",
+        "Edit",
+        "Write",
+        "Bash",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read"
+      ]
+    },
+    "explore": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Skill",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read",
+        "mcp__almnc__code_history",
+        "mcp__almnc__code_related",
+        "mcp__almnc__memory_list",
+        "mcp__almnc__memory_projects",
+        "mcp__almnc__memory_handover",
+        "mcp__almnc__memory_user_messages",
+        "mcp__almnc__memory_pins",
+        "mcp__almnc__library_find",
+        "mcp__almnc__errors"
+      ]
+    },
+    "handyman": {
+      "tools": [
+        "Read",
+        "Edit",
+        "Write",
+        "Bash",
+        "Grep",
+        "Glob",
+        "Skill",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read",
+        "mcp__almnc__code_history",
+        "mcp__almnc__code_related",
+        "mcp__almnc__memory_list",
+        "mcp__almnc__memory_projects",
+        "mcp__almnc__memory_handover",
+        "mcp__almnc__memory_user_messages",
+        "mcp__almnc__memory_pins",
+        "mcp__almnc__library_find",
+        "mcp__almnc__errors",
+        "mcp__almnc__memory_runbook_add"
+      ]
+    },
+    "inspector": {
+      "tools": [
+        "Read",
+        "Bash",
+        "Grep",
+        "Glob",
+        "Skill",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read",
+        "mcp__almnc__code_history",
+        "mcp__almnc__code_related",
+        "mcp__almnc__memory_list",
+        "mcp__almnc__memory_projects",
+        "mcp__almnc__memory_handover",
+        "mcp__almnc__memory_user_messages",
+        "mcp__almnc__memory_pins",
+        "mcp__almnc__library_find",
+        "mcp__almnc__errors"
+      ]
+    },
+    "instructor": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Skill",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read",
+        "mcp__almnc__code_history",
+        "mcp__almnc__code_related",
+        "mcp__almnc__memory_list",
+        "mcp__almnc__memory_projects",
+        "mcp__almnc__memory_handover",
+        "mcp__almnc__memory_user_messages",
+        "mcp__almnc__memory_pins",
+        "mcp__almnc__library_find",
+        "mcp__almnc__errors",
+        "mcp__almnc__memory_review"
+      ]
+    },
+    "interpreter": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Skill",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read",
+        "mcp__almnc__code_history",
+        "mcp__almnc__code_related",
+        "mcp__almnc__memory_list",
+        "mcp__almnc__memory_projects",
+        "mcp__almnc__memory_handover",
+        "mcp__almnc__memory_user_messages",
+        "mcp__almnc__memory_pins",
+        "mcp__almnc__library_find",
+        "mcp__almnc__errors"
+      ]
+    },
+    "reviewer": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash",
+        "Skill",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read",
+        "mcp__almnc__code_history",
+        "mcp__almnc__code_related",
+        "mcp__almnc__memory_list",
+        "mcp__almnc__memory_projects",
+        "mcp__almnc__memory_handover",
+        "mcp__almnc__memory_user_messages",
+        "mcp__almnc__memory_pins",
+        "mcp__almnc__library_find",
+        "mcp__almnc__errors"
+      ]
+    },
+    "scaffold": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash",
+        "Edit",
+        "Skill",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read",
+        "mcp__almnc__code_history",
+        "mcp__almnc__code_related",
+        "mcp__almnc__memory_list",
+        "mcp__almnc__memory_projects",
+        "mcp__almnc__memory_handover",
+        "mcp__almnc__memory_user_messages",
+        "mcp__almnc__memory_pins",
+        "mcp__almnc__library_find",
+        "mcp__almnc__errors",
+        "mcp__almnc__memory_runbook_add"
+      ]
+    },
+    "surveyor": {
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Skill",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read",
+        "mcp__almnc__code_history",
+        "mcp__almnc__code_related",
+        "mcp__almnc__memory_list",
+        "mcp__almnc__memory_projects",
+        "mcp__almnc__memory_handover",
+        "mcp__almnc__memory_user_messages",
+        "mcp__almnc__memory_pins",
+        "mcp__almnc__library_find",
+        "mcp__almnc__errors"
+      ]
+    },
+    "verifier": {
+      "tools": [
+        "Read",
+        "Bash",
+        "Grep",
+        "Glob",
+        "mcp__almnc__memory_search",
+        "mcp__almnc__memory_read"
+      ]
+    }
+  }
+}
