@@ -191,3 +191,9 @@ class FileLessonTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InstructionTest(unittest.TestCase):
+    def test_the_instruction_names_usage_lines_as_cost_signals(self):
+        self.assertIn("Usage:", lessons.INSTRUCTION)
+        self.assertIn("cost", lessons.INSTRUCTION)
