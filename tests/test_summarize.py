@@ -397,8 +397,10 @@ class LimitWithoutBearerLogin(unittest.TestCase):
 
     def test_an_api_key_login_in_a_plan_limit_reply_does_not_raise_or_mark_an_empty_token(self):
         with mock.patch.object(summarize.accounts, "mark") as mark:
-            self.assertIsNone(summarize.call(self.ctx({"x-api-key": "sk-ant-abc"}), {}))
+            ctx = self.ctx({"x-api-key": "sk-ant-abc"})
+            self.assertIsNone(summarize.call(ctx, {}))
         mark.assert_not_called()
+        self.assertGreater(summarize.paused_until(ctx.state), 0)
 
     def test_a_bearer_login_in_a_plan_limit_reply_is_still_marked(self):
         with mock.patch.object(summarize.accounts, "mark") as mark:
