@@ -13,7 +13,7 @@ DEFAULT_BRANCHES = ("main", "master")
 PULLS_MERGE = re.compile(r"pulls/\d+/merge")
 LINE_SEGMENT_BREAK = re.compile(r"[;&|()`\n]")
 LINE_WORD_BREAK = re.compile(r"[\s'\"`;&|()<>:]+")
-GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+GIT_VALUE_FLAGS = {"-c", "--git-dir", "--work-tree", "--namespace"}
 PUSH_VALUE_FLAGS = {"--repo", "-o", "--push-option", "--receive-pack", "--exec", "--signed"}
 
 
@@ -22,7 +22,7 @@ LOCATION_COMMANDS = {"cd", "sl", "set-location", "push-location", "pushd"}
 LOCATION_FLAGS = {"/d", "-path", "-literalpath"}
 RAW_LOCATION = re.compile(r"^\s*(?:\w+=\S*\s+)*(?:cd|sl|set-location|push-location|pushd)\s+(?:(?:/d|-path|-literalpath)\s+)?"
                           r"(\"[^\"]*\"|'[^']*'|[^\s;&|]+)", re.I)
-RAW_GIT_DIRECTORY = re.compile(r"\bgit\b.*?\s-C\s+(\"[^\"]*\"|'[^']*'|[^\s;&|]+)")
+RAW_GIT_DIRECTORY = re.compile(r"\bgit\b.*?\s-C\s+(\"[^\"]*\"|'[^']*'|[^\s;&|]+)", re.I)
 SEPARATORS = ";&|\n"
 QUOTES = re.compile(r"[\"']")
 
@@ -93,7 +93,7 @@ def _split_git(words):
     """Return (directory given by -C or None, the words after the git global options)."""
     directory = None
     rest = words[1:]
-    while rest and rest[0].startswith("-") and rest[0] in GIT_VALUE_FLAGS and len(rest) > 1:
+    while rest and rest[0].startswith("-") and rest[0].lower() in GIT_VALUE_FLAGS and len(rest) > 1:
         if rest[0] == "-C":
             directory = rest[1] if directory is None else os.path.join(directory, rest[1])
         rest = rest[2:]
@@ -106,7 +106,7 @@ def _positionals(args):
     for word in args:
         if skip:
             skip = False
-        elif word in PUSH_VALUE_FLAGS:
+        elif word.lower() in PUSH_VALUE_FLAGS:
             skip = True
         elif not word.startswith("-"):
             found.append(word)
@@ -242,7 +242,7 @@ def check(tool_name, tool_input, payload):
             targets = directories
             if given:
                 targets = _candidate_directories(directories, given, _raw_argument(RAW_GIT_DIRECTORY, raw_segment), bash_unquoted)
-            if rest[:1] == ["push"] and any(_pushes_to_default(rest[1:], target) for target in targets):
+            if [word.lower() for word in rest[:1]] == ["push"] and any(_pushes_to_default(rest[1:], target) for target in targets):
                 return BLOCKED
     return None
 
