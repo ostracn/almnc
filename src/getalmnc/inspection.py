@@ -18,6 +18,7 @@ REVIEWER = {"reviewer", "almnc:reviewer"}
 NO_VERDICT = "No verdict delivered: call SubagentHandback with your JSON verdict."
 NO_RED = ("Run `almnc red-check {base}` first: no red record for {sha}. Do not stop: call SubagentHandback again with verdict FAIL "
           "and one finding {{path, line, issue}} whose issue is this refusal, so the lead sees it.")
+NO_RED_DISPATCH = "Run `almnc red-check {base}` on HEAD first (the verifier does this): no red record for {sha}."
 NO_REVIEW = ("No review-pass for {sha}. Order: the verifier finishes with a red-check PASS, then open the PR, then ask the owner (AskUserQuestion) whether to run the reviewer or the inspector. Never run a review alongside the verifier. "
              "If it passed review earlier, re-check the edits with the almnc:pr-merge-review skill; its PASS records the review-pass.")
 
@@ -32,6 +33,17 @@ class NoRedRecord(ValueError):
 
 def log_failure(code, event, line, error):
     errorlog.log_error(code, ValueError(f"{event.get('agent_type', '')} | {line} | {error}"))
+
+
+def require_red(event, agent, line):
+    base, head = line.split()[-2:]
+    full = full_sha(head, event.get("cwd"))
+    if (config.home() / "reviews" / (full + ".red")).is_file():
+        return
+    error = NoRedRecord(NO_RED_DISPATCH.format(base=base, sha=full[:7]))
+    log_failure("INSP-NO-RED-RECORD", {"agent_type": agent}, line, error)
+    error.logged = True
+    raise error
 
 
 def request(line):
@@ -563,11 +575,14 @@ def hook(event):
         return
     if tool in ("Agent", "Task"):
         if inp.get("subagent_type") in REVIEWER:
-            review_request(inp.get("prompt", "").partition("\n")[0].strip())
+            line = inp.get("prompt", "").partition("\n")[0].strip()
+            review_request(line)
+            require_red(event, inp["subagent_type"], line)
             return
         if inp.get("subagent_type") in NAME:
             line = inp.get("prompt", "").partition("\n")[0].strip()
             request(line)
+            require_red(event, inp["subagent_type"], line)
             path = mode_file(event)
             selection = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
             target = line.split()[1]

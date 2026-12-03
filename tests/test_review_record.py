@@ -333,15 +333,52 @@ class InspectorContract(Contract, unittest.TestCase):
 
 
 class DispatchAskTest(unittest.TestCase):
-    def dispatch(self, agent, line, count):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, ALMNC_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.root = Path(tmp.name)
+
+    def red(self):
+        (self.root / "reviews").mkdir(exist_ok=True)
+        (self.root / "reviews" / (HEAD + ".red")).write_text("red", encoding="utf-8")
+
+    def dispatch(self, agent, line, count, red=True):
         import io, contextlib
+        if red:
+            self.red()
         out = io.StringIO()
-        with patch.object(ins, "review_state", lambda head, cwd=None: count), patch.object(ins, "full_sha", lambda sha, cwd=None: sha),                 patch.object(ins, "git_out", lambda *a: types.SimpleNamespace(returncode=0)), \
-                patch.object(ins, "saved", side_effect=ValueError), patch.object(ins, "mode_file", lambda e: Path(tempfile.mkdtemp()) / "m.json"), \
-                contextlib.redirect_stdout(out):
+        with patch.object(ins, "review_state", lambda head, cwd=None: count), patch.object(ins, "full_sha", lambda sha, cwd=None: sha),                 patch.object(ins, "git_out", lambda *a: types.SimpleNamespace(returncode=0)),                 patch.object(ins, "saved", side_effect=ValueError), patch.object(ins, "mode_file", lambda e: Path(tempfile.mkdtemp()) / "m.json"),                 contextlib.redirect_stdout(out):
             ins.hook(dict(hook_event_name="PreToolUse", tool_name="Agent", session_id="s", cwd=".",
                           tool_input={"subagent_type": agent, "prompt": line + "\nPacket"}))
         return out.getvalue()
+
+    def logged(self):
+        log = self.root / "logs" / "requests.jsonl"
+        rows = [json.loads(row) for row in log.read_text(encoding="utf-8").splitlines()] if log.is_file() else []
+        return [r for r in rows if r.get("kind") == "error"]
+
+    def test_a_dispatch_without_a_red_record_is_refused_and_logged(self):
+        for agent, line in (("almnc:reviewer", f"REVIEW {BASE} {HEAD}"), ("reviewer", f"REVIEW {BASE} {HEAD}"),
+                            ("almnc:inspector", f"INSPECT example/app#7 {BASE} {HEAD}")):
+            before = len(self.logged())
+            with self.assertRaises(ValueError) as caught:
+                self.dispatch(agent, line, 0, red=False)
+            self.assertEqual(str(caught.exception),
+                             f"Run `almnc red-check {BASE}` on HEAD first (the verifier does this): no red record for {HEAD[:7]}.")
+            rows = self.logged()[before:]
+            self.assertEqual([r["where"] for r in rows], ["INSP-NO-RED-RECORD"])
+            self.assertIn(line, rows[0]["error"])
+
+    def test_a_refused_dispatch_is_logged_once_by_main(self):
+        event = {"hook_event_name": "PreToolUse", "tool_name": "Agent", "session_id": "s", "cwd": ".",
+                 "tool_input": {"subagent_type": "almnc:reviewer", "prompt": f"REVIEW {BASE} {HEAD}\nPacket"}}
+        with patch.object(ins, "full_sha", lambda sha, cwd=None: sha), patch.object(ins.sys, "stdin", io.StringIO(json.dumps(event))),                 contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            ins.main()
+        self.assertEqual(caught.exception.code, 2)
+        self.assertEqual([r["where"] for r in self.logged()], ["INSP-NO-RED-RECORD"])
 
     def test_a_reviewer_dispatch_never_asks_whatever_the_count(self):
         for count in (0, 1, None):
