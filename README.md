@@ -1477,7 +1477,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `library.note_chars` | `800` | Most characters of that note |
 | `compaction.enabled` | `true` | Compact long conversations |
 | `compaction.target_tokens` | `40000` | Most the summary may take |
-| `compaction.on_cold` | `true` | Not read by any code. A request that returns after its cache expired is already re-stubbed from the start of the conversation instead of only its new tail (that happens whatever this says) |
 | `compaction.stub_over_tokens` | `1000` | Tool results over this many tokens are stubbed once `compaction.stub_after_calls` later tool calls exist |
 | `compaction.stub_after_calls` | `3` | Later tool calls a result must have behind it before it can be stubbed |
 | `routing.mode` | `"off"` | `"off"`, `"subagents"` or `"all"`: which requests get a chosen model |
