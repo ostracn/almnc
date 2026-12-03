@@ -1105,7 +1105,6 @@ class Memory:
         return out
 
     def findings_for(self, project, text, limit) -> tuple:
-        """The first file the text names that has review findings in `project`, with up to `limit` of them, newest first."""
         if not project or not text:
             return "", []
         names = list(dict.fromkeys(normalize(word).removeprefix("./") for word in re.findall(r"[\w./\:~-]+\.\w+", text)))
