@@ -319,7 +319,7 @@ def call(memory, name, args, cwd) -> str:
 
 
 def listed(cfg) -> list:
-    """The tools to offer: memory_* and library_find, while memory.tools is on. The playbook tools are the getplaybook server's."""
+    """The tools to offer: memory_* and library_find, while memory.tools is on."""
     return TOOLS if cfg["memory"].get("tools", True) else []
 
 
@@ -372,7 +372,7 @@ def serve(stdin=None, stdout=None) -> int:
 
 
 def client_config(cfg=None) -> dict:
-    """The `--mcp-config` entries that make Claude Code start this server and, with playbooks on, getplaybook's."""
+    """The `--mcp-config` entries that make Claude Code start this server."""
     cfg = cfg or {}
     servers = {}
     if (cfg.get("memory") or {}).get("enabled", True) and (cfg.get("memory") or {}).get("tools", True):
@@ -381,8 +381,4 @@ def client_config(cfg=None) -> dict:
         if (cfg.get("memory") or {}).get("always_load") is True:
             entry["alwaysLoad"] = True  # off by default: it puts the tool schemas into every session start
         servers["almnc"] = entry
-    if (cfg.get("playbooks") or {}).get("enabled", True):
-        # through `almnc playbook mcp`, so the server has Almnc's home, merged settings and wording (`almnc playbook approve ...`)
-        servers["playbook"] = {"command": sys.executable, "args": ["-m", "getalmnc", "playbook", "mcp"],
-                               "env": {"ALMNC_HOME": str(config.home()), "PYTHONIOENCODING": "utf-8"}}
     return {"mcpServers": servers}

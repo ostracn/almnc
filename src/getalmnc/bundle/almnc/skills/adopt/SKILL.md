@@ -43,15 +43,13 @@ Work only inside the bundle folder. Its three kinds of line:
    `${CLAUDE_PLUGIN_ROOT}` path needs, or drop the reference; move agents to
    `agents/NAME.md` and skills to `skills/NAME/SKILL.md`.
 3. **Rule conflicts** the report cannot see: where the skill's rules contradict
-   an existing skill or how Almnc behaves (memory, playbooks, cheatsheets,
+   an existing skill or how Almnc behaves (memory, cheatsheets,
    model routing, the 6-agent cap), the existing rule wins; edit the copy.
 
 Then make each remaining item fit Almnc:
 
 - **Memory and state.** Replace its own notes, journal or state file with
   `memory_search` before re-deriving; finished work is kept automatically.
-- **Repeatable procedures.** Point them at `playbook_find` before starting and
-  `playbook_save` when a run taught something new.
 - **Agents.** Give each a `model:` line (`haiku` for lookup and mechanical
   work, `sonnet` for building, `opus` for planning and review), a "Skills to
   use" section naming adopted skills as `plugin:skill`, and one line that its

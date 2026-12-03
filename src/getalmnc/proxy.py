@@ -853,8 +853,8 @@ def build(cfg=None) -> Proxy:
     """A proxy with every layer attached. Each layer reads its own on/off setting."""
     from .cheatsheet import CheatsheetLayer
     from .compact import CompactLayer
+    from .library_layer import LibraryLayer
     from .memory import Memory, MemoryLayer, ProjectLayer
-    from .playbook_layer import PlaybookLayer
     from .routing import RoutingLayer
     from .startup import AgentsLayer, ForceAgentsLayer, SkillsLayer, SubTtlLayer, ToolsLayer
     from .strip import StripLayer
@@ -868,6 +868,9 @@ def build(cfg=None) -> Proxy:
     store = Store(config.home() / "almnc.db")
     memory = Memory(store)  # opens state.db beside it
     migrate.rename_agent_prefix(memory)
+    dropped = migrate.drop_playbooks(memory, config.home())
+    if dropped:
+        print(f"Almnc: removed the playbook data: {', '.join(dropped)}", file=sys.stderr, flush=True)
     memory.prune(cfg["memory"]["keep_days"])
     from . import codemem
     codemem.start_sync(cfg, store)
@@ -879,7 +882,7 @@ def build(cfg=None) -> Proxy:
     # Routing comes after them: it prices the prefix as it will really be sent.
     # The cheatsheet comes after routing: it is chosen by the model the request goes out on.
     # The system prefix comes last of the rewriters: it moves what they leave, and must see their final text.
-    layers = [StripLayer(), ProjectLayer(memory), CompactLayer(memory), MemoryLayer(memory), PlaybookLayer(), SkillsLayer(), AgentsLayer(), ForceAgentsLayer(), ToolsLayer(), RoutingLayer(),
+    layers = [StripLayer(), ProjectLayer(memory), CompactLayer(memory), MemoryLayer(memory), LibraryLayer(), SkillsLayer(), AgentsLayer(), ForceAgentsLayer(), ToolsLayer(), RoutingLayer(),
               CheatsheetLayer(), SysPrefixLayer(), SubTtlLayer(), SummaryLayer(memory)]
     if cfg["cloud"]["auto"] is True:  # off adds nothing: no layer, no thread, no git; a hand-typed "false" is off too
         from .cloud import HandoffLayer

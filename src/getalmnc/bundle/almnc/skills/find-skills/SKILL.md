@@ -98,7 +98,7 @@ If the user wants it, adopt it with the `almnc:adopt` skill: load it and
 follow it in full. A result `owner/repo@skill` maps to
 `almnc skill add --bundle https://github.com/owner/repo.git --skill skill`.
 That fetches and scans it, installs a copy into the user's Almnc bundle, and
-the adopt skill then rewires the copy to use Almnc memory and playbooks. It
+the adopt skill then rewires the copy to use Almnc memory. It
 loads in the next session started through `almnc`.
 
 Never use `npx skills add`; it skips the scan and the rewiring.
@@ -129,13 +129,10 @@ If no relevant skills exist:
 
 1. Acknowledge that no existing skill was found
 2. Offer to help with the task directly using your general capabilities
-3. If this recurs, suggest recording it as a playbook with the `playbook` skill
 
 Example:
 
 ```
 I searched for skills related to "xyz" but didn't find any matches.
 I can still help you with this task directly! Would you like me to proceed?
-
-If this is something you do often, I can record it as a playbook.
 ```

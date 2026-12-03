@@ -85,7 +85,7 @@ DEFAULTS = {
     "library": {
         "enabled": True,  # false: the prompt library tells Claude nothing (ALMNC_DISABLE=library)
         "min_tools": 5,  # every exchange with a tool call leaves an entry in the prompt library (no model call; deleted with its conversation); searches and lists show those with at least this many calls
-        "inject": True,  # tell Claude how an earlier, matching prompt was solved, when no playbook matches (see library.py)
+        "inject": True,  # tell Claude how an earlier, matching prompt was solved (see library.py)
         "threshold": 0.6,  # share (0 to 1) of a stored prompt's words the typed text must contain before that note is shown
         "note_chars": 800,  # most characters of that note
     },
@@ -116,21 +116,6 @@ DEFAULTS = {
     "cheatsheet": {"mode": "on"},
     # lessons per sub-agent type, distilled from memory_review verdicts by memory.summary_model, added to that type's threads
     "lessons": {"enabled": True},
-    "playbooks": {
-        "enabled": True,
-        "inject": True,  # tell Claude which playbook matches a request (see playbook_layer.py and the getplaybook package)
-        "route": True,  # offer a playbook from what a thread is doing (its tool calls and narration), main thread and sub-agents
-        "default_mode": "enforce",  # the mode `almnc playbook approve` gives a playbook without --mode: suggest or enforce
-        "auto_run": True,  # run a playbook's approved script in the proxy when `approve --auto` allowed it; false never runs one
-        # Claude Code config folders to mine for repeated tasks, besides ~/.claude and $CLAUDE_CONFIG_DIR (see the getplaybook package),
-        # for example ["~/.claude-work"]
-        "transcript_dirs": [],
-        # parts of session folder names the miner leaves out (scratch and temporary work, its own compile sessions)
-        "skip_folders": ["AppData-Local-Temp", "-Temp-", "almnc-compile", "playbook-compile", "claude-mem-observer"],
-        "background": True,  # mine past sessions and compile the best repeat into a playbook draft, in the background
-        "nudge_after": 25,  # a turn of this many tool calls, with no playbook saved or matched, is flagged to the next request; 0 is off
-        "compile_per_day": 1,  # most Sonnet sessions a day that do the compiling; 0 turns it off
-    },
     # Opt-in prompt-cache keepalive (keepalive.py): while a conversation is paused, a tiny request that reads its
     # cached prefix restarts the cache's life. Costs about a tenth of the prefix per ping, against a full rewrite on return.
     "keepalive": {
@@ -159,7 +144,6 @@ _OFF = {
     "tools": [("tools", "enabled", False)],
     "memory": [("memory", "enabled", False)],
     "compaction": [("compaction", "enabled", False)],
-    "playbooks": [("playbooks", "enabled", False)],
     "library": [("library", "enabled", False)],
     "profile": [("profile", "enabled", False)],
     "bundle": [("bundle", "enabled", False)],

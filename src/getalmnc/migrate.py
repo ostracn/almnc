@@ -129,3 +129,25 @@ def rename_agent_prefix(memory) -> None:
             state.put(new_key, old)
             state.run("delete from state where key = ?", (old_key,))
     memory.store.run("update convo set agent_type = 'almnc:' || substr(agent_type, 9) where agent_type like 'almanac:%'")
+
+
+PLAYBOOK_PREFIXES = ("playbook:", "playbooknudge:", "playbookskip:", "playbookoffer:", "playbookroute:",
+                     "playbooktaken:", "playbookfacts:")
+
+
+def drop_playbooks(memory, root: Path) -> list[str]:
+    removed = []
+    for path in (root / "playbooks", root / "auto.json", root / "auto.key"):
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.exists():
+            path.unlink()
+        else:
+            continue
+        removed.append(str(path))
+    state = memory.state
+    with state.lock:
+        for key in state.scan(*PLAYBOOK_PREFIXES):
+            state.run("delete from state where key = ?", (key,))
+            removed.append(key)
+    return removed

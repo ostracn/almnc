@@ -447,7 +447,7 @@ class ForgetTest(tm.Case):
     def test_forget_leaves_no_state_key_with_the_lane_in_it_and_sweeps_sub_agent_notes(self):
         self.convo("aa11")
         self.convo("bb22", "something else entirely")
-        for key in ("playbook:aa11:0:x", "playbooknudge:aa11:0:x", "route:aa11:1:y", "recall:aa11", "compact:aa11",
+        for key in ("route:aa11:1:y", "recall:aa11", "compact:aa11",
                     "subnote:bb22", "recall:bb22", "route:bb22:0:z"):
             self.state.put(key, "quoted text")
         self.store.run("update convo set updated = updated - 7200")

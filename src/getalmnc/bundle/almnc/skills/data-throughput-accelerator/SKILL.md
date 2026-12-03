@@ -71,4 +71,4 @@ Data throughput result:
 
 ## Almnc
 
-Run `memory_search` for earlier timings first. Hand independent file edits to `almnc:builder`. Record a repeatable benchmark procedure with `playbook_save` (check `playbook_find` first).
+Run `memory_search` for earlier timings first. Hand independent file edits to `almnc:builder`.

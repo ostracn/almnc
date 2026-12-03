@@ -646,7 +646,7 @@ class SubagentTest(Case):
         self.rig.records()
         child = self.store.run("select id from convo where parent = ?", (self.parent,))[0]["id"]
         self.assertEqual([(r["convo"], r["calls"]) for r in self.store.run("select convo, calls from library")], [(child, 5)])
-        self.assertEqual((library.search(self.store, prompt, self.key), library.listing(self.store), library.candidates(self.store)), ([], [], []))
+        self.assertEqual((library.search(self.store, prompt, self.key), library.listing(self.store)), ([], []))
 
     def test_a_model_summary_cannot_reopen_a_subagent_exchange(self):
         self.sub(self.body())
@@ -888,7 +888,7 @@ class McpTest(Case):
         self.assertIsNone(mcp.handle(self.memory, {"jsonrpc": "2.0", "method": "notifications/initialized"}, self.alpha))
         self.assertEqual(self.ask("nope")["error"]["code"], -32601)
 
-    def test_the_tool_list_follows_the_memory_switch_and_leaves_the_playbook_tools_to_their_own_server(self):
+    def test_the_tool_list_follows_the_memory_switch(self):
         def names(**sections):
             cfg = config.load()
             for section, over in sections.items():
@@ -896,8 +896,6 @@ class McpTest(Case):
             with mock.patch.object(config, "load", return_value=cfg):
                 return [t["name"] for t in self.ask("tools/list")["result"]["tools"]]
         self.assertEqual(names(memory={"tools": False}), [])
-        self.assertFalse([n for n in names() if n.startswith("playbook_")])
-        self.assertIn("library_find", names(playbooks={"enabled": False}))
         self.assertNotIn("library_find", names(memory={"tools": False}))
 
     def test_initialize_carries_constant_instructions(self):

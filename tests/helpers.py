@@ -3,9 +3,11 @@ import http.client
 import http.server
 import json
 import os
+import shutil
 import tempfile
 import threading
 import time
+import unittest
 import warnings
 
 warnings.simplefilter("ignore", ResourceWarning)
@@ -16,28 +18,52 @@ if "ALMNC_HOME" not in os.environ:  # tests search by words; the ones for search
 for _name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"):
     os.environ.pop(_name, None)  # the machine's own proxy must not change what the tests connect to
 
-from getalmnc import _pbind, config, proxy as proxy_mod  # noqa: E402,F401
-from getplaybook import build as _build, mine as _mine, offer as _offer, run as _run, store as _store  # noqa: E402
+from getalmnc import config, proxy as proxy_mod  # noqa: E402,F401
 from getalmnc.report import Log  # noqa: E402
 
 SESSION = "11111111-2222-3333-4444-555555555555"
 
 
-class Namespace:
-    """One name over several of getplaybook's modules, so a test says `playbook.save` and `mine.mine`."""
+class Home(unittest.TestCase):
+    """A fresh ALMNC_HOME for each test."""
 
-    def __init__(self, *modules):
-        self._modules = modules
+    def setUp(self):
+        self.home = tempfile.mkdtemp(prefix="almnc-pb-")
+        self.old = os.environ["ALMNC_HOME"]
+        os.environ["ALMNC_HOME"] = self.home
+        self.addCleanup(self.restore)
 
-    def __getattr__(self, name):
-        for module in self._modules:
-            if hasattr(module, name):
-                return getattr(module, name)
-        raise AttributeError(name)
+    def restore(self):
+        os.environ["ALMNC_HOME"] = self.old
+        shutil.rmtree(self.home, ignore_errors=True)
 
 
-playbook = Namespace(_store, _run, _offer)
-mine = Namespace(_mine, _build)
+TOOLS = [{"name": "Bash", "description": "run", "input_schema": {"type": "object"}}]
+
+
+def human(text):
+    return {"role": "user", "content": [{"type": "text", "text": "<system-reminder>rules</system-reminder>"},
+                                        {"type": "text", "text": text}]}
+
+
+def said(text="done"):
+    return {"role": "assistant", "content": [{"type": "text", "text": text}]}
+
+
+def body(*messages, tools=True, cwd="/tmp/p"):
+    out = {"model": "claude-test", "system": [{"type": "text", "text": f"x\n - Primary working directory: {cwd}\n"}],
+           "messages": list(messages)}
+    if tools:
+        out["tools"] = TOOLS
+    return out
+
+
+class SetProject:
+    def __init__(self, key):
+        self.key = key
+
+    def transform(self, body, ctx):
+        ctx.project = self.key
 
 
 def sse(text="ok", usage=None, tool=None, model=None) -> bytes:

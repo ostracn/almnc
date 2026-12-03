@@ -21,7 +21,7 @@ import re
 import time
 import zlib
 
-from getplaybook.text import redact  # noqa: F401  (the one redaction list; other modules import it from here)
+from .text import redact  # noqa: F401  (the one redaction list; other modules import it from here)
 
 from . import embed, report, semantic
 from .cheatsheet import family

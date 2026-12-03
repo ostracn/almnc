@@ -13,7 +13,6 @@ from pathlib import Path
 
 from . import accounts, config
 from . import proxy as proxy_mod
-from . import report
 
 
 def find_claude():
@@ -41,8 +40,7 @@ def child_env(url: str, parent=None, cfg=None) -> dict:
     # a gateway. This relay changes none of them, so say it is the first-party API.
     env["_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"] = "1"
     env["ALMNC_PYTHON"] = Path(sys.executable).as_posix()  # the guard plugin's hooks run with this interpreter
-    env["ALMNC_PROXY"] = url  # also tells the Playbook plugin's hooks to stay silent: the proxy places the offers
-    env["PLAYBOOK_HOME"], env["PLAYBOOK_CONFIG"] = str(config.home()), str(config.config_path())  # its server shares the playbooks
+    env["ALMNC_PROXY"] = url
     # Behind a corporate proxy Claude Code would send its requests for this loopback address to that proxy.
     keep = (env.pop("no_proxy", "") + "," + env.get("NO_PROXY", "")).replace(" ", "").split(",")
     env["NO_PROXY"] = ",".join(dict.fromkeys([h for h in keep if h] + ["localhost", "127.0.0.1", "::1"]))
@@ -52,7 +50,7 @@ def child_env(url: str, parent=None, cfg=None) -> dict:
 def with_memory_tools(args, cfg):
     """Add the memory tools' MCP server to Claude Code's arguments, unless turned off."""
     memory = cfg["memory"]["enabled"] and cfg["memory"]["tools"]
-    if not (memory or cfg.get("playbooks", {}).get("enabled")) or "--strict-mcp-config" in args:
+    if not memory or "--strict-mcp-config" in args:
         return args
     from . import mcp
 
@@ -134,7 +132,6 @@ def https_env(session, port: int, parent=None, cfg=None) -> dict:
     env["NO_PROXY"] = ",".join(dict.fromkeys(keep + ["localhost", "127.0.0.1", "::1"]))
     env["ALMNC_PYTHON"] = Path(sys.executable).as_posix()
     env["ALMNC_PROXY"] = f"http://127.0.0.1:{port}"
-    env["PLAYBOOK_HOME"], env["PLAYBOOK_CONFIG"] = str(config.home()), str(config.config_path())
     return env
 
 
@@ -212,15 +209,6 @@ def run(args, cfg) -> int:
         skills.launch_check(cfg)
     except Exception as exc:  # a broken check must never stop Claude Code from starting
         print(f"Almnc: the skill check failed: {exc}", file=sys.stderr)
-    try:
-        from getplaybook import build
-
-        from . import _pbind  # noqa: F401
-
-        build.launch_check(cfg)
-        build.keep_checking()
-    except Exception as exc:  # the playbook miner is an extra: it must never stop Claude Code from starting
-        report.log_error("launcher:playbook", exc)
     code_mode = cfg.get("code_mode", False)
     # A base URL the user already set (a company gateway) becomes the upstream.
     outer = os.environ.get("ANTHROPIC_BASE_URL")

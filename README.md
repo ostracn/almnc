@@ -391,8 +391,7 @@ steps dropped and fixes that are new. Entries are deleted with their
 conversation by `almnc memory forget` and by `memory.keep_days`.
 
 **Shown to the model.** When you type a request that matches a current entry,
-the same slot the playbook note uses (just before your typed text, in the newest
-message) gets a short reminder, at most `library.note_chars` (800) characters:
+just before your typed text, in the newest message, it gets a short reminder, at most `library.note_chars` (800) characters:
 
 ```
 Almnc: you did a task like this before (2026-11-12, exchange 41, used 3 times).
@@ -412,9 +411,8 @@ request has more than 30 words), so a rewording that keeps the task's words
 matches and a different task does not. A very short stored request is matched
 by any longer text that holds all its words; lower the threshold only if you
 want looser matches. Only typed text counts
-(fenced code and pasted logs are ignored, as for playbooks), only on the main
-thread (sub-agents never get it), and only when no playbook matched: the
-playbook note wins and you never get both. The decision is made once per turn
+(fenced code and pasted logs are ignored), and only on the main
+thread (sub-agents never get it). The decision is made once per turn
 and kept, so later requests of the turn carry the same bytes and the prompt
 cache holds; each time a note is shown the entry's `uses` goes up by one.
 Stored text has its reminder tags removed again when the note is built.
@@ -431,17 +429,8 @@ together with the older entries it replaced, so a forgotten task does not come
 back as its earlier version. `almnc report` counts entries written and
 notes shown in the last 24 hours.
 
-**Candidates for playbooks.** `almnc playbook mine` also reads the library: a
-current entry used at least twice (`uses` of 2 or more) whose route is two or
-more `Bash:` steps and nothing else (a skill is instructions for the model, and
-an edit, a read or an agent needs judgment, so none of those qualifies) is
-listed as a candidate next to the ones found in your transcripts, and
-`almnc playbook compile` takes it the same way (it is a draft until you
-approve it). Entries of one route make one candidate. Work the transcripts
-already found, a route a playbook already matches, and one already compiled
-are left out. The list holds 20 candidates and the transcript ones come first,
-so library candidates only fill the places they leave free. If the database is
-locked, mining carries on without them.
+**Playbooks were removed.** Lessons are the one learning loop. On its next start
+Almnc deletes `~/.almnc/playbooks`, `auto.json` and `auto.key`, and says so.
 
 ### 3. Compaction
 
@@ -700,8 +689,7 @@ others are left out and named. A row with the source, commit, licence and
 changes is added to `bundle/SOURCES.md`, and the command prints the folder.
 
 The `adopt` skill then rewires the copy to work through Almnc: its own notes
-and state become Almnc memory, repeatable procedures become playbooks,
-shipped agents get a model and a "Skills to use" section, descriptions are
+and state become Almnc memory, shipped agents get a model and a "Skills to use" section, descriptions are
 shortened to fit Almnc's short listing, and references to the original's own
 commands, install steps and outside services are removed. Each edit is logged
 in that row.
@@ -747,263 +735,6 @@ both are read-only and need no receipt.
 The inspector reads the packet and source. Almnc checks its report against
 the original dispatch and stores it locally. A passing review is reused for
 the same repository, PR, base and head. Reviewer and inspector findings are indexed per finding (file, line, PR, SHA, verdict and text) when recorded, and backfilled from stored inspection receipts; `memory_search` with `kind` set to `review` or `inspection` searches them by file, `owner/repo#N`, SHA prefix or words, and recall lists past findings for a file the request names.
-
-## Playbooks
-
-Playbooks are the [Playbook](https://github.com/vssehdave/Playbook) package (`getplaybook`), which Almnc depends on, so
-`pip install` brings it. Almnc keeps its own part: it puts the offers at the end of the newest message, frozen per
-conversation so the cached prefix never changes, and it feeds the prompt library's repeated routes to the miner as extra
-candidates. Everything else (the folder format, approval, matching, the runner, mining, `almnc playbook ...`) is Playbook's,
-on Almnc's folder (`~/.almnc/playbooks`) and Almnc's `playbooks.*` settings. The `playbook_find`, `playbook_run` and
-`playbook_save` tools come from Playbook's own MCP server, which Almnc adds next to its memory server. For the `playbook`
-skill (how Claude writes one) install the Playbook plugin too; its hooks stay silent under Almnc, which sets
-`ALMNC_PROXY` for the Claude Code it starts.
-
-A playbook is a recorded way of doing a task you repeat: when it applies, the
-ordered list of decisions, which skills and agents were used, and, where the
-job is mechanical, a script that does all of it with no model in the loop. The
-point is that the next run does not work the approach out again, and where a
-script exists the job is one tool call.
-
-Playbooks live in `~/.almnc/playbooks/<name>/` (`almnc playbook path`
-prints it): `playbook.json` and, optionally, `run.py`. A name is lowercase
-letters, digits and hyphens. A playbook has `triggers`, short lowercase
-phrases; a trigger hits when every word of it is in your request. A playbook
-can be tied to one project or apply everywhere.
-
-**How a match shows up.** For the newest request you typed in the main
-conversation (not sub-agents), Almnc scores the playbooks with plain code
-and no model call. The one with the most trigger words hit wins; ties go to the
-one used more, then by name. A request shorter than 12 characters, or a plain
-"yes" or "continue", never matches. A match adds one short note to that
-message, at most 1,500 characters: the playbook's name, when it applies, its
-steps, its skills and agents, and how to run its script. The note is stored the
-first time it is made, so every later request of that conversation, and any
-replay, carries the same text even if you edit or delete the playbook; the
-prompt cache keeps hitting. Each match counts as one use.
-
-**Drafts and approval.** Claude writes playbooks, and a script it writes could
-do anything, so a script is a draft until you approve it. `almnc playbook
-approve NAME` prints the first 40 lines of `run.py` and its hash, then records
-the hash. If `run.py` changes in any way afterwards, the playbook goes back to
-draft. A draft script is never run by Almnc; the note tells Claude the path so
-it can run it with Bash. What Claude or the miner writes is a draft, with or without a script: a draft
-is not offered in matches, in the system prompt's list or by `playbook_find`
-until you run `almnc playbook approve NAME` (a playbook with no script is
-approved with no script text to read; `list` shows it as `draft`, and the
-launch line names new drafts). A playbook's text cannot contain a
-`system-reminder` tag: it is refused on save and a file that has one does not
-load.
-
-**Automatic playbooks.** The note only asks Claude to call `playbook_run`, and
-Claude may not. `almnc playbook approve NAME --auto` approves the script and
-also lets Almnc run it itself. From then on, when the playbook is the best
-match for a request you typed and some trigger of two or more words has every
-word in it (a one-word trigger never starts a script), Almnc runs `run.py`
-before the request goes to Claude: in the folder of that conversation, with the
-same Python and no shell as `playbook_run`, and the whole process tree stopped
-after 60 seconds. Its output goes to temporary files and only the first 3,000
-characters are kept. This happens on every request that matches, one run per
-typed message at its place in the conversation (the later requests of the same
-message reuse the stored result; typing the same words again after a rewind
-runs it again). The store is not locked while the script runs. The note says
-the script has already run, gives its exit code and its output as data, not
-instructions (3,000 characters in all, with any `system-reminder` tags
-removed), and tells Claude to answer from that, or, if the exit code is not 0
-or it timed out, to say so and carry on by hand with the steps.
-
-An automatic script runs in the conversation's folder with no model and no
-prompt in between, so a script that runs that project's own tests or build runs
-that repository's code. Read the script before you approve it with `--auto`.
-
-Only you can set this, and the approval is kept apart from the playbook:
-`--auto` writes the script's hash into `~/.almnc/auto.json` (outside the
-playbooks folder), signed with a random key the CLI keeps in
-`~/.almnc/auto.key`, and a playbook runs by itself only when its
-`playbook.json` says `auto` and `auto.json` holds a correctly signed hash of the
-script as it is now. A hash copied into `auto.json` by hand, or by a model that
-can write files, is not enough. A
-playbook Claude saves or updates is never automatic (a save also removes its
-`auto.json` entry), `approve NAME` without `--auto` and `remove` delete the
-entry, and a changed script goes back to draft and stops running. `--auto` is
-refused for a playbook with `args` (a script that needs inputs cannot be run
-from the words of a request) and for one with no trigger of two or more words.
-`almnc playbook list` and `show` say `auto` only while it would really run
-now, and say the script changed when it was edited after approval. The log line
-of that request has `playbook.ran` and `playbook.exit` (or `playbook.timeout`).
-Nothing runs when `playbooks.auto_run` is `false`, when the conversation's
-folder is missing, or for sub-agents.
-
-**A reminder when the offer is skipped.** If a playbook with an approved script
-matched but is not automatic, and Claude has made two tool calls in that
-message without calling `playbook_run` (a `ToolSearch` call does not count),
-Almnc adds one more short note after the tool results of the newest message,
-telling Claude to call `playbook_run` for it now unless the request really
-differs. It is added once per message, stored, and put back in the same place
-on every later request, so the prompt cache keeps hitting. If the history was
-compacted or rewound so that the place is gone, it is left out.
-
-**The three tools** (served by `almnc mcp`, with the memory tools):
-
-- `playbook_find {query}`: the top 5 playbooks for some words.
-- `playbook_save {playbook, script}`: write or update a playbook. The bundled
-  `playbook` skill tells Claude when and how.
-- `playbook_run {name, args}`: run an approved script with the Python from
-  Almnc's own environment, in isolated mode, without a shell, in the session's
-  folder, for at most 120 seconds. Its reply leads with one line, `RESULT: pass`
-  or `RESULT: fail (exit N)`, so the model does not spend requests checking.
-  After a pass, the last 20 lines of the script's stdout (2,000 characters at
-  most). After a fail, only the failing part: for a unittest or pytest run the
-  names and tracebacks of the failing tests, otherwise the last 20 lines of
-  stdout and of stderr, labelled (4,000 characters at most).
-
-**Route offers.** Your prompts are often "continue" or "yeah build that", so the
-words you typed do not say what the work is; what the thread is doing does.
-On each request of the main thread and of every sub-agent (not forks), Almnc
-looks at three signals with plain code and no model: the route so far (the
-phases of the tool calls since your newest typed message, or in the whole
-sub-agent thread: test, commit, push, pr, ci, merge, poll, inspect ...), the
-assistant's own narration ("Committing and merging", "Running the tests") against
-the playbook's triggers of two words or more, and, only for a route that ships
-(commit, push, pr, ci, merge, release), a repo fact: `git rev-list --count
-@{u}..HEAD` is more than 0 or the branch has no upstream, run in the session's
-folder with a 2-second limit, once per turn. When two of the three agree, one
-short note goes at the end of the newest message, never in the cached prefix:
-`playbook "NAME" covers the rest of this: call playbook_run {...}` with the
-arguments. A playbook is offered at most once per turn; the decision is stored
-per message, so a retry sends the same bytes. Only approved playbooks are
-offered, and the typed-words match above still works. A playbook's `route` (the
-phases it goes through, written by the miner; older ones fall back to `phases`)
-must contain what has been done so far, in order. `agent_type` says whose it is:
-`""` (the default) is the main thread's, a name is offered only to sub-agents of
-that type. When a reply of that thread later calls `playbook_run` with the
-offered name, the next request's line in `requests.jsonl` carries
-`playbook_taken`; the line of the request that carried the offer has
-`playbook_offer` and `signals`, so the offer-to-take rate can be measured.
-`playbooks.route` (default `true`) turns this off.
-
-**Playbooks that include playbooks.** `includes` in `playbook.json` lists other
-playbooks (by name, up to 10, four levels deep, no loops; the field is `includes`
-because `uses` already counts uses). `playbook_run` on the outer one runs the
-included ones in order, then its own script, and stops at the first fail with
-`RESULT: fail (exit N)`, `FAILED STEP: name (2 of 3)`, the failing part and
-`RESUME: playbook_run {"name": ..., "from": "step", "args": [...]}`. Once the
-model has fixed the cause it calls that, and the run goes on from that step
-(`from` is a step's name or its number from 1) without repeating the ones
-before. Every playbook is offered on its own by route, so a sub-agent in a
-test-fix loop is offered the small `verify` playbook even when no bigger
-workflow is recognised; one whose outer playbook was already called in the turn
-is not offered. An included playbook may carry an `agent_type`: the data says
-that step belongs to a sub-agent of that type; Almnc only offers it.
-
-**One playbook per route.** When compiling would write a playbook whose route
-(Jaccard of phases 0.8 or more, same agent type and project) a stored one
-already has, the new triggers are added to the stored one and no folder is made
-(an automatic playbook keeps its triggers). `almnc playbook dedupe` merges
-the ones already there (approved ones stay unless `--include-approved`; one that
-another playbook includes keeps its name) and prints what it merged.
-
-**Commands.** `almnc playbook list`, `show NAME`, `approve NAME [--auto]`,
-`remove NAME`, `path`, `dedupe [--include-approved]`.
-
-**Settings.** `playbooks.enabled` (default `true`) turns the whole feature off;
-`playbooks.inject` (default `true`) set to `false` stops the notes but leaves
-the tools; `playbooks.route` (default `true`) set to `false` stops route offers.
-
-**A nudge to record one.** Recording a playbook depends on Claude remembering
-the cheatsheet. So when you type a new request and your previous one took at
-least `playbooks.nudge_after` tool calls (default `25`, `0` is off), saved no
-playbook with `playbook_save` and matched none, Almnc adds one sentence to
-the note in the new request: "The previous task took N tool calls and has no
-playbook. If it will come up again, record it with the `playbook` skill
-once this request is answered." Earlier messages are not touched. The sentence
-is decided once per request and kept, so later requests of the same turn carry
-the same bytes. It is never added to a sub-agent's thread, and not when
-`playbooks.enabled` or `playbooks.inject` is off.
-
-**Finding playbooks by itself.** Almnc can also notice a task you repeat in
-your past sessions and write it up, with no effort from you.
-
-- `almnc playbook mine [--days 30] [--min 3]` uses no model. It reads Claude
-  Code's own session files (`<config folder>/projects/<project>/<session>.jsonl`)
-  in `~/.claude`, in `$CLAUDE_CONFIG_DIR` if set, and in every folder listed in
-  `playbooks.transcript_dirs` (for a second account, for example
-  `almnc config set playbooks.transcript_dirs '["~/.claude-work"]'`). It only
-  reads: nothing in those folders is changed. It skips sub-agent lines, files
-  older than `--days`, and folders of Almnc's and other tools' own background
-  sessions (names containing `claude-mem-observer`, `AppData-Local-Temp` or
-  `-Temp-`). For each request you typed that was followed by at least 3 tool
-  calls, it keeps the text (secrets removed, cut to 600 characters), the
-  session, the project, the names of the tools used (for Bash only the first
-  two words of the command) and the tokens spent. It never keeps a tool result,
-  Claude's replies or a command's full text. Requests with similar wording are
-  grouped; a group with at least `--min` requests from at least 2 sessions, that
-  no playbook's triggers already match, is a candidate. The top 20 by tokens
-  are saved in `~/.almnc/playbooks/_candidates.json` and printed as a table
-  with the count, sessions, tokens and a first example.
-  **Ways of working.** Often you do the same job in different words ("ship
-  it", "open the PR", "wrap this up"). So the miner also groups requests by
-  how the work was done, whatever the words. Each tool call falls into a
-  *phase*: branch, edit, test, commit, push, pr, ci, merge, release, sync,
-  install, delegate, skill, web, browser or schedule. A command chained with
-  `&&`, `;` or `|` counts as one step per command. Text in quotes and the
-  body of a here-document are ignored, and a step keeps only the program and
-  one or two plain words after it (`gh pr merge`, `python -m build`), never a
-  path or an argument. Read-only filters (`head`, `tail`, `cut`, `cat`, `wc`,
-  `sort`, `uniq`, `grep`, `ls`, `tr`, `tee`, `xargs`, `sed -n`) are left out of
-  the steps. Requests whose sets of phases overlap by 75% or
-  more, with at least 3 phases in common, from at least 2 sessions, that no
-  playbook's triggers already match, make a candidate marked `way of working`, shown in the table as the phases in the
-  order they usually occur (for example `branch > edit > commit > push > pr`).
-  Reading, searching and one-off commands have no phase and do not count. A
-  group that is mostly one worded group again is not listed twice, and one
-  whose phases mostly match a way of working already compiled, or the `phases`
-  a stored playbook of the miner records, is not compiled again. A candidate
-  of this kind is compiled like any other, but the playbook is written for the
-  way of working, not for one request.
-- `almnc playbook compile [--top 1] [--dry-run]` takes the best candidate not
-  yet compiled and runs one headless Claude Code session (Sonnet, in a fresh
-  temporary folder, allowed only to read and write there and to run Python) to
-  write it as `playbook.json` and, if every step is mechanical, `run.py` with a
-  self-test. The candidate is given to it as quoted data, not as instructions.
-  Almnc, not the model, then reads the two files, checks them like any
-  playbook, saves them as a draft with source `miner`, and deletes the folder.
-  A candidate that does not produce a valid playbook is not tried again for 7
-  days. `--dry-run` prints the prompt and the command and runs nothing.
-- **In the background.** Each time `almnc` starts Claude Code, a detached
-  process mines your sessions if the candidates are more than a day old and
-  then compiles within the daily limit. It never delays the start and prints
-  nothing into the session (its log is `~/.almnc/logs/playbook-miner.log`).
-  The cost is at most `playbooks.compile_per_day` Sonnet sessions a day on your
-  Claude Code login (one by default; `0` turns compiling off). When a draft made
-  this way waits for your approval, the next start shows one line with its name.
-  A script it wrote runs only after `almnc playbook approve NAME`, like any
-  other. While a session stays open, the same check repeats every 6 hours, with
-  no output.
-- **Playbooks on hand.** A way of working cannot be found from the words of a
-  request such as "yes, do it". So when `playbooks.enabled` and
-  `playbooks.inject` are on, the system prompt ends with a list of the playbooks
-  you have that apply everywhere: one line each, by name, 12 at most. It goes
-  to the main thread and its forks, not to other sub-agents or to Haiku. Claude is told to call
-  `playbook_find` with a playbook's name, which returns its full steps, and to
-  run one marked `(script)` with `playbook_run`. The list is read once per run,
-  so it does not change the system prompt in the middle of a run.
-
-**Sub-agents and building blocks.** The miner also reads sub-agent transcripts
-(`<session>/subagents/agent-<id>.jsonl`, the type from the `.meta.json` beside
-it; one of unknown type is skipped) and tags each turn with the agent type; each
-type is mined on its own. It finds the short chains that repeat inside other work:
-test, read the failures, run again (`test-loop`); wait until something is done
-(`poll`: an until or while loop with sleep, `--watch`); and git status or diff
-before a commit (`inspect`). A chain that recurs across different workflows, or
-in one sub-agent type's work, is a candidate for a small playbook of its own,
-compiled before the workflows, and the bigger playbooks then `include` it
-instead of repeating its steps. Mining stays read-only and keeps only typed or
-brief text.
-
-Settings for this: `playbooks.background` (default `true`),
-`playbooks.compile_per_day` (default `1`) and `playbooks.transcript_dirs`
-(default `[]`).
 
 ## Installing skills safely
 
@@ -1416,7 +1147,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `almnc skill audit` | Scan installed skills and plugins not scanned yet, then a table (`--again` for all) |
 | `almnc pack list` | The pinned third-party skills and plugins in `pack.json` |
 | `almnc pack install [NAME]` | Install the pack's skills through the scan; plugins and programs are only shown |
-| `almnc playbook list` | Playbooks: name, status, uses, title. Also `show NAME`, `approve NAME [--auto]`, `remove NAME`, `path`, `mine [--days N] [--min N]`, `compile [--top N] [--dry-run]`, `dedupe [--include-approved]` |
 | `almnc library list` | The prompt library's current entries: id, date, uses, the request's first 70 characters. `--project NAME` filters. Also `show ID` (the entry, its fixes and its history of replaced entries) and `forget ID` (deletes the entry and the older ones it replaced) |
 | `almnc projects` | Projects seen. `projects merge FROM INTO`, `projects rename NAME NEW` |
 | `almnc config [set KEY VALUE \| path]` | Show or change settings |
@@ -1465,7 +1195,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `memory.always_load` | `false` | List the memory tools in every session start (adds their schemas) instead of loading them through ToolSearch |
 | `memory.semantic` | `true` | Search by meaning when the packages and the model are installed |
 | `library.min_tools` | `5` | Tool calls an exchange needs before it leaves an entry in the prompt library |
-| `library.inject` | `true` | Tell Claude how an earlier, matching prompt was solved, when no playbook matches |
+| `library.inject` | `true` | Tell Claude how an earlier, matching prompt was solved, |
 | `library.threshold` | `0.6` | Share (0 to 1) of a stored prompt's words the typed text must contain before its note is shown |
 | `library.note_chars` | `800` | Most characters of that note |
 | `compaction.enabled` | `true` | Compact long conversations |
@@ -1479,13 +1209,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `routing.effort` | medium, medium, low | Each tier's starting effort, set only where Claude Code already sends one; `""` keeps its value |
 | `routing.route_inherited` | `false` | `true` lets a sub-agent that only inherited its parent's model be routed below it |
 | `routing.windows` | 1,000,000 each | Context window per model id (unknown ids count as 200,000) |
-| `playbooks.enabled` | `true` | Match requests against playbooks and give Claude the playbook tools |
-| `playbooks.inject` | `true` | Add the note about the matching playbook to a request |
-| `playbooks.auto_run` | `true` | Run the approved script of a playbook approved with `--auto` before a matching request goes to Claude (`false` never runs one) |
-| `playbooks.transcript_dirs` | `[]` | More Claude Code config folders to mine for repeated tasks (`~/.claude` and `$CLAUDE_CONFIG_DIR` are always read), for example `["~/.claude-work"]` |
-| `playbooks.nudge_after` | `25` | Tool calls in a turn with no playbook saved or matched after which the next request is told to record one (`0` is off) |
-| `playbooks.background` | `true` | Mine and compile in the background at each start |
-| `playbooks.compile_per_day` | `1` | Most Sonnet sessions a day that write a playbook from a repeated task (`0` is off) |
 | `cheatsheet.mode` | `"on"` | `"off"` stops adding the working rules for each model |
 | `lessons.enabled` | `true` | `false` stops distilling review verdicts into lessons and adding them to sub-agents |
 | `offline.hold_minutes` | `480` | Minutes a model request waits for the network to return (`0` fails at once) |
@@ -1502,7 +1225,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `upstream_ca` | `""` | Extra certificate file to trust for the upstream |
 
 For one run, `ALMNC_DISABLE=skills,agents,tools,memory,compaction` turns those
-layers off. The other names are `playbooks`, `library`, `profile`, `bundle`, `guard`,
+layers off. The other names are `library`, `profile`, `bundle`, `guard`,
 `routing`, `cheatsheet`, `cloud`, `accounts` and `startup`; `all` is every one
 of them, so the request goes through unchanged. `ALMNC_HOME` moves the files.
 
@@ -1518,7 +1241,6 @@ Everything is under `~/.almnc/` (or `ALMNC_HOME`):
 | `config.json` | Settings you changed |
 | `logs/requests.jsonl` | One line per request: sizes, token counts, timing. No message text, no credentials |
 | `mcp.json` | The entry that tells Claude Code how to start the memory tools |
-| `playbooks/` | One folder per playbook: `playbook.json` and, optionally, `run.py` |
 | `bundle/` | Your adopted plugins, one folder each, and `SOURCES.md` listing where each came from |
 | `skills.json` | Skills installed by `almnc skill add`: source, commit, content hash, score, verdict, date |
 | `skill-scans.json` | The last scan of each installed skill and plugin, by content hash |

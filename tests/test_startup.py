@@ -368,7 +368,7 @@ class AgentsLayerTest(LayerCase):
     def test_disable_all_leaves_no_layer_that_changes_a_request(self):
         with mock.patch.dict(os.environ, {"ALMNC_DISABLE": "all"}):
             cfg = config.load()
-        self.assertEqual([cfg[name]["enabled"] for name in ("skills", "tools", "memory", "compaction", "playbooks")], [False] * 5)
+        self.assertEqual([cfg[name]["enabled"] for name in ("skills", "tools", "memory", "compaction")], [False] * 4)
         self.assertEqual((cfg["startup"]["agent_chars"], cfg["cheatsheet"]["mode"]), (0, "off"))
         self.assertEqual((cfg["routing"]["mode"], cfg["cloud"]["auto"], cfg["bundle"]["enabled"], cfg["library"]["enabled"]),
                          ("off", False, False, False))

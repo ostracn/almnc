@@ -21,7 +21,6 @@ LEVELS = {  # what the level adds to the lean rules; "full" is the rules as writ
     "ultra": "Level: ultra. Also question the request: before building, say which part the need does not justify.",
 }
 ALIASES = {"mythos": "fable"}  # the same model under another name
-INDEX = 12  # playbooks listed
 HANDBACK_NOTE = ("# Hand back now\n\nStop: finish only the step in progress, commit or save your work, and start no new work. "
                  "Your final message is a hand-back in the format of the almnc:handover skill, listing what is done and what "
                  "is left, so the lead can continue in a fresh agent of the same type. Its marker line is exactly: "
@@ -47,24 +46,22 @@ def family(model: str) -> str:
     return next((f for f in FAMILIES if f in low), "") or next((v for k, v in ALIASES.items() if k in low), "")
 
 
-def skills(sub: bool = False, playbooks: bool = True) -> str:
-    """The skills sheet without the lines that do not apply: a sub-agent does one job and hands nothing on, and with
-    playbooks off there is no playbook to follow or record."""
-    drop = (["- Hand a self-contained"] if sub else []) + ([] if playbooks else ["- When a note says an Almnc playbook"])
+def skills(sub: bool = False) -> str:
+    """The skills sheet without the lines that do not apply: a sub-agent does one job and hands nothing on."""
+    drop = ["- Hand a self-contained"] if sub else []
     head, *items = read("skills").split("\n- ")
     kept = [i for i in items if not any(("- " + i).startswith(d) for d in drop)]
     return "\n- ".join([head] + kept)
 
 
-def text_for(model: str, sub: bool = False, playbooks: bool = True) -> str:
-    """What is appended for this model, or "" for a model with no cheatsheet. `sub`: a sub-agent's short text.
-    `playbooks`: false when playbooks are off, so the sheet does not point at them."""
+def text_for(model: str, sub: bool = False) -> str:
+    """What is appended for this model, or "" for a model with no cheatsheet. `sub`: a sub-agent's short text."""
     name = family(model)
     if not name:
         return ""
-    if sub:  # one job, no handovers or merging: the short rules, and the skills unless the model is Haiku
-        return read("agent") if name == "haiku" else "\n\n".join([read("agent"), skills(True, playbooks)])
-    return "\n\n".join([read("lead"), skills(False, playbooks)])
+    if sub:
+        return read("agent") if name == "haiku" else "\n\n".join([read("agent"), skills(True)])
+    return "\n\n".join([read("lead"), skills(False)])
 
 
 def lean_text(cfg) -> str:
@@ -77,31 +74,6 @@ def lean_text(cfg) -> str:
     if mine:
         return mine
     return "\n\n".join(p for p in (read("lean"), LEVELS.get(start.get("lean_level") or "full", "")) if p)
-
-
-@functools.lru_cache(maxsize=None)
-def index() -> str:
-    """The recorded playbooks that apply everywhere, one line each by name, or "" when there are none.
-
-    A way of working cannot be matched from the words of a request ("yes, do it"), so Claude is told what is on
-    hand. Read once per process and ordered by name only (use counts and projects change in the middle of a
-    conversation), so a conversation's system prompt keeps its bytes for the run.
-    """
-    try:
-        from getplaybook import store
-
-        from . import _pbind  # noqa: F401
-
-        books = sorted((pb for pb in store.listing() if not pb["project"] and pb["status"] == "approved"), key=lambda pb: pb["name"])[:INDEX]
-        lines = [f"- {pb['name']}: {' '.join(pb['title'].split())[:80]}" + (" (script)" if store.runnable(pb) else "")
-                 for pb in books]
-    except Exception:  # a bad playbook folder must never block a request
-        return ""
-    if not lines:
-        return ""
-    return ("# Playbooks on hand\n\nWays of doing recurring work, recorded from earlier sessions. When the work in front of you "
-            "is one of these, call `playbook_find` with its name for the steps and follow them, and run one marked (script) "
-            "with `playbook_run` instead of doing its steps by hand.\n" + "\n".join(lines))
 
 
 class CheatsheetLayer:
@@ -137,14 +109,8 @@ class CheatsheetLayer:
         if not ctx.thread:
             return
         sub = ctx.thread == "sub"  # a fork is not "sub": it keeps its parent's text
-        sheet = text_for(body["model"], sub, (ctx.cfg.get("playbooks") or {}).get("enabled", True)) if ctx.cfg["cheatsheet"]["mode"] == "on" else ""
+        sheet = text_for(body["model"], sub) if ctx.cfg["cheatsheet"]["mode"] == "on" else ""
         lean = lean_text(ctx.cfg) if sub else ""
-        books = ctx.cfg.get("playbooks") or {}
-        # the main thread and its forks only (a fork shares its parent's cached prefix); Haiku's sheet is short on purpose.
-        # The list follows the playbook settings, not the cheatsheet's: it is there with the sheet off or no sheet for the model.
-        main = ctx.thread in ("main", "fork")
-        if main and family(body["model"]) != "haiku" and books.get("enabled") and books.get("inject") and index():
-            sheet = sheet + "\n\n" + index() if sheet else index()
         if lean:  # sub-agents only: the main thread's lead sheet already carries them
             sheet = lean + "\n\n" + sheet if sheet else lean
         if sub and ctx.agent_type and getattr(ctx, "state", None) is not None and (ctx.cfg.get("lessons") or {}).get("enabled"):
