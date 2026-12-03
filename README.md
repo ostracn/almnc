@@ -753,7 +753,7 @@ both are read-only and need no receipt.
 
 The inspector reads the packet and source. Almnc checks its report against
 the original dispatch and stores it locally. A passing review is reused for
-the same repository, PR, base and head.
+the same repository, PR, base and head. Reviewer and inspector findings are indexed per finding (file, line, PR, SHA, verdict and text) when recorded, and backfilled from stored inspection receipts; `memory_search` with `kind` set to `review` or `inspection` searches them by file, `owner/repo#N`, SHA prefix or words, and recall lists past findings for a file the request names.
 
 ## Playbooks
 
@@ -1455,6 +1455,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `startup.sub_cold` | `["Agent", "Task"]` | Tools also deferred in sub-agent threads |
 | `startup.sub_ttl` | `"1h"` | Cache life of a sub-agent's tools and system prompt (`""` keeps the client's 5 minutes) |
 | `memory.sub_recall_chars` | `800` | Most characters of memory added to a sub-agent's first message |
+| `memory.finding_recall_lines` | `5` | Most past review and inspection findings listed in recall when the request names a file |
 | `startup.system_prefix` | `false` | Move the stable session sections to the end of the system prompt so new conversations read them from cache |
 | `skills.scan_on_launch` | `true` | Scan new or changed skills and plugins in the background at each start, and warn about flagged ones |
 | `tools.enabled` | `true` | Defer cold tool schemas |
