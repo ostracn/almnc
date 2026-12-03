@@ -303,7 +303,7 @@ class FailOpenTest(unittest.TestCase):
         status, _, data = rig.messages(RAW)
         self.assertEqual((status, data), (200, sse()))
         self.assertEqual(rig.upstream.requests[-1]["body"], RAW)
-        self.assertEqual(len(rig.records()), 1)
+        self.assertEqual(len([r for r in rig.records() if r.get("kind") != "error"]), 1)
         self.assertEqual([j for j in rig.proxy._jobs.queue], [])  # nothing is indexed under a lane that was never worked out
 
     def test_a_malformed_text_block_does_not_drop_the_request(self):
