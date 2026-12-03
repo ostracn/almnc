@@ -10,7 +10,7 @@ SHELL_TOOLS = ("Bash", "PowerShell")
 FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 SHELL_SPELLINGS = ("$almnc_home/reviews", "${almnc_home}/reviews", "$env:almnc_home/reviews")
 HOME_SPELLINGS = ("~/.almnc", "$home/.almnc", "${home}/.almnc", "%userprofile%/.almnc", "$env:userprofile/.almnc")
-CD_PATTERN = re.compile(r"(?:cd|chdir|pushd|set-location|sl)(?:\s+-path)?\s+(.*)$")
+CD_PATTERN = re.compile(r"(?:cd|chdir|pushd|set-location|sl)(?:\s+-path)?\s+(.*)$", re.I)
 
 
 def _normal(text):
@@ -50,13 +50,13 @@ def _target(args, cwd):
 def _enters_almnc_home_then_reviews(command):
     spellings = set(HOME_SPELLINGS) | {_normal(os.path.abspath(os.path.expanduser(_almnc_home())))}
     inside = False
-    for segment in re.split(r"&&|\|\||;|\||\n", command):
+    for segment in re.split(r"&&|\|\||[;|&()`\n]", command):
         text = segment.strip()
         match = CD_PATTERN.match(text)
         if match:
             inside = match.group(1).strip().strip("\"'").rstrip("/") in spellings
             continue
-        if inside and "reviews" in text:
+        if inside and "reviews" in text.casefold():
             return True
     return False
 
