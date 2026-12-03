@@ -368,5 +368,45 @@ class Budget(unittest.TestCase):
         self.assertEqual(summarize.today(store)["calls"], 3)
 
 
+class LimitWithoutBearerLogin(unittest.TestCase):
+    def ctx(self, headers):
+        class Reply:
+            status = 429
+
+            def read(self):
+                return json.dumps({"error": {"message": "You have hit your usage limit"}}).encode()
+
+            def getheader(self, name, default=None):
+                return default
+
+        class Conn:
+            def request(self, *args):
+                pass
+
+            def getresponse(self):
+                return Reply()
+
+            def close(self):
+                pass
+
+        store = State(os.path.join(tempfile.mkdtemp(prefix="almnc-lim-"), "a.db"))
+        self.addCleanup(store.close)
+        proxy = type("P", (), {"base": "", "connect": lambda self: Conn()})()
+        cfg = {"accounts": {"cooldown_minutes": 5}}
+        return type("C", (), {"state": store, "proxy": proxy, "headers": headers, "cfg": cfg})()
+
+    def test_an_api_key_login_in_a_plan_limit_reply_does_not_raise_or_mark_an_empty_token(self):
+        with mock.patch.object(summarize.accounts, "mark") as mark:
+            ctx = self.ctx({"x-api-key": "sk-ant-abc"})
+            self.assertIsNone(summarize.call(ctx, {}))
+        mark.assert_not_called()
+        self.assertGreater(summarize.paused_until(ctx.state), 0)
+
+    def test_a_bearer_login_in_a_plan_limit_reply_is_still_marked(self):
+        with mock.patch.object(summarize.accounts, "mark") as mark:
+            self.assertIsNone(summarize.call(self.ctx({"authorization": "Bearer tok123"}), {}))
+        self.assertEqual(mark.call_args[0][1], "tok123")
+
+
 if __name__ == "__main__":
     unittest.main()

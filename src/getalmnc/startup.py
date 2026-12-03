@@ -465,7 +465,7 @@ class ForceAgentsLayer:
         for msg in (body.get("messages") or [])[:8]:
             for block in rq.blocks(msg) if isinstance(msg.get("content"), list) else []:
                 if block.get("type") == "text" and AGENT_MARK in (block.get("text") or ""):
-                    names = [n for n, _ in parse_listing(block["text"], AGENT_MARK)[2]]
+                    names = [n for n, _ in (parse_listing(block["text"], AGENT_MARK) or (0, 0, []))[2]]
                     break
             if names is not None:
                 break

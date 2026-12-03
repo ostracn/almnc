@@ -88,5 +88,12 @@ class AgentEffort(unittest.TestCase):
                 routing._agent_efforts.clear()
 
 
+class AllowedWithoutEntries(unittest.TestCase):
+    def test_a_marker_with_no_entries_allows_nothing(self):
+        b = body(listing=AGENT_MARK + "\n\nno entries here\n")
+        c = ctx()
+        self.assertEqual(ForceAgentsLayer._allowed(b, c.cfg["startup"], b["tools"][1]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

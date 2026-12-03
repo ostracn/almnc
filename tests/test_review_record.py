@@ -4,6 +4,7 @@ import types
 import json
 import os
 import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -225,12 +226,55 @@ class Contract:
         with self.assertRaisesRegex(ValueError, "changed files"):
             self.run_agent(read=str(repo / "src" / "xx.py"), cwd=str(repo))
 
+    def test_a_short_8_3_path_source_matches_its_long_form_root(self):
+        import ctypes
+        if os.name != "nt":
+            self.skipTest("8.3 short names are a Windows feature")
+        with tempfile.TemporaryDirectory() as tmp:
+            long_form = Path(tmp) / "longfoldername_root"
+            long_form.mkdir()
+            buf = ctypes.create_unicode_buffer(32768)
+            n = ctypes.windll.kernel32.GetShortPathNameW(str(long_form), buf, len(buf))
+            short_form = buf.value if n else ""
+            if not short_form or short_form == str(long_form):
+                self.skipTest("no distinct 8.3 short form for this path")
+            self.assertEqual(ins.repo_relative(short_form + "/src/a.py", str(long_form)), "src/a.py")
+
     def test_an_absolute_source_in_another_checkout_does_not_match(self):
         self.red()
         repo = self.root / "repo"
         repo.mkdir()
         with self.assertRaisesRegex(ValueError, "changed files"):
             self.run_agent(read=str(self.root / "other" / "src" / "x.py"), cwd=str(repo))
+
+    def linked_worktree(self, commit_in_worktree):
+        repo = self.root / "repo"
+        repo.mkdir()
+        def git(cwd, *args):
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+        git(repo, "init", "-q")
+        git(repo, "commit", "-q", "--allow-empty", "-m", "base")
+        tree = self.root / "tree"
+        git(repo, "worktree", "add", "-q", "-b", "topic", str(tree))
+        if commit_in_worktree:
+            git(tree, "commit", "-q", "--allow-empty", "-m", "more")
+        self.head = git(tree, "rev-parse", "HEAD")
+        return repo, tree
+
+    def test_a_source_in_a_linked_worktree_at_the_head_matches_when_the_event_cwd_is_the_main_checkout(self):
+        repo, tree = self.linked_worktree(False)
+        self.red(self.head)
+        self.run_agent(read=str(tree / "src" / "x.py"), cwd=str(repo))
+        self.assertTrue(ins.has_review_pass(self.head))
+
+    def test_a_source_in_a_linked_worktree_at_another_commit_does_not_match(self):
+        repo, tree = self.linked_worktree(False)
+        self.red(self.head)
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "later"],
+                       cwd=tree, check=True)
+        with self.assertRaisesRegex(ValueError, "changed files"):
+            self.run_agent(read=str(tree / "src" / "x.py"), cwd=str(repo))
 
     def test_findings_paths_are_stored_repo_relative(self):
         repo = self.root / "repo"

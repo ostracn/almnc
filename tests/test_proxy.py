@@ -257,13 +257,10 @@ class LauncherTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"ALMNC_HTTPS":""}), mock.patch("getalmnc.upstream.find", return_value=None), mock.patch("getalmnc.tls.Session", return_value=session):
             self.assertIs(launcher.https_session(cfg), session)
 
-    def test_goal_reaches_claude_as_one_native_command(self):
+    def test_print_mode_passes_its_arguments_to_claude_unchanged(self):
         with mock.patch.object(launcher, "run", return_value=0) as launch:
-            for args, expected in ((["goal", "tests", "pass"], ["/goal tests pass"]),
-                                   (["goal"], ["/goal"]), (["goal", "clear"], ["/goal clear"]),
-                                   (["-p", "/goal tests pass"], ["-p", "/goal tests pass"])):
-                self.assertEqual(cli.main(args), 0)
-                self.assertEqual(launch.call_args.args[0], expected)
+            self.assertEqual(cli.main(["-p", "/goal tests pass"]), 0)
+            self.assertEqual(launch.call_args.args[0], ["-p", "/goal tests pass"])
 
     def test_the_package_plugin_and_the_users_bundle_are_passed_unless_turned_off(self):
         mine = os.path.join(os.environ["ALMNC_HOME"], "bundle")

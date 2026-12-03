@@ -2,7 +2,7 @@
 name: handyman
 description: Haiku agent for mechanical changes across many files that need no design — renames, moved imports, updated references, wording swaps, and dead-code removal — where the brief names the exact change and the test command, and it hands back instead of guessing.
 model: haiku
-tools: Read, Edit, Write, Bash, Grep, Glob, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors
+tools: Read, Edit, Write, Bash, Grep, Glob, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__library_find, mcp__almnc__errors
 effort: medium
 autoCompactWindow: 113000
 ---

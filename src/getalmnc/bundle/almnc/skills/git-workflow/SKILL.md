@@ -34,7 +34,7 @@ where they differ.
 - Run the `almnc:verifier` agent on the local commit first (it runs `almnc red-check BASE`), then push and open the pull request from the
   branch once it reports PASS. The title follows the commit subject format.
 - The description says what changed, why, and which test command was run.
-- Merge only after a review-pass and passing checks: run `almnc ci-merge PR SHA` in the background; on red, diagnose.
+- Merge only after a review-pass, passing checks and the owner saying yes: run `almnc ci-merge PR SHA` in the background; on red, diagnose.
   Use a merge commit to preserve the branch commits.
 
 ## Conflicts

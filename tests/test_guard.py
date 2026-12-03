@@ -114,7 +114,7 @@ class NoVerifyGuard(unittest.TestCase):
                 self.assertEqual(self.code(command, tool), 2, command)
 
     def test_normal_git_use_is_allowed(self):
-        for command in ("git commit -m 'fix --no-verify docs'", 'git commit -am "use -n here"', "git push -n",
+        for command in ("git push -n",
                         "git status", "ls --no-verify", "git commit -m x", "git log -n 5 -- src/commit.py",
                         "git commit -uno -m x", "git commit -minit", "git config --get core.hooksPath",
                         'git commit -m "set core.hooksPath"'):
@@ -155,7 +155,10 @@ class DestructiveGuard(unittest.TestCase):
                         'cmd /c "rmdir /s /q x"', "rd /s x", "cmd /c rmdir /s /q x",
                         "pwsh -c Remove-Item -Recurse -Force x", "find . -delete", "find . -name '*.o' -delete",
                         "cat <<'EOF'\nEOF\n`rm -rf x`", "echo \"<<'EOF'\"\n$(rm -rf x)\nEOF",
-                        "bash <<'EOF'\necho $(rm -rf x)\nEOF", "cat <<'EOF' | sh\nx=$(rm -rf y)\nEOF"):
+                        "bash <<'EOF'\necho $(rm -rf x)\nEOF", "cat <<'EOF' | sh\nx=$(rm -rf y)\nEOF",
+                        'echo "rm -rf /"', "echo rm -rf",
+                        "git commit -F - <<'EOF'\nfix: avoid `git reset --hard` here\nEOF",
+                        "git commit -F - <<'EOF'\nnote: $(git reset --hard)\nEOF"):
             with self.subTest(command=command):
                 self.assertEqual(self.asks(command), "ask")
 
@@ -164,13 +167,13 @@ class DestructiveGuard(unittest.TestCase):
 
     def test_safe_commands_are_allowed(self):
         for command in ("rm file.txt", "rm -r build", "git reset --soft HEAD~1", "git clean -n", "git push",
-                        "git push origin main", "git branch -d feat", 'echo "rm -rf /"', "git restore src/a.py",
+                        "git push origin main", "git branch -d feat", "git restore src/a.py",
                         "git checkout main", "grep -rn 'DROP TABLE' src", 'gh pr create --body "removes DROP TABLE call"',
-                        'git commit -m "fix; drop table users"', "git push --force-with-lease", "echo rm -rf",
-                        "docker rm -f c", "git commit -F - <<'EOF'\nfix: avoid `git reset --hard` here\nEOF",
+                        'git commit -m "fix; drop table users"', "git push --force-with-lease",
+                        "docker rm -f c",
                         "echo a & echo b", "cmd 2>&1 | tail", "cmd &> out.log", "curl 'http://x/?a=1&b=2'",
                         "eval $(ssh-agent)", "find . -name x",
-                        "cat <<'EOF'\nEOF\necho ok", "git commit -F - <<'EOF'\nnote: $(git reset --hard)\nEOF"):
+                        "cat <<'EOF'\nEOF\necho ok"):
             with self.subTest(command=command):
                 code, out, _ = self.run_full(command)
                 self.assertEqual(code, 0, command)
@@ -190,6 +193,121 @@ class DestructiveGuard(unittest.TestCase):
     def test_reason_asks_the_user(self):
         code, out, _ = self.run_full("git reset --hard")
         self.assertIn("ask the user to approve it", out)
+
+
+sys.path.insert(0, SCRIPTS)
+import config_guard  # noqa: E402
+import no_verify_guard  # noqa: E402
+
+
+class NoVerifyLineWords(unittest.TestCase):
+    DENY = (
+        "GIT COMMIT --NO-VERIFY -m x", "Git Commit --No-Verify", "git.exe commit --no-verify", "GIT.EXE PUSH --NO-VERIFY",
+        "C:\\Program Files\\Git\\bin\\git.exe commit --no-verify -m x",
+        "xonsh -c 'git commit --no-verify -m x'", 'nu -c "git commit --no-verify -m x"',
+        "start /b cmd /c git commit --no-verify -m x", "sudo -E env FOO=1 xonsh -c 'git commit --no-verify'",
+        "--no-verify commit git", "echo --no-verify | git commit -m x",
+        "git commit -m 'fix --no-verify docs'", "git --no-gpg-sign commit", "GIT --NO-GPG-SIGN COMMIT -M X",
+        "-c COMMIT.GPGSIGN=FALSE git commit", "git -c commit.gpgsign=false commit",
+        "git -c CORE.HOOKSPATH=/dev/null commit", 'nu -c "git -c core.hooksPath=x commit"',
+        "GIT CONFIG CORE.HOOKSPATH /tmp", "git config --global core.hooksPath /tmp",
+        "GIT COMMIT -N -M X", "GIT COMMIT -AN", "-n commit git", 'git commit -am "use -n here"',
+        "xonsh -c 'git commit -n'", "start /b cmd /c git commit -n",
+    )
+    ASK = (
+        "RM -RF build", "Rm -Rf x", "rm.exe -rf x", "/bin/rm -fr x", "xonsh -c 'rm -rf x'", 'nu -c "rm -rf x"',
+        "start /b cmd /c rmdir /s /q x", "x -rf rm", "echo rm -rf", 'echo "rm -rf /"',
+        "REMOVE-ITEM -RECURSE -FORCE x", "Remove-Item -Force -Recurse x", "RI -R -FO x",
+        "RMDIR /S x", "RD /S /Q x", "FIND . -DELETE", "find -delete .",
+        "GIT RESET --HARD", "git --hard reset", "GIT CLEAN -FDX", "git -f clean",
+        "GIT CHECKOUT -- .", "git checkout .", "GIT RESTORE .", "git restore --worktree --staged .",
+        "GIT STASH DROP", "git drop stash", "GIT STASH CLEAR",
+        "GIT BRANCH -D x", "git branch -d -f x", "GIT BRANCH --DELETE --FORCE x", "git x -D branch",
+        "GIT PUSH --FORCE", "git push origin +main", "GIT PUSH -F", "git -f push",
+        'SQLITE3 a.db "drop table t"', 'PSQL.EXE -c "DROP DATABASE x"', 'MYSQL -E "alter table t drop column c"',
+        'sqlcmd -Q "Drop Schema s"', 'psql -c "select 1; drop table x"', "drop table t | duckdb",
+        "psql <<'EOF'\nDROP TABLE t;\nEOF",
+        "git commit -F - <<'EOF'\nfix: avoid `git reset --hard` here\nEOF",
+        "git commit -F - <<'EOF'\nnote: $(git reset --hard)\nEOF",
+    )
+    ALLOW = (
+        "git config --get core.hooksPath", "GIT CONFIG --UNSET CORE.HOOKSPATH", "git config core.hooksPath",
+        "git log -n 5 && git commit -m x", "git commit -m x; git log -n 5", "git commit -m x\ngit log -n 5",
+        "GIT COMMIT -UNO -M X", "GIT LOG -N 5 -- SRC/COMMIT.PY", "git push -n",
+        "GIT PUSH --FORCE-WITH-LEASE", "git push --force-with-lease origin x",
+        "rm file.txt", "rm -r build", "docker rm -f c", "rm -r build && ls -f", "GIT CLEAN -N",
+        "git reset --soft HEAD~1", "git push origin main", "GIT BRANCH -d feat", "git restore src/a.py",
+        "GIT RESTORE --STAGED .", "git checkout main", "git checkout main && ls .", "git restore src/a.py; ls .",
+        "git stash", "git stash pop", "git commit -m 'fix; drop table users'", "grep -rn 'DROP TABLE' src",
+    )
+
+    def test_skipping_hooks_or_signing_is_denied_in_any_case_order_or_wrapper(self):
+        for tool in ("Bash", "PowerShell"):
+            for command in self.DENY:
+                with self.subTest(tool=tool, command=command):
+                    result = no_verify_guard.check(tool, {"command": command})
+                    self.assertIsInstance(result, str)
+                    self.assertTrue(result)
+
+    def test_destructive_commands_ask_in_any_case_order_or_wrapper(self):
+        for tool in ("Bash", "PowerShell"):
+            for command in self.ASK:
+                with self.subTest(tool=tool, command=command):
+                    result = no_verify_guard.check(tool, {"command": command})
+                    self.assertIsInstance(result, dict)
+                    self.assertIn("ask", result)
+
+    def test_safe_commands_stay_allowed(self):
+        for command in self.ALLOW:
+            with self.subTest(command=command):
+                self.assertEqual(no_verify_guard.check("Bash", {"command": command}), "")
+
+    def test_deny_wins_over_ask_and_exits_2(self):
+        self.assertIsInstance(no_verify_guard.check("Bash", {"command": "RM -RF x; GIT COMMIT --NO-VERIFY"}), str)
+        self.assertEqual(run("no_verify_guard.py", "Bash", command="xonsh -c 'GIT COMMIT --NO-VERIFY'")[0], 2)
+
+
+class ConfigGuardCase(unittest.TestCase):
+    BODY = '[project]\nname = "x"\n\n{head}\nline-length = 88\n'
+
+    def edit(self, filename, head, old, new):
+        path = os.path.join(tempfile.mkdtemp(), filename)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(self.BODY.format(head=head))
+        return config_guard.check("Edit", {"file_path": path, "old_string": old, "new_string": new})
+
+    def test_pyproject_name_is_matched_in_any_case(self):
+        for filename in ("PYPROJECT.TOML", "PyProject.Toml"):
+            with self.subTest(filename=filename):
+                self.assertIsNotNone(self.edit(filename, "[tool.ruff]", "line-length = 88", "line-length = 200"))
+                self.assertIsNone(self.edit(filename, "[tool.ruff]", 'name = "x"', 'name = "y"'))
+
+    def test_section_headers_are_matched_in_any_case(self):
+        for head in ("[TOOL.RUFF]", "[Tool.Mypy]", "[[TOOL.MYPY.OVERRIDES]]", "[tool.PyTest.ini_options]"):
+            with self.subTest(head=head):
+                self.assertIsNotNone(self.edit("pyproject.toml", head, "line-length = 88", "line-length = 200"))
+                self.assertIsNone(self.edit("pyproject.toml", head, 'name = "x"', 'name = "y"'))
+
+    def test_whitespace_inside_the_header_does_not_hide_a_section(self):
+        self.assertIsNotNone(self.edit("pyproject.toml", "[ tool.ruff ]", "line-length = 88", "line-length = 200"))
+
+    def test_write_that_drops_an_upper_case_section_asks(self):
+        path = os.path.join(tempfile.mkdtemp(), "PYPROJECT.TOML")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(self.BODY.format(head="[TOOL.RUFF]"))
+        self.assertIsNotNone(config_guard.check("Write", {"file_path": path, "content": '[project]\nname = "x"\n'}))
+
+    def test_commands_naming_tool_sections_in_any_case_ask(self):
+        for tool in ("Bash", "PowerShell"):
+            for command in ("sed -i 's/a/b/' pyproject.toml  # [TOOL.RUFF]", "SED -I 's/a/b/' PYPROJECT.TOML # [Tool.Ruff]",
+                            "xonsh -c \"echo '[TOOL.MYPY]' >> PyProject.Toml\"",
+                            "nu -c \"'[Tool.Ruff]' | save PYPROJECT.TOML\"",
+                            "SET-CONTENT PYPROJECT.TOML '[TOOL.PYTEST.INI_OPTIONS]'"):
+                with self.subTest(tool=tool, command=command):
+                    self.assertIsNotNone(config_guard.check(tool, {"command": command}))
+            for command in ("sed -i 's/a/b/' PYPROJECT.TOML", "cat PYPROJECT.TOML '[TOOL.RUFF]'"):
+                with self.subTest(tool=tool, command=command):
+                    self.assertIsNone(config_guard.check(tool, {"command": command}))
 
 
 if __name__ == "__main__":

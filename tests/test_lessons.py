@@ -60,6 +60,15 @@ class DistilTest(unittest.TestCase):
         self.distil()  # each verdict is taken once
         self.assertEqual(len(self.upstream.requests), 1)
 
+    def test_an_empty_reply_keeps_the_existing_lessons(self):
+        empty = {"content": [{"type": "text", "text": json.dumps({"lessons": []})}], "usage": {"input_tokens": 5, "output_tokens": 5}}
+        self.upstream.close()
+        self.upstream = Upstream(lambda req: (200, {"content-type": "application/json"}, json.dumps(empty).encode()))
+        self.addCleanup(self.upstream.close)
+        self.distil()
+        self.assertEqual(len(self.upstream.requests), 1)
+        self.assertEqual(self.state.get("lesson:coder"), [OLD])
+
     def test_nothing_is_distilled_without_a_summary_model(self):
         self.distil(model="")
         self.assertEqual(self.upstream.requests, [])

@@ -68,6 +68,20 @@ class SuiteGuard(unittest.TestCase):
                         "python -m unittest -v -k name"):
             self.assertEqual(run("Bash", command)[0], 2, command)
 
+    def test_upper_case_env_and_timeout_value_flags_do_not_hide_the_full_suite(self):
+        for command in ("env -U X pytest", "ENV -U X A=1 python -m unittest", "timeout -K 3 9 pytest",
+                        "timeout -S KILL 9 pytest"):
+            code, _, err = run("Bash", command)
+            self.assertEqual(code, 2, command)
+            self.assertIn("CI", err)
+
+    def test_upper_case_and_exe_wrappers_do_not_hide_the_full_suite(self):
+        for command in ("RTK pytest", "Env X=1 pytest", "timeout.exe 5 pytest", "RTK Bypass python -m unittest",
+                        "TIMEOUT.EXE 5 ENV.EXE X=1 pytest"):
+            code, _, err = run("Bash", command)
+            self.assertEqual(code, 2, command)
+            self.assertIn("CI", err)
+
     def test_env_prefixes_and_wrappers_do_not_hide_the_full_suite(self):
         for command in ("PYTHONPATH=src python -m unittest discover -s tests",
                         "PYTHONPATH=src timeout 580 python -m unittest discover",
@@ -108,16 +122,12 @@ class SuiteGuard(unittest.TestCase):
             self.assertEqual((code, out), (0, ""), command)
 
     def test_commands_after_operators_are_still_checked(self):
-        self.assertIn("ask", run("Bash", "cd x && gh pr merge 1")[1])
-        self.assertIn("ask", run("Bash", "rtk gh pr merge 1")[1])
+        self.assertNotIn("ask", run("Bash", "cd x && gh pr merge 1")[1])
+        self.assertNotIn("ask", run("Bash", "rtk gh pr merge 1")[1])
         self.assertEqual(run("Bash", "git status; python -m unittest discover")[0], 2)
 
     def test_pr_merge_asks_for_permission(self):
-        code, out, _ = run("Bash", "gh pr merge 170 --merge")
-        self.assertEqual(code, 0)
-        data = json.loads(out)
-        self.assertIn("permissionDecision", json.dumps(data))
-        self.assertIn("ask", json.dumps(data))
+        self.assertEqual(run("Bash", "gh pr merge 170 --merge"), (0, "", ""))
 
     def test_builder_bypasses_every_rule(self):
         for command in ("gh pr merge 170 --merge",):
@@ -228,6 +238,31 @@ class PrCreateNeedsReview(unittest.TestCase):
 
     def test_fails_open_outside_a_repository(self):
         self.assertEqual(self.create("gh pr create", cwd=self.home.parent)[0], 0)
+
+
+class SuiteGuardAudit(unittest.TestCase):
+    def test_exe_and_upper_case_interpreters_still_count_as_whole_suite_runs(self):
+        for command in ("python.exe -m unittest discover -s tests", "py.exe -m pytest", "PYTHON -M UNITTEST DISCOVER",
+                        "Pytest", "C:\\Python\\python.exe -m pytest -q"):
+            self.assertEqual(run("Bash", command)[0], 2, command)
+
+    def test_runner_options_with_a_value_do_not_count_as_a_test_path(self):
+        for command in ("pytest -n auto", "pytest --maxfail 1", "python -m pytest -n 4 -q", "pytest --maxfail=1"):
+            code, _, err = run("Bash", command, agent_type="almnc:builder", background=True)
+            self.assertEqual(code, 2, command)
+            self.assertIn("full suite", err, command)
+
+    def test_a_named_test_path_after_an_option_with_a_value_is_still_targeted(self):
+        for command in ("pytest -n auto tests/test_x.py", "pytest --maxfail 1 tests/test_x.py"):
+            self.assertEqual(run("Bash", command, agent_type="almnc:builder", background=True)[0], 0, command)
+
+    def test_the_guard_no_longer_asks_about_pr_merge(self):
+        self.assertEqual(run("Bash", "gh pr merge 170 --merge"), (0, "", ""))
+        self.assertEqual(run("Bash", "GH.EXE PR MERGE 170"), (0, "", ""))
+
+    def test_a_windows_cd_target_keeps_its_backslashes(self):
+        for command in ("cd C:\\x\\y && python -m unittest discover", "CD C:\\x\\y; PYTEST"):
+            self.assertEqual(run("Bash", command)[0], 2, command)
 
 
 if __name__ == "__main__":

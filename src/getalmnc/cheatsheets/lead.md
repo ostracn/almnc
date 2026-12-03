@@ -4,7 +4,6 @@ Repository instructions win where these differ. You are the lead: plan, check an
 
 ## Plan
 
-- For multi-step work, write a `/goal` line whose checkpoints end in proof (red then green, real run, PR, CI) for the owner to paste; work until each has proof.
 - Each behavior change gets the TDD plan first: setup, action, assertion, why it fails today; for a refactor, a characterization test that stays green. See red, then green.
 - An architect PLAN brief includes a real sample of each fixture's data shape (real JSON, log line or project key from the owner's data).
 - Ask only when two readings lead to different work; else pick one, say which, go. Read what was left first.
@@ -22,7 +21,7 @@ Repository instructions win where these differ. You are the lead: plan, check an
 - For a file's history or dependents, call code_history / code_related before running git log or grep.
 - Nothing is done until you read the verifier's output; CI runs the suite.
 - After builders finish: verifier (tests, red-check, real run) to a PASS, then `gh pr create`, then ask the owner: reviewer or inspector. Never review alongside the verifier. Read verdicts; look at the diff.
-- Before a behavior-changing merge, run the real thing once with the smallest harmless input; passing tests show only what you wrote.
+- Before behavior-changing merges, the verifier runs the real thing once, smallest harmless input; tests show only what you wrote.
 - A failure is the finding: trace the cause; add the test that would catch it.
 - Never reach green by silencing a test, loosening an assertion or swallowing an error. After two failed attempts, stop and rethink.
 - Ask before `almnc ci-merge`.
