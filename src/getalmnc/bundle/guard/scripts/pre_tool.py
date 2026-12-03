@@ -2,6 +2,7 @@
 import re
 import sys
 
+import agent_tools_guard
 import config_guard
 import guardlib
 import lead_guard
@@ -26,10 +27,10 @@ def check(tool, args, event):
         checks = (lambda: config_guard.check(tool, args), lambda: no_verify_guard.check(tool, args),
                   lambda: _merge_check(tool, args, event), lambda: suite_guard.check(tool, args, event),
                   lambda: reviews_guard.check(tool, args, event.get("cwd")),
-                  lambda: lead_guard.check(tool, args, event))
+                  lambda: lead_guard.check(tool, args, event), lambda: agent_tools_guard.check(tool, args, event))
     else:
         checks = (lambda: config_guard.check(tool, args), lambda: reviews_guard.check(tool, args, event.get("cwd")),
-                  lambda: lead_guard.check(tool, args, event))
+                  lambda: lead_guard.check(tool, args, event), lambda: agent_tools_guard.check(tool, args, event))
     ask = None
     for guard in checks:
         try:

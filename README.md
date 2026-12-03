@@ -575,7 +575,7 @@ weighting, since a plan counts usage its own way), the cold returns of each
 period (a request that came back after a pause longer than the shortest cache
 life it asked for) with the cache tokens they wrote, that as a share of the
 period's cache writes plus input, how many Almnc compacted
-(`compaction.on_cold`) and the estimated tokens that saved, and a cache line:
+(`compaction`) and the estimated tokens that saved, and a cache line:
 the share of input read from cache and the cache lives Claude Code asked for. `almnc report --json`
 carries the same under `meter`. The log records `cache` and `idle` per request.
 
@@ -719,24 +719,16 @@ Guard runs one dispatcher for shell and edit events. Protected quality-config ed
 
 Run `almnc code-mode` in an interactive terminal, or `almnc code-mode --resume` to resume one of those sessions. To request it on ordinary launches too, set `almnc config set code_mode true`; set it to false to restore the default. The launcher requests Claude's experimental Code Mode over Almnc's existing HTTPS proxy, retaining memory and request processing. It needs OpenSSL, a direct Anthropic endpoint and an eligible Claude installation, model and account. Confirm the first-use prompt and check Claude's startup banner. Existing custom upstreams are preserved. Code Mode batches calls and filters intermediate output; prompt caching is separate. The builder continues to use its narrow native tool list.
 
-### Goal-driven development
+### TDD workflow
 
-Start a session with `almnc goal "the parser handles empty input and its regression test passes"`,
-or enter `/goal <completion condition>` inside Almnc. For unattended runs use
-`almnc -p "/goal <completion condition>"`. Claude Code owns goal evaluation,
-status (`/goal`) and cancellation (`/goal clear`). The main chat writes the TDD plan and names the failing tests. The architect in PLAN mode splits that plan into individual builder prompts. The lead verifies red then green, and CI runs the full suite.
-
-The main chat can derive a measurable goal for multi-turn work. On clients offering `SetGoal`, Claude can set an outcome you explicitly requested or propose an inferred condition for approval. The startup memory block shows active goals for this project. Achievement, failure or a manual clear removes the native pin. On clients without native goal tools, the lead can use `memory_pin_add` and close the goal with evidence through `memory_pin_done`. These memory-only goals persist across sessions and rely on the lead for verification. Existing checklists remain available through `almnc memory pins`.
-
-The architect in PLAN mode assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together. Changes sharing a file or interface run in order. The swarm section of `almnc report` shows gate time, predicted warmth and actual cache-read tokens by role over the last 24 hours.
+The main chat writes the TDD plan and names the failing tests. The architect in PLAN mode splits that plan into builder prompts and assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together; changes that share a file or interface run in order. The verifier checks red then green, and CI runs the full suite. The swarm section of `almnc report` shows gate time, predicted warmth and actual cache-read tokens by role over the last 24 hours.
 
 ### Agent tools and test ownership
 
 Except for the builder, shipped agents can use Skill, native file reads and search, and the Almnc MCP
 read tools. Use Grep and Read for source; code_history and code_related stay
 available for file history and dependency lookup.
-Implementation agents may record verified fixes with memory_runbook_add. The
-lead manages pins and Opus review verdicts. The generated profile allows the
+The lead manages Opus review verdicts. The generated profile allows the
 named Almnc tools when memory tools are enabled. User ask and deny rules
 still apply. A new Almnc launch regenerates the profile.
 The optional memory.review_gate Stop hook is off by default.
@@ -754,7 +746,7 @@ both are read-only and need no receipt.
 
 The inspector reads the packet and source. Almnc checks its report against
 the original dispatch and stores it locally. A passing review is reused for
-the same repository, PR, base and head.
+the same repository, PR, base and head. Reviewer and inspector findings are indexed per finding (file, line, PR, SHA, verdict and text) when recorded, and backfilled from stored inspection receipts; `memory_search` with `kind` set to `review` or `inspection` searches them by file, `owner/repo#N`, SHA prefix or words, and recall lists past findings for a file the request names.
 
 ## Playbooks
 
@@ -1451,11 +1443,12 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `skills.always_full` | `[]` | Skill names or plugin prefixes ending in `:` never collapsed or dropped; `on_demand` still wins |
 | `skills.skill_window` | `3` | A skill stays in the listing only if one of the last this-many conversations of the same kind used it; `0` lists every skill |
 | `skills.on_demand` | `[]` | Skill names or plugin prefixes (`"interfaces:"`) never listed and never counted as used; they show in full when a message matches |
-| `startup.agent_chars` | `60` | Characters kept for a listed agent type (`0` leaves the agent list alone) |
+| `startup.agent_chars` | `160` | Characters kept for a listed agent type (`0` leaves the agent list alone) |
 | `startup.sub_skill_chars` | `0` | Description characters kept per listed skill in a sub-agent thread (`0`: names only; the full text shows on a match) |
 | `startup.sub_cold` | `["Agent", "Task"]` | Tools also deferred in sub-agent threads |
 | `startup.sub_ttl` | `"1h"` | Cache life of a sub-agent's tools and system prompt (`""` keeps the client's 5 minutes) |
 | `memory.sub_recall_chars` | `800` | Most characters of memory added to a sub-agent's first message |
+| `memory.finding_recall_lines` | `5` | Most past review and inspection findings listed in recall when the request names a file |
 | `startup.system_prefix` | `false` | Move the stable session sections to the end of the system prompt so new conversations read them from cache |
 | `skills.scan_on_launch` | `true` | Scan new or changed skills and plugins in the background at each start, and warn about flagged ones |
 | `tools.enabled` | `true` | Defer cold tool schemas |
@@ -1477,7 +1470,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `library.note_chars` | `800` | Most characters of that note |
 | `compaction.enabled` | `true` | Compact long conversations |
 | `compaction.target_tokens` | `40000` | Most the summary may take |
-| `compaction.on_cold` | `true` | A request that returns after its cache expired (a pause longer than its shortest cache ttl) is compacted from twice `target_tokens` instead of the trigger, since its prefix is rewritten anyway; sub-agents and long turns get the stubs |
 | `compaction.stub_over_tokens` | `1000` | Tool results over this many tokens are stubbed once `compaction.stub_after_calls` later tool calls exist |
 | `compaction.stub_after_calls` | `3` | Later tool calls a result must have behind it before it can be stubbed |
 | `routing.mode` | `"off"` | `"off"`, `"subagents"` or `"all"`: which requests get a chosen model |
@@ -1753,8 +1745,8 @@ outage, and not with a live Claude Code retry.
 - Corporate proxies must be plain `http://` ones with no login or a basic login. A company certificate
   that re-signs HTTPS is trusted only if you point to its file. That setup is
   tested with a fake proxy, not a real company network.
-- Tested on Windows with a Claude subscription login. The test suite also runs
-  on macOS and Linux, but live sessions there have not been tried.
+- Tested on Windows with a Claude subscription login. CI runs the test suite on Windows only (`.github/workflows/ci.yml`);
+  macOS and Linux have not been tried.
 - Claude Code's request format is not a published contract. Almnc looks for
   specific markers in it and leaves a request alone when they are missing, so a
   Claude Code update can reduce what it saves until Almnc catches up.

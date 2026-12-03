@@ -92,24 +92,6 @@ TOOLS = [
      "inputSchema": {"type": "object", "properties": {
          "since": {"type": "string", "description": "How far back: 30m, 24h or 7d (default 24h)"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 100}}}},
-    {"name": "memory_pins",
-     "description": "List the active goals in this project, including native session goals.",
-     "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "memory_pin_done",
-     "description": "Complete a memory goal after verifying its outcome. Native goals follow Claude's evaluator.",
-     "inputSchema": {"type": "object", "required": ["goal", "evidence"], "properties": {
-         "goal": {"type": "integer"}, "evidence": {"type": "string"}}}},
-    {"name": "memory_pin_add",
-     "description": "Pin a measurable goal derived from the user's request when native goal tools are unavailable.",
-     "inputSchema": {"type": "object", "required": ["condition"], "properties": {
-         "condition": {"type": "string", "minLength": 1, "maxLength": 4000}}}},
-    {"name": "memory_runbook_add",
-     "description": "Save a verified fix as a runbook: the error line, the symptom, the cause and the fix. Call it only after the failing test now passes; a later request with the same error text gets it first.",
-     "inputSchema": {"type": "object", "required": ["error", "symptom", "cause", "fix"], "properties": {
-         "error": {"type": "string", "maxLength": 500},
-         "symptom": {"type": "string", "maxLength": 500},
-         "cause": {"type": "string", "maxLength": 500},
-         "fix": {"type": "string", "maxLength": 500}}}},
 ]
 
 
@@ -214,16 +196,6 @@ def render_messages(found) -> str:
     return QUOTED + "\n" + "\n".join(
         f"- conversation #{m['convo']}, exchange {m['number']} [{m['id']}], {_stamp(m['ts'])}: "
         f"\"{_quote(' '.join(m['text'].split())[:500])}\"" for m in found)
-
-
-def render_pins(pins) -> str:
-    if not pins:
-        return "No pinned plans in this project."
-    out = []
-    for pin in pins:
-        out.append(f"pin {pin['id']}: {pin['title']} (from exchange {pin['source']})")
-        out += [f"  {i['seq']}. [{'x' if i['done'] else ' '}] {i['text']}" for i in pin["items"]]
-    return "\n".join(out)
 
 
 def render_projects(memory) -> str:
@@ -343,43 +315,6 @@ def call(memory, name, args, cwd) -> str:
                                                          max(1, min(100, int(args.get("limit") or 20)))))
     if name == "memory_review":  # the proxy files the review: it sees the model, this process does not
         return "Review noted."
-    if name in ("memory_pins", "memory_pin_done", "memory_pin_add", "memory_runbook_add"):
-        project = memory.projects.see(cwd, touch=False)
-        if not project:
-            return "No project is known for this folder."
-        from . import goals
-        if name == "memory_pins":
-            active = goals.active(memory.store, project)
-            legacy = memory.pins(project)
-            if legacy:
-                active.append(render_pins(legacy))
-            return "\n".join(active) or "No active goals. No pinned plans."
-        if name == "memory_pin_add" and "items" not in args:
-            return goals.start(memory.store, project, args.get("condition"))
-        if name == "memory_pin_done" and "item" not in args:
-            return goals.finish(memory.store, project, args.get("goal"), args.get("evidence"))
-        if name == "memory_pin_add":
-            items = args.get("items")
-            if not isinstance(items, list) or not all(isinstance(i, str) for i in items):
-                return "memory_pin_add needs items: a list of strings."
-            if len(items) > 50 or any(len(i) > 300 for i in items):
-                return "memory_pin_add takes at most 50 items of at most 300 characters each."
-            try:
-                pin = memory.add_pin(project, str(args.get("title") or ""), items)
-            except ValueError as e:
-                return str(e)
-            n = len([i for i in items if str(i).strip()])
-            return f"Pinned plan {pin} with {n} items. memory_pin_done ticks them off."
-        if name == "memory_runbook_add":
-            fields = [args.get(k) for k in ("error", "symptom", "cause", "fix")]
-            if not all(isinstance(f, str) and f.strip() for f in fields):
-                return "memory_runbook_add needs error, symptom, cause and fix."
-            try:
-                n = memory.runbook_add(project, *fields)
-            except ValueError as e:
-                return str(e)
-            return f"Runbook {n} saved."
-        return memory.pin_done(project, int(args.get("pin") or 0), int(args.get("item") or 0))
     raise KeyError(name)
 
 

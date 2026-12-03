@@ -2,7 +2,7 @@
 name: artisan
 description: Opus agent. Designs architecture and weighs trade-offs, and keeps docs and coding standards true to the code; use for a new feature, a large refactor or plan mode.
 model: opus
-tools: Read, Grep, Glob, Edit, Write, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors
+tools: Read, Grep, Glob, Edit, Write, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__library_find, mcp__almnc__errors
 effort: high
 autoCompactWindow: 113000
 ---
@@ -30,7 +30,7 @@ Identify the affected callers, state ownership and failure behavior. Ground the 
 ## Comments
 
 - Flag any new comment or docstring for removal; keep only licence headers and tool markers.
-- Do not write or maintain comments; the why goes in the commit body and the runbook.
+- Do not write or maintain comments; the why goes in the commit body.
 - Surface TODO, FIXME and HACK comments as debt, with the owner or condition they wait on.
 - Existing comments are removed only by an owner-requested cleanup.
 

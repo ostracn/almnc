@@ -27,8 +27,7 @@ from . import embed, report, semantic
 from .cheatsheet import family
 from . import request as rq
 from .match import STOP, tokens
-from . import goals
-from .project import Projects, describe, tool_paths
+from .project import Projects, describe, normalize, tool_paths
 from .store import STATE_FILE, State
 from .status import COMPLETE_REPLY, OPEN_KEEP, SHOWN, STALE_CONVOS, STALE_DAYS, STATUSES, aged, combine, finished, rule
 
@@ -51,20 +50,12 @@ create index if not exists node_convo on node (convo, kind, seq);
 create index if not exists node_project on node (project, kind, ts);
 create virtual table if not exists node_fts using fts5(title, text, tokenize='porter unicode61');
 create table if not exists detail (node integer primary key, text text not null);
-create table if not exists pin (
-    id integer primary key, project text not null, title text not null, source integer not null default 0, created real not null
-);
-create table if not exists pin_item (
-    pin integer not null, seq integer not null, text text not null, done integer not null default 0, primary key (pin, seq)
-);
 create virtual table if not exists detail_fts using fts5(text, tokenize='porter unicode61');
 create table if not exists fact (
     id integer primary key, node integer not null, text text not null, dvec blob, dname text not null default ''
 );
 create index if not exists fact_node on fact (node);
 create virtual table if not exists fact_fts using fts5(text, tokenize='porter unicode61');
-create table if not exists runbook (id integer primary key, project text not null, error text not null, symptom text not null, cause text not null, fix text not null, created real not null);
-create index if not exists runbook_project on runbook (project);
 create table if not exists raw (
     lane text not null, tool_use_id text not null, size integer not null, ts real not null, data blob not null,
     primary key (lane, tool_use_id)
@@ -137,13 +128,6 @@ def _first_line(text: str, limit=100) -> str:
         if len(line) > 2 and not _ROUTING.match(line):
             return line[:limit].rstrip() + ("…" if len(line) > limit else "")
     return ""
-
-
-RUNBOOK_MIN = 12
-
-
-def _errkey(text: str) -> str:
-    return " ".join(re.sub(r"\d+", "#", text.lower()).split())
 
 
 def exchange(group) -> dict:
@@ -275,7 +259,9 @@ class Memory:
         self.store = store
         self.state = state or State(store.path.with_name(STATE_FILE), legacy=store.path)
         with store.lock:
-            store.db.executescript(SCHEMA + goals.SCHEMA)
+            store.db.executescript(SCHEMA)
+            store.run("drop index if exists runbook_project")
+            store.run("drop table if exists runbook")
             have = {r["name"] for r in store.run("pragma table_info(node)")}
             for column, ddl in (("summary", "text not null default ''"), ("tries", "integer not null default 0"),
                                 ("dvec", "blob"), ("dname", "text not null default ''"),
@@ -318,9 +304,16 @@ class Memory:
                     store.run("insert or replace into meta values ('memory_version', '2')")
             elif not row:
                 store.run("insert into meta values ('memory_version', '2')")
-        from . import library  # imports this module, so not at the top
+            if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 3:
+                with store.db:
+                    store.run("begin immediate")
+                    for table in ("pin_item", "pin", "work_goal", "goal_session"):
+                        store.run(f"drop table if exists {table}")
+                    store.run("insert or replace into meta values ('memory_version', '3')")
+        from . import library, logimport
         with store.lock:
             library.setup(store)
+            logimport.setup(store)
             from . import codemem
             codemem.setup(store)
         self.projects = Projects(store)
@@ -1072,8 +1065,7 @@ class Memory:
         if not key:
             return ""
         row = self.store.run("select count(*) n, coalesce(sum(turns), 0) t from convo where project = ? and parent = 0 and turns > 0", (key,))[0]
-        active = goals.active(self.store, key)
-        if not row["n"] and not active:
+        if not row["n"]:
             return ""
         one = lambda text: " ".join((text or "").split())[:90]  # noqa: E731
         rows = []
@@ -1086,76 +1078,20 @@ class Memory:
                 rows += [(e["id"], e["ts"], status, one(e["title"] or e["summary"] or e["asked"]), c["id"])
                          for e in items if e["status"] == status][-3:]
         head = f"Almnc memory: {self.projects.name(key)} · {row['t']} exchanges · {row['n']} conversations"
-        return "\n".join([head, *active, self._timeline(rows, "", legend=bool(rows))]).rstrip() + "\nSearch: memory_search · memory_read <id>"
+        return "\n".join([head, self._timeline(rows, "", legend=bool(rows))]).rstrip() + "\nSearch: memory_search · memory_read <id>"
 
-    # ---- pinned plans -------------------------------------------------------------
-
-    def add_pin(self, project, title, items, source=0) -> int:
-        """Pin a plan to `project`: a title, the exchange it came from and its ordered items. Older pins stay. Returns its number."""
-        items = [i for i in (" ".join(str(i).split()) for i in items) if i]
-        if not project or not items:
-            raise ValueError("a pin needs a project and at least one item")
-        with self.store.lock:
-            pin = self.store.db.execute("insert into pin (project, title, source, created) values (?, ?, ?, ?)",
-                                        (project, " ".join(title.split()) or "Plan", int(source or 0), time.time())).lastrowid
-            self.store.many("insert into pin_item (pin, seq, text) values (?, ?, ?)", [(pin, n, t) for n, t in enumerate(items, 1)])
-        return pin
-
-    def runbook_add(self, project, error, symptom, cause, fix) -> int:
-        fields = [" ".join(str(x).split()) for x in (project, error, symptom, cause, fix)]
-        if not all(fields):
-            raise ValueError("a runbook needs a project, an error, a symptom, a cause and a fix")
-        first_line = next(line.strip() for line in str(error).splitlines() if line.strip())
-        project, _, symptom, cause, fix = fields
-        with self.store.lock:
-            runbook = self.store.db.execute("insert into runbook (project, error, symptom, cause, fix, created) values (?, ?, ?, ?, ?, ?)",
-                                            (project, first_line[:200], symptom[:500], cause[:500], fix[:500], time.time())).lastrowid
-        return runbook
-
-    def pins(self, project) -> list:
-        """The active pins of `project`, oldest first, each with its items (seq, text, done)."""
-        out = []
-        for row in self.store.run("select * from pin where project = ? order by created, id", (project,)):
-            pin = dict(row)
-            pin["items"] = [dict(r) for r in self.store.run("select seq, text, done from pin_item where pin = ? order by seq", (row["id"],))]
-            out.append(pin)
-        return out
-
-    def runbooks_for(self, project, text, limit=3) -> list:
+    def findings_for(self, project, text, limit) -> tuple:
         if not project or not text:
-            return []
-        key = _errkey(text)
-        found = []
-        for row in self.store.run("select id, error, symptom, cause, fix, created from runbook where project = ? order by created desc, id desc", (project,)):
-            k = _errkey(row["error"])
-            if len(k) >= RUNBOOK_MIN and k in key:
-                found.append(dict(row))
-                if len(found) == limit:
-                    break
-        return found
+            return "", []
+        names = list(dict.fromkeys(normalize(word).removeprefix("./") for word in re.findall(r"[\w./\:~-]+\.\w+", text)))
+        rows = self.store.run("select file, line, text, pr, sha from finding where project = ? order by id desc", (project,))
+        for name in names:
+            hits = [row for row in rows if row["file"] == name or row["file"].endswith("/" + name)]
+            if hits:
+                return name, hits[:limit]
+        return "", []
 
-    def pin_done(self, project, pin, item) -> str:
-        """Mark item `item` (1-based) of pin `pin` done; the pin is dropped with its last open item. Returns a line for the person."""
-        with self.store.lock:
-            if not self.store.run("select 1 from pin where id = ? and project = ?", (pin, project)):
-                return f"No pin {pin} in this project. memory_pins lists them."
-            if not self.store.run("select 1 from pin_item where pin = ? and seq = ?", (pin, item)):
-                return f"Pin {pin} has no item {item}."
-            self.store.run("update pin_item set done = 1 where pin = ? and seq = ?", (pin, item))
-            if self.store.run("select 1 from pin_item where pin = ? and done = 0", (pin,)):
-                return f"Pin {pin} item {item} done."
-            self.unpin(project, pin)
-        return f"Pin {pin} item {item} done; every item is done, so the pin was dropped."
-
-    def unpin(self, project, pin) -> bool:
-        with self.store.lock:
-            if not self.store.run("select 1 from pin where id = ? and project = ?", (pin, project)):
-                return False
-            self.store.run("delete from pin_item where pin = ?", (pin,))
-            self.store.run("delete from pin where id = ?", (pin,))
-        return True
-
-    def recall(self, project, first_text, lane, limit_chars, tools_hint=True, agent_type=None) -> str:
+    def recall(self, project, first_text, lane, limit_chars, tools_hint=True, agent_type=None, finding_lines=5) -> str:
         """The note added to a new conversation's first message, or "" when nothing is worth adding.
 
         One budget (limit_chars) is shared in order: a day-grouped timeline of the project's recent conversations (one line each, then its
@@ -1180,16 +1116,14 @@ class Memory:
             return text if len(text) <= n else text[:n - 1].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
 
         lines, room = [head], limit_chars - len(head) - 1 - (len(hint) + 1 if hint else 0)
-        rb = self.runbooks_for(project, first_text)
-        if rb:
-            block = ("Runbooks matching this request:\n" + "\n".join(f"  {r['error']} → {r['cause']}; {r['fix']}" for r in rb))[:max(0, room - 1)]
+        name, found = self.findings_for(project, first_text, finding_lines)
+        if found:
+            block = "\n".join([f"Past review findings for {name}:"] + [
+                f"  {r['file']}:{r['line']} {' '.join((r['text'] or '').split())} ({r['pr'] or 'review'} {(r['sha'] or '')[:7]})"
+                for r in found])[:max(0, room - 1)]
             if block:
                 lines.append(block)
                 room -= len(block) + 1
-        pinned = "\n".join([] if sub else goals.active(self.store, project))[:max(0, room - 1)]  # active goals come before the history; cut to the budget
-        if pinned:
-            lines.append(pinned)
-            room -= len(pinned) + 1
 
         seen = set()
         words = lambda text: set(re.findall(r"[a-z0-9]{4,}", text.lower()))  # noqa: E731
@@ -1381,9 +1315,6 @@ class Memory:
         elif project:
             sql, args = sql + " where project = ?", [project]
         with self.store.lock:
-            if convo_id is None:
-                for table in ("goal_session", "work_goal"):
-                    self.store.run(f"delete from {table}" + (" where project=?" if project else ""), (project,) if project else ())
             rows = self.store.run(sql, args)
             live = [] if force else [r for r in rows if r["updated"] > time.time() - OPEN_SECONDS]
             self.kept = len(live)
@@ -1443,12 +1374,8 @@ class Memory:
             with self.store.db:
                 self.store.run("begin immediate")
                 self.projects.merge(source, target)
-                for table in ("node", "convo", "library", "pin", "runbook"):
+                for table in ("node", "convo", "library"):
                     self.store.run(f"update {table} set project = ? where project = ?", (target, source))
-                for table in ("goal_session", "work_goal"):
-                    # A session or open condition already present at the destination keeps its ID.
-                    self.store.run(f"update or ignore {table} set project = ? where project = ?", (target, source))
-                    self.store.run(f"delete from {table} where project = ?", (source,))
 
 
 class ProjectLayer:
@@ -1534,7 +1461,8 @@ class MemoryLayer:
                                f'{{"conversation": {parent["id"]}}} before re-deriving earlier findings.\n</system-reminder>'
                                if tools else "")  # the note names a tool: no tool, no note
                     recalled = self.memory.recall(parent["project"], rq.human_text(messages[rq.human_turns(messages)[0]]), ctx.lane,
-                                                  cfg.get("sub_recall_chars", cfg["recall_chars"]), tools_hint=tools, agent_type=ctx.agent_type)
+                                                  cfg.get("sub_recall_chars", cfg["recall_chars"]), tools_hint=tools, agent_type=ctx.agent_type,
+                                                  finding_lines=cfg.get("finding_recall_lines", 5))
                     return "\n".join(part for part in (pointer, recalled) if part)
                 note = ctx.state.frozen(f"subnote:{ctx.lane}", compose, outside=True)  # encoding the query is slow: not under the store's lock
                 if note:
@@ -1545,7 +1473,8 @@ class MemoryLayer:
             return
         first = messages[rq.human_turns(messages)[0]]
         note = ctx.state.frozen(f"recall:{ctx.lane}", lambda: self.memory.recall(
-            ctx.project, rq.human_text(first), ctx.lane, cfg["recall_chars"], tools_hint=cfg.get("tools", True)), outside=True)
+            ctx.project, rq.human_text(first), ctx.lane, cfg["recall_chars"], tools_hint=cfg.get("tools", True),
+            finding_lines=cfg.get("finding_recall_lines", 5)), outside=True)
         if not note:
             return
         self._add(first, note)

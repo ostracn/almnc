@@ -16,7 +16,6 @@ USAGE = """Almnc: a local proxy for Claude Code
 
   almnc [claude arguments]   run Claude Code through the proxy (the usual way)
   almnc code-mode [args]    launch native Claude Code Mode over Almnc HTTPS
-  almnc goal [condition]     launch Claude Code with its native /goal command
   almnc inspect-result TARGET BASE HEAD        read verified inspector evidence
   almnc red-check BASE                         check the new tests fail without the fix
   almnc review-count SHA                       print 0 or 1: reviews recorded for this commit
@@ -30,9 +29,6 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc memory recent        the latest conversations, by project
   almnc memory summarize     model summaries for imported exchanges (--project NAME, --limit N, --dry-run, --facts, --backfill)
   almnc memory import PATH... store past Claude Code transcripts (a ~/.claude/projects folder name, folder or .jsonl; --days N, --dry-run)
-  almnc memory pins          active project goals and any legacy checklists
-  almnc memory pin-done PIN ITEM   mark a pinned plan's item done (the last one drops the pin)
-  almnc memory unpin PIN     drop a pinned plan
   almnc memory forget        delete stored conversations (--project NAME | --conversation ID | --all; --force for open ones)
   almnc cloud packet         print the hand-off packet for a Claude Code cloud session (--conversation ID)
   almnc cloud send           show that packet, ask, then run `claude --cloud` with it (--conversation ID, --yes)
@@ -303,11 +299,6 @@ def _memory(rest):
     refine.add_argument("--dry-run", action="store_true", help="make no calls; print how many exchanges would be summarized")
     refine.add_argument("--facts", action="store_true", help="instead, add searchable facts to exchanges that were summarized before facts existed")
     refine.add_argument("--backfill", action="store_true", help="instead, summarize conversations that have no model summary and close the open work later exchanges finished")
-    sub.add_parser("pins")
-    done = sub.add_parser("pin-done")
-    done.add_argument("pin", type=int)
-    done.add_argument("item", type=int)
-    sub.add_parser("unpin").add_argument("pin", type=int)
     forget = sub.add_parser("forget")
     group = forget.add_mutually_exclusive_group(required=True)
     group.add_argument("--project")
@@ -357,20 +348,6 @@ def _memory(rest):
         (summarize.backfill if args.backfill else summarize.refine)(
             memory, config.load(), project=project_key(args.project) if args.project else None, limit=args.limit,
             dry_run=args.dry_run, **({} if args.backfill else {"facts": args.facts}))
-    elif args.cmd in ("pins", "pin-done", "unpin"):
-        project = memory.projects.see(os.getcwd(), touch=False)
-        if not project:
-            print("Almnc: no project is known for this folder", file=sys.stderr)
-            return 2
-        if args.cmd == "pins":
-            _print(mcp.call(memory, "memory_pins", {}, os.getcwd()))
-        elif args.cmd == "unpin":
-            if not memory.unpin(project, args.pin):
-                print(f"Almnc: no pin {args.pin} in this project", file=sys.stderr)
-                return 2
-            print(f"dropped pin {args.pin}")
-        else:
-            print(memory.pin_done(project, args.pin, args.item))
     elif args.cmd == "recent":
         _print(mcp.render_projects(memory))
         print(f"exchanges by status: {_status_counts(memory)}")
@@ -843,16 +820,11 @@ def _review_gate(_rest):
 def _banner(_rest):
     """Claude Code's SessionStart hook: show the person a memory summary. Never fails, prints nothing when there is none."""
     try:
-        from . import goals
         cfg = config.load()
         if not cfg["memory"]["enabled"]:
             return 0
         memory = _memory_handle()
         cwd = os.getcwd()
-        if "--session" in _rest:
-            event = json.load(sys.stdin)
-            cwd = event.get("cwd") or cwd
-            goals.register(memory.store, memory.projects.see(cwd, touch=False), event)
         text = memory.banner(cwd) if profile.banner_on(cfg) else ""
         if text:
             print(json.dumps({"systemMessage": text}))
@@ -896,19 +868,13 @@ def _inspect_result(rest):
     return result(rest)
 
 
-def _goal(rest):
-    condition = " ".join(rest).strip()
-    prompt = f"/goal {condition}" if condition else "/goal"
-    return launcher.run([prompt], config.load())
-
-
 def _code_mode(rest):
     cfg = config.load()
     cfg["code_mode"] = True
     return launcher.run(rest, cfg)
 
 
-COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "red-check": _red_check, "review-count": _review_count, "inspect-result": _inspect_result, "goal": _goal, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
+COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "red-check": _red_check, "review-count": _review_count, "inspect-result": _inspect_result, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "eval": _eval, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
             "playbook": _playbook, "library": _library, "code": _code, "lessons": _lessons, "review-gate": _review_gate,

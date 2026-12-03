@@ -204,6 +204,13 @@ class LeanTest(Fresh):
     def sheet(self, model, **kw):
         return run(model, **{"lean": True, **kw})["system"][-1]["text"]
 
+    def test_a_builder_gets_the_short_rules_and_the_lean_rules_like_any_sub_agent(self):
+        lean = cheatsheet.lean_text(ctx(lean=True).cfg)
+        for agent_type in ("almnc:builder", "builder"):
+            text = self.sheet(LARGE, klass="subagent", agent="a1", agent_type=agent_type)
+            self.assertIn(lean, text, agent_type)
+            self.assertIn(cheatsheet.read("agent"), text, agent_type)
+
     def test_the_main_thread_has_the_lead_sheet_only_and_a_sub_agent_gets_the_lean_rules_first(self):
         lean = cheatsheet.lean_text(ctx(lean=True).cfg)
         self.assertIn("Lean changes", lean)

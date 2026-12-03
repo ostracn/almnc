@@ -71,6 +71,7 @@ DEFAULTS = {
         "recall": True,
         "recall_chars": 2400,  # most characters of memory added to a new conversation
         "sub_recall_chars": 800,  # the same for a sub-agent's first message
+        "finding_recall_lines": 5,
         "tools": True,  # give Claude Code the memory_search / memory_read tools
         "keep_days": 365,  # conversations untouched for longer are deleted; 0 keeps everything
         "summary_model": "claude-haiku-5-5",  # writes each exchange's title and summary in the background; "" keeps rule-written text
@@ -93,7 +94,6 @@ DEFAULTS = {
         "enabled": True,
         "working_tokens": 120000,  # a main thread that grows this far past its size after its last compaction is told it is too long, so Claude Code compacts
         "target_tokens": 40000,  # most tokens the summary that replaces it may take
-        "on_cold": True,  # only the routing recompact check reads this: a request that returns after the cache has expired
         "stub_over_tokens": 1000,
         "stub_after_calls": 3,
     },

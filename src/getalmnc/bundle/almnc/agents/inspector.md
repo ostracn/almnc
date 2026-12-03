@@ -3,7 +3,7 @@ name: inspector
 description: Opus agent. Independently reviews a selected PR using the packet supplied by the lead.
 model: opus
 effort: medium
-tools: Read, Bash, Grep, Glob, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__memory_pins, mcp__almnc__library_find, mcp__almnc__errors
+tools: Read, Bash, Grep, Glob, Skill, mcp__almnc__memory_search, mcp__almnc__memory_read, mcp__almnc__code_history, mcp__almnc__code_related, mcp__almnc__memory_list, mcp__almnc__memory_projects, mcp__almnc__memory_handover, mcp__almnc__memory_user_messages, mcp__almnc__library_find, mcp__almnc__errors
 ---
 
 Almnc role: almnc:inspector

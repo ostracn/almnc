@@ -122,7 +122,7 @@ class BundleAgents(unittest.TestCase):
 
     def test_agent_tools_match_server_and_role(self):
         available = {t["name"] for t in mcp.TOOLS}
-        writes = {"memory_review", "memory_runbook_add", "memory_pin_add", "memory_pin_done"}
+        writes = {"memory_review"}
         for f in AGENTS:
             names = set(_front(f)["tools"].split(", "))
             grants = {n.removeprefix("mcp__almnc__") for n in names if n.startswith("mcp__almnc__")}
@@ -161,10 +161,23 @@ class BundleAgents(unittest.TestCase):
         names = set(front["tools"].split(", "))
         self.assertFalse({"Edit", "Write", "PowerShell"} & names)
         self.assertTrue({"Read", "Grep", "Glob", "Bash", "Skill"} <= names)
-        writes = {"memory_review", "memory_runbook_add", "memory_pin_add", "memory_pin_done"}
+        writes = {"memory_review"}
         grants = {n.removeprefix("mcp__almnc__") for n in names if n.startswith("mcp__almnc__")}
         self.assertFalse(grants & writes)
         self.assertIn("git diff", path.read_text(encoding="utf-8"))
+
+    def test_no_agent_is_granted_a_pin_or_goal_tool(self):
+        for f in AGENTS:
+            with self.subTest(f=f.name):
+                self.assertNotIn("memory_pin", _front(f)["tools"])
+
+    def test_the_lead_cheatsheet_and_orch_pipeline_no_longer_use_the_goal_loop(self):
+        sheet = BUNDLE.parent.parent / "cheatsheets" / "lead.md"
+        for path in (sheet, BUNDLE / "skills" / "orch-pipeline" / "SKILL.md"):
+            text = path.read_text(encoding="utf-8").lower()
+            with self.subTest(path=path.name):
+                self.assertNotIn("/goal", text)
+                self.assertNotIn("goal pinned", text)
 
     def test_pr_merge_review_skill_dispatches_the_agents(self):
         self.assertFalse((BUNDLE / "skills" / "reviewer").exists())

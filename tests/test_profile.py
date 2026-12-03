@@ -13,7 +13,7 @@ from getalmnc import config, profile
 CFG = copy.deepcopy(config.DEFAULTS)
 CFG["memory"].update(review_gate=False, banner=False)  # these tests are about the user's own hooks
 CFG["playbooks"]["enforce"] = False
-SESSION_COMMAND = f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner --session'
+SESSION_COMMAND = f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner'
 USER = {
     "model": "opus",
     "enabledPlugins": {"keeper@market": True, "claude-mem@thedotmack": True, "logbook@logbook": True},
@@ -123,6 +123,13 @@ class ClaudeMdTest(unittest.TestCase):
         self.assertNotIn("gone", text)
         self.assertNotIn("Logbook", text)
         self.assertNotIn("<!--", text)
+
+    def test_a_heading_that_only_contains_an_off_name_stays(self):
+        folder = temp()
+        (folder / "CLAUDE.md").write_text("# Logbooks and shelves\n\nkeep me\n\n## Logbook (shared memory)\n\ngone\n", encoding="utf-8")
+        text = profile.claude_md(folder, CFG)
+        self.assertIn("keep me", text)
+        self.assertNotIn("gone", text)
 
     def test_no_file_no_text(self):
         self.assertEqual(profile.claude_md(temp(), CFG), "")

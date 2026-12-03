@@ -10,116 +10,156 @@ REASON = ("Blocked: this command skips git hooks or commit signing ({what}). Fix
 DESTRUCTIVE_REASON = ("This command destroys work or data ({what}). Claude Code will ask the user to approve it "
                       "before it runs.")
 
-_prefix = (r"(?:(?:[({!]|then\b|do\b|\w+=\S*|(?:sudo|env|command|time|nohup|nice|xargs|eval|exec)\b"
-           r"(?:\s+-\S+(?:\s+(?!-)\S+)?)*|find\b[^|;&]*?\s-exec(?:dir)?\b"
-           r"|(?i:cmd(?:\.exe)?\s+/[ck]|(?:pwsh|powershell)(?:\.exe)?\s+(?:-\S+\s+)*?-(?:c|command))\b)\s*)*(?:\S*/)?[\\]?")
-_git = r"git(?:\s+-\S+(?:\s+(?!-)\S+)?)*\s+"
-_force = r"(?=.*(?:\s-[a-zA-Z]*f|\s--force\b))"
-_destructive = re.compile(
-    r"^\s*" + _prefix + r"(?:"
-    r"rm\b(?=.*(?:\s-[a-zA-Z]*[rR]|\s--recursive\b))" + _force + r".*"
-    r"|(?i:remove-item|ri|rd|rmdir|del|erase|rm)\b(?=.*\s-(?i:r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?)\b)(?=.*\s-(?i:fo(?:r(?:c(?:e)?)?)?)\b).*"
-    r"|(?i:(?:rd|rmdir)\b(?=.*\s/s\b)).*"
-    r"|find\b(?=.*\s-delete\b).*"
-    r"|" + _git + r"(?:"
-    r"reset\s+--hard\b"
-    r"|clean\b" + _force +
-    r"|checkout\s+(?:(?!-)\S+\s+)?(?:--\s+)?\.(?!\S)"
-    r"|restore\b(?:(?!.*\s(?:--staged|-S)\b)|(?=.*\s(?:--worktree|-W)\b))\s+(?:-\S+\s+)*(?:\.|:/)(?!\S)"
-    r"|stash\s+(?:drop|clear)\b"
-    r"|branch\b(?:(?=.*\s-[a-zA-Z]*D)|(?=.*\s(?:-[a-zA-Z]*d|--delete)(?!-))(?=.*\s(?:-[a-zA-Z]*f|--force)(?!-)))"
-    r"|push\b(?:(?=.*\s(?:--force|-f)(?!\S))|(?=.*\s\+\S))"
-    r").*"
-    r")")
-_sql_cmd = re.compile(r"^\s*" + _prefix + r"(?:sqlite3|psql|mysql|sqlcmd|duckdb)(?:\.exe)?\b")
-_sql = re.compile(r"(?i:DROP\s+(?:TABLE|DATABASE|SCHEMA)\b|ALTER\s+TABLE\b.*\bDROP\s+COLUMN\b)")
-_shell = re.compile(r"\b(?:(?:ba|z|da|k)?sh\s+(?:-\S+\s+)*?-\w*c|(?i:pwsh|powershell)(?:\.exe)?\s+(?:-\S+\s+)*?-(?i:c|command)"
-                    r"|(?i:cmd)(?:\.exe)?\s+(?:/\S+\s+)*?/(?i:c|k)|eval|exec)\s+([\"'])(.*?)\1", re.S)
-_heredoc = re.compile(r"(<<-?\s*([\"'])(\w+)\2[^\n]*)(.*?)(?=\n\s*\3\s*(?:\n|$)|\Z)", re.S)
-_feeds_shell = re.compile(r"\b(?:(?:ba|z|da|k)?sh|pwsh|powershell)(?:\.exe)?\b", re.I)
-_lead = re.compile(r"""^\s*([\"'])[\w./\-]+\1""")
-_subshell = re.compile(r"\$\((.*?)\)|`(.*?)`", re.S)
-_quoted = re.compile(r"\"[^\"]*\"|'[^']*'")
-_segment = re.compile(r"&&|\|\||[;|\n]|(?<![&>])&(?![&>])")
-_override = re.compile(r"-c\s+(?:core\.hooksPath|commit\.gpgsign\s*=\s*false)", re.I)
-_config = re.compile(r"\bgit\b.*\bconfig\b.*\bcore\.hooksPath\b\s+\S", re.I)
-_commit = re.compile(r"\bgit(?:\s+-\S+(?:\s+\S+)?)*\s+commit\b(.*)", re.S)
-_ARG_FLAGS = "mCcFuS"  # short flags that take a value; the rest of their group is that value
+SEGMENT_BREAK = re.compile(r"[;&|()`\n]")
+WORD_BREAK = re.compile(r"[\s'\"`;&|()<>]+")
+SHORT_FLAGS = re.compile(r"-[a-z]+")
+LINE_DENY_WORDS = ("--no-verify", "--no-gpg-sign", "commit.gpgsign=false")
+COMMIT_VALUE_LETTERS = "mcfus"
+SQL_CLIENTS = {"sqlite3", "psql", "mysql", "sqlcmd", "duckdb"}
+REMOVERS = {"rm", "remove-item", "ri", "rd", "rmdir", "del", "erase"}
 
 
-def _short_n(args):
-    for group in re.findall(r"(?<!\S)-([a-zA-Z]+)", args):
-        for letter in group:
-            if letter == "n":
-                return "-" + group
-            if letter in _ARG_FLAGS:
-                break
+def _program(word):
+    name = re.split(r"[\\/]", word)[-1]
+    return name[:-len(".exe")] if name.endswith(".exe") else name
+
+
+def _words(segment):
+    return [word for word in WORD_BREAK.split(segment) if word]
+
+
+def _segments(command):
+    return [_words(segment) for segment in SEGMENT_BREAK.split(command)]
+
+
+def _recursive(word):
+    return word == "--recursive" or (SHORT_FLAGS.fullmatch(word) is not None and "r" in word
+                                     and not word.startswith("-fo"))
+
+
+def _force(word):
+    return word == "--force" or (SHORT_FLAGS.fullmatch(word) is not None and "f" in word)
+
+
+def _override(words):
+    for i, word in enumerate(words[:-1]):
+        if word == "-c" and words[i + 1].split("=")[0] == "core.hookspath":
+            return "-c " + words[i + 1]
     return ""
 
 
-def _spans(text):
-    """Split on ; | && || newline outside quotes. Return (original, quote-masked) for each segment."""
-    masked = _quoted.sub(lambda m: m.group()[0] + "_" * (len(m.group()) - 2) + m.group()[-1], text)
-    start, spans = 0, []
-    for cut in list(_segment.finditer(masked)) + [re.search(r"$", masked)]:
-        spans.append((text[start:cut.start()], masked[start:cut.start()]))
-        start = cut.end()
-    return spans
+def _config(words):
+    if "config" not in words or any(word.startswith(("--get", "--unset")) for word in words):
+        return ""
+    for i, word in enumerate(words[:-1]):
+        if word == "core.hookspath":
+            return "git config core.hookspath " + words[i + 1]
+    return ""
 
 
-def _mask_heredocs(text):
-    """Mask `$` and backtick in quoted heredoc bodies (data), unless the body feeds a shell or the << is quoted."""
-    quoted = [m.span() for m in _quoted.finditer(text)]
-    out, last = [], 0
-    for m in _heredoc.finditer(text):
-        before = text[text.rfind(chr(10), 0, m.start()) + 1:m.start()]
-        if any(a < m.start() < b for a, b in quoted) or _feeds_shell.search(before + m.group(1)):
-            continue
-        out.append(text[last:m.start(4)] + re.sub(r"[`$]", "_", m.group(4)))
-        last = m.end(4)
-    return "".join(out) + text[last:]
+def _short_n(words):
+    if "commit" not in words:
+        return ""
+    for word in words:
+        if SHORT_FLAGS.fullmatch(word):
+            for letter in word[1:]:
+                if letter == "n":
+                    return word
+                if letter in COMMIT_VALUE_LETTERS:
+                    break
+    return ""
 
 
-def _destroys(text):
-    text = _mask_heredocs(text)
-    text = text.replace(chr(92) + "`", "__")
-    for part, masked in _spans(text):
-        lead = _lead.match(part)
-        if lead:  # "rm" -rf x is rm
-            masked = masked[:lead.start(1)] + " " + part[lead.start(1) + 1:lead.end() - 1] + " " + masked[lead.end():]
-        found = _destructive.search(masked)
-        if found:
-            return part[found.start():found.end()].strip()
-        found = _sql.search(part) if _sql_cmd.search(masked) else None
-        if found:
-            return found.group().strip()
-        inner = [m.group(2) for m in _shell.finditer(part)] + [m.group(1) or m.group(2) for m in _subshell.finditer(part)]
-        for body in inner:
-            found = _destroys(body)
+def _deny(command):
+    line = [word.casefold() for word in _words(command)]
+    if any(_program(word) == "git" for word in line):
+        for word in line:
+            if word in LINE_DENY_WORDS:
+                return word
+    for segment in _segments(command):
+        words = [word.casefold() for word in segment]
+        if any(_program(word) == "git" for word in words):
+            found = _override(words) or _config(words) or _short_n(words)
             if found:
                 return found
+    return ""
+
+
+def _sql(words):
+    if "drop" in words:
+        for noun in ("table", "database", "schema"):
+            if noun in words:
+                return "drop " + noun
+    if {"alter", "table", "drop", "column"} <= set(words):
+        return "alter table drop column"
+    return ""
+
+
+def _branch_deletes(words, raw):
+    if any(re.fullmatch(r"-[a-zA-Z]+", word) and "D" in word for word in raw):
+        return True
+    deletes = any(word == "--delete" or (SHORT_FLAGS.fullmatch(word) is not None and "d" in word) for word in words)
+    return deletes and any(_force(word) for word in words)
+
+
+def _git_destroys(words, raw):
+    if "reset" in words and "--hard" in words:
+        return "git reset --hard"
+    if "clean" in words and any(_force(word) for word in words):
+        return "git clean -f"
+    if "checkout" in words and "." in words:
+        return "git checkout ."
+    if "restore" in words and {".", ":/"} & set(words):
+        staged = "--staged" in words or "-S" in raw
+        worktree = "--worktree" in words or "-w" in words
+        if not staged or worktree:
+            return "git restore"
+    if "stash" in words and {"drop", "clear"} & set(words):
+        return "git stash drop or clear"
+    if "branch" in words and _branch_deletes(words, raw):
+        return "git branch -D"
+    if "push" in words and any(word in ("--force", "-f") or word.startswith("+") for word in words):
+        return "git push --force"
+    return ""
+
+
+def _destroys(segment):
+    words = [word.casefold() for word in segment]
+    names = {_program(word) for word in words}
+    if "git" in names:
+        found = _git_destroys(words, segment)
+        if found:
+            return found
+    if names & REMOVERS and any(_recursive(word) for word in words) and any(_force(word) for word in words):
+        return "recursive force delete"
+    if names & {"rd", "rmdir"} and "/s" in words:
+        return "rd /s"
+    if "find" in names and "-delete" in words:
+        return "find -delete"
+    return ""
+
+
+def _ask(command):
+    line = [word.casefold() for word in _words(command)]
+    if {_program(word) for word in line} & SQL_CLIENTS:
+        found = _sql(line)
+        if found:
+            return found
+    for segment in _segments(command):
+        found = _destroys(segment)
+        if found:
+            return found
     return ""
 
 
 def check(tool, args):
     if tool not in ("Bash", "PowerShell"):
         return ""
-    original = args.get("command", "")
-    command = re.sub(r"(-c\s+)[\"']", r"\1", original)  # -c "core.hooksPath=x" is still an override
-    for part, _ in _spans(command):
-        part = _quoted.sub('""', part)  # quotes removed so a commit message cannot trigger it
-        if re.search(r"\bgit\b", part):
-            found = _override.search(part)
-            if not found and not re.search(r"--(?:get|unset)", part):
-                found = _config.search(part)
-            if not found:
-                found = re.search(r"--no-verify\b|--no-gpg-sign\b", part)
-            commit = _commit.search(part)
-            if not found and commit:
-                found = re.search(r"\S+", _short_n(commit.group(1)))
-            if found:
-                return REASON.format(what=found.group().strip())
-    found = _destroys(original)  # after every segment is cleared of --no-verify, which blocks outright
+    command = args.get("command", "")
+    found = _deny(command)
+    if found:
+        return REASON.format(what=found)
+    found = _ask(command)
     if found:
         return {"ask": DESTRUCTIVE_REASON.format(what=found)}
     return ""
