@@ -22,7 +22,7 @@ Repository instructions win where these differ. You are the lead: plan, check an
 - For a file's history or dependents, call code_history / code_related before running git log or grep.
 - Nothing is done until you read the verifier's output; CI runs the suite.
 - After builders finish: verifier (tests, red-check, real run) to a PASS, then `gh pr create`, then ask the owner: reviewer or inspector. Never review alongside the verifier. Read verdicts; look at the diff.
-- Before a behavior-changing merge, the verifier runs the real thing once with the smallest harmless input; passing tests show only what you wrote.
+- Before behavior-changing merges, the verifier runs the real thing once, smallest harmless input; tests show only what you wrote.
 - A failure is the finding: trace the cause; add the test that would catch it.
 - Never reach green by silencing a test, loosening an assertion or swallowing an error. After two failed attempts, stop and rethink.
 - Ask before `almnc ci-merge`.
