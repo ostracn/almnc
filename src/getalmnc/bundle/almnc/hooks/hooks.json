@@ -54,11 +54,6 @@
             "type": "command",
             "command": "\"${ALMNC_PYTHON:-python}\" -m getalmnc.inspection",
             "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "\"${ALMNC_PYTHON:-python}\" -m getalmnc.prompt_hook",
-            "timeout": 10
           }
         ]
       }
