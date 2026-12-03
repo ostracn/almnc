@@ -84,5 +84,5 @@ def distil(memory, ctx, orig, convo_id):
                 "messages": [{"role": "user", "content": prompt}]}
         message = summarize.call(ctx, body)
         found = _parse(message) if message else None
-        if found is not None:
+        if found:
             ctx.state.put("lesson:" + agent_type, found)
