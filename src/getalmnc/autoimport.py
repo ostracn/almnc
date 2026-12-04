@@ -10,7 +10,7 @@ Claude Code saved for the other sessions, a little after the proxy starts and th
   2. the summary pass (summarize.refine, with that same login, within memory.daily_calls) for those exchanges;
   3. a vector for every exchange and fact that lacks one, with the local model (no model call, no API tokens).
 
-Only that one config folder is read, never another account's. A scratch or eval ALMNC_HOME never imports
+Only that one config folder is read, never another account's. A scratch ALMNC_HOME never imports
 (see start()). Everything here is idempotent: a file is read again only when its size or time changed.
 """
 import os
@@ -97,7 +97,7 @@ def start(proxy, first=FIRST, every=EVERY):
     if not (cfg["memory"]["enabled"] and cfg["memory"]["auto_import"]) or proxy.state is None:
         return None
     if not _own_home() and config._file().get("memory", {}).get("auto_import") is not True:
-        return None  # a scratch or eval home (often a copy of the real store) must not import the real transcripts or spend the login's summary calls
+        return None  # a scratch home (often a copy of the real store) must not import the real transcripts or spend the login's summary calls
 
     def loop():
         time.sleep(first)

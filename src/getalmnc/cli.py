@@ -19,7 +19,6 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc inspect-result TARGET BASE HEAD        read verified inspector evidence
   almnc inspect-record TRANSCRIPT              save the inspector verdict for a revision
   almnc review-count SHA                       print 0 or 1: reviews recorded for this commit
-  almnc ci-merge PR SHA                        wait for CI, then merge the reviewed head
   almnc claude [arguments]   the same, for arguments that clash with a command below
   almnc sandbox [--plugin PATH ...] [--list] [-- claude arguments]   plain Claude Code in ~/.claude-sandbox, no proxy and none of your plugins, loading only those plugins
   almnc serve [--port N]     run only the proxy, for clients you start yourself
@@ -41,7 +40,6 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc route pin TIER       keep this project on small, medium or large (`pin off` lifts it)
   almnc cheatsheet show [opus|sonnet|haiku|fable|agent]   the rules added for that model (agent: for a sub-agent), and their size
   almnc cheatsheet path      where your own copies go (lead.md, skills.md, agent.md, lean.md)
-  almnc eval [--yes]         measure whether the cheatsheet changes behaviour: off, current and local variants on sample tasks (spends allowance; prints the plan first)
   almnc skill scan PATH|URL  scan a skill or plugin with SkillSpector (exit 0 SAFE, 1 CAUTION, 2 DO_NOT_INSTALL, 3 error)
   almnc skill add URL|PATH   fetch, scan, and install its skills only if SAFE (--skill NAME, --ref SHA)
   almnc skill add --bundle URL|PATH   the same, installed as a plugin in your Almnc bundle (the adopt skill continues)
@@ -807,22 +805,9 @@ def _banner(_rest):
     return 0
 
 
-def _eval(rest):
-    from . import evaluate
-
-    return evaluate.main(rest)
-
-
 def _version(_rest):
     print(f"Almnc {__version__}")
     return 0
-
-
-def _ci_merge(rest):
-    from .inspection import ci_merge
-
-    return ci_merge(rest)
-
 
 
 
@@ -849,8 +834,8 @@ def _code_mode(rest):
     return launcher.run(rest, cfg)
 
 
-COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "review-count": _review_count, "inspect-result": _inspect_result, "inspect-record": _inspect_record, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
-            "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "eval": _eval, "mcp": _mcp,
+COMMANDS = {"code-mode": _code_mode, "review-count": _review_count, "inspect-result": _inspect_result, "inspect-record": _inspect_record, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
+            "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
             "library": _library, "code": _code, "lessons": _lessons,
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}

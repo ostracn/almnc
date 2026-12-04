@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Restored after the bundle simplification: the inspector's verdict is recorded automatically again, by the bundled plugin's hooks (`PreToolUse`, `SubagentStop` and `UserPromptSubmit` running `getalmnc.inspection`, with `ALMNC_PYTHON` set by the launcher). The red-check and reviewer paths are not restored. The memory summary at session start is shown by the SessionStart hook again, not printed by the launcher, and `memory.py` and the wheel smoke test in the release workflow are back as they were.
+- Removed `almnc eval` and the request-log fields only it read, `almnc ci-merge`, and the skills `orch-pipeline`, `pr-merge-review`, `eval-harness`, `writing-plans`, `git-workflow` and `verification-loop`. `skill-comply` now measures from memory only. The unused reviewer finding lookup in `logimport.py` is gone.
 - Removed playbooks: the `almnc playbook` command, the playbook MCP server and hook, the `playbooks` settings, the `getplaybook` dependency and the playbook candidates in the prompt library. The library note is now put in by its own layer. Lessons are the one learning loop. On its next start Almnc deletes `~/.almnc/playbooks`, `auto.json` and `auto.key`.
 - Removed pins, goals and the /goal loop: the memory_pins, memory_pin_add and memory_pin_done tools, `almnc goal`, `almnc memory pins`/`pin-done`/`unpin` and the start-up hook's `--session` flag. The store migrates to version 3 and drops the pin and goal tables.
 - Removed the runbook tool and table; reviewer and inspector findings are now indexed and searchable, and recall lists past findings for a named file.

@@ -14,6 +14,13 @@ from . import config, report as errorlog
 
 TARGET = r"[\w.-]+/[\w.-]+#[1-9]\d*"
 NAME = {"inspector", "almnc:inspector"}
+NO_VERDICT = "No verdict delivered: call SubagentHandback with your JSON verdict."
+
+
+class NoVerdict(ValueError):
+    pass
+
+
 WORKTREE = re.compile(r"^Worktree:? +(.+?)\s*$", re.M)
 NO_REPO = ("Cannot resolve the head commit {sha}: it is not in the repository searched: {searched}. "
            "Name the repository checkout in the brief with a line `Worktree <path>`.")
@@ -108,11 +115,6 @@ def review_record(sha):
     if not isinstance(data, dict) or data.get("verdict") not in ("PASS", "FAIL") or not isinstance(data.get("findings_files"), list):
         return None
     return data
-
-
-def has_review_pass(sha):
-    data = review_record(sha)
-    return data is not None and data["verdict"] == "PASS"
 
 
 REVIEW_HISTORY_LIMIT = 500
@@ -407,56 +409,6 @@ def result(args):
         return 1
 
 
-FAILED_LINE = re.compile(r"FAIL:|ERROR:|Error")
-
-
-def _failed_log_lines(run, link):
-    match = re.search(r"/runs/(\d+)", link or "")
-    if not match:
-        return []
-    log = run(["gh", "run", "view", match[1], "--log-failed"], capture_output=True, text=True).stdout
-    return [line.strip() for line in log.splitlines() if FAILED_LINE.search(line)]
-
-
-def ci_merge(args, run=subprocess.run):
-    if len(args) != 2 or not args[0].isdigit() or not re.fullmatch(r"[0-9a-f]{40}", args[1]):
-        print("usage: almnc ci-merge PR_NUMBER HEAD_SHA", file=sys.stderr)
-        return 2
-    number, sha = args
-    if not has_review_pass(sha):
-        print(f"No passing inspection for {sha[:7]}.", file=sys.stderr)
-        return 1
-    try:
-        def checks_now():
-            return json.loads(run(["gh", "pr", "checks", number, "--json", "name,bucket,link"],
-                                  capture_output=True, text=True).stdout or "[]")
-        for _ in range(20):
-            if checks_now():
-                break
-            time.sleep(15)
-        run(["gh", "pr", "checks", number, "--watch"], capture_output=True, text=True)
-        checks = checks_now()
-        head = json.loads(run(["gh", "pr", "view", number, "--json", "headRefOid"],
-                              capture_output=True, text=True, check=True).stdout)["headRefOid"]
-        failing = [c for c in checks if c["bucket"] != "pass"]
-        if not checks or failing:
-            for check in failing or [{"name": "no checks reported", "link": ""}]:
-                print(f"FAILED {check['name']}")
-                for line in _failed_log_lines(run, check.get("link")):
-                    print(line)
-            return 1
-        if head != sha:
-            print(f"PR head moved to {head[:7]}; not merging {sha[:7]}.", file=sys.stderr)
-            return 1
-        if run(["gh", "pr", "merge", number, "--merge", "--match-head-commit", sha]).returncode:
-            return 1
-        print(f"#{number} merged at {sha[:7]}")
-        return 0
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
-        print(f"Cannot verify PR for shipment: {exc}", file=sys.stderr)
-        return 1
-
-
 def record_transcript(args):
     if len(args) != 1:
         print("usage: almnc inspect-record TRANSCRIPT", file=sys.stderr)
@@ -476,3 +428,131 @@ def record_transcript(args):
         print(f"Cannot record inspection: {exc}", file=sys.stderr)
         return 1
     return 0
+
+
+def mode_file(event):
+    key = hashlib.sha256(event["session_id"].encode()).hexdigest()
+    return config.home() / "inspections" / "sessions" / key
+
+
+def selected_target(selection, event):
+    selector = selection.get("target", "")
+    if re.fullmatch(TARGET, selector):
+        return selector.lower()
+    if selector.startswith("-"):
+        raise ValueError("Invalid inspection target.")
+    command = ["gh", "pr", "view"]
+    if selector:
+        command.append(selector.lstrip("#"))
+    fetched = subprocess.run([*command, "--json", "url"], cwd=event.get("cwd"),
+                             capture_output=True, text=True, timeout=8)
+    if fetched.returncode == 0:
+        url = json.loads(fetched.stdout)["url"]
+        match = re.fullmatch(r"https://[^/]+/([\w.-]+/[\w.-]+)/pull/([1-9]\d*)/?", url)
+        if match:
+            return f"{match[1]}#{match[2]}".lower()
+    raise ValueError("Cannot resolve the selected PR or issue. Use OWNER/REPO#NUMBER.")
+
+
+def delivered(event, line):
+    try:
+        return json.loads(receipt(line).read_text(encoding="utf-8")).get("agent") == event["agent_id"]
+    except (OSError, ValueError):
+        return False
+
+
+def hook(event):
+    if event.get("hook_event_name") == "UserPromptSubmit":
+        prompt = event.get("prompt", "")
+        match = re.match(r"^/(?:almnc:)?inspector(?:\s|$)", prompt.strip())
+        path = mode_file(event)
+        if match:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            suffix = prompt.strip()[match.end():].strip().split()
+            target = suffix[0] if suffix else ""
+            path.write_text(json.dumps({"target":target, "explicit":True}), encoding="utf-8")
+        else:
+            path.unlink(missing_ok=True)
+        return
+    tool = event.get("tool_name")
+    inp = event.get("tool_input", {})
+    if tool in ("Agent", "Task"):
+        if inp.get("subagent_type") in NAME:
+            line = inp.get("prompt", "").partition("\n")[0].strip()
+            request(line)
+            path = mode_file(event)
+            selection = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+            target = line.split()[1]
+            if selection.get("explicit"):
+                if selected_target(selection, event) != target.lower():
+                    raise ValueError("Use the repository and number selected by the owner.")
+            if inp.get("model"):
+                raise ValueError("Use the inspector's configured model.")
+            try:
+                saved(line)
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            else:
+                raise ValueError("A matching PASS already exists. Reuse its evidence.")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({**selection, "target": target}), encoding="utf-8")
+        return
+    if event.get("agent_type") not in NAME:
+        return
+    if tool != "SubagentHandback" and event.get("hook_event_name") != "SubagentStop":
+        return
+    try:
+        line = original(event)
+    except ValueError as error:
+        print(f"Not recorded: {error}", file=sys.stderr)
+        log_failure("INSP-NOT-RECORDED", event, "", error)
+        return
+    try:
+        finish(event, line, tool, inp)
+    except ValueError as error:
+        log_failure(failure_code(error, tool), event, line, error)
+        error.logged = True
+        raise
+
+
+def failure_code(error, tool):
+    if isinstance(error, NoVerdict):
+        return "INSP-NO-VERDICT"
+    return "INSP-HANDBACK-REFUSED" if tool == "SubagentHandback" else "INSP-INCOMPLETE"
+
+
+def finish(event, line, tool, inp):
+    if tool == "SubagentHandback":
+        record(event, line, inp.get("message", ""))
+        return
+    closing = event.get("last_assistant_message", "")
+    if closing.lstrip().startswith("{"):
+        try:
+            record(event, line, closing)
+        except ValueError as error:
+            if not event.get("stop_hook_active"):
+                raise
+            log_failure(failure_code(error, tool), event, line, error)
+        return
+    if delivered(event, line):
+        return
+    if event.get("stop_hook_active"):
+        log_failure("INSP-NO-VERDICT", event, line, NO_VERDICT)
+        return
+    raise NoVerdict(NO_VERDICT)
+
+
+def main():
+    event = {}
+    try:
+        event = json.load(sys.stdin)
+        hook(event)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
+        if not getattr(error, "logged", False):
+            log_failure("INSP-INCOMPLETE", event, "", error)
+        print(str(error) if isinstance(error, NoVerdict) else f"Inspection incomplete: {error}", file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

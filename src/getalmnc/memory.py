@@ -126,7 +126,7 @@ def _first_line(text: str, limit=100) -> str:
     for line in text.splitlines():
         line = " ".join(line.split())
         if len(line) > 2 and not _ROUTING.match(line):
-            return line[:limit].rstrip() + ("â€¦" if len(line) > limit else "")
+            return line[:limit].rstrip() + ("…" if len(line) > limit else "")
     return ""
 
 
@@ -201,7 +201,7 @@ def transcript(group, limit=DETAIL_LIMIT, result_chars=RESULT_CHARS, hint=False,
 
 
 def may_hold(text: str, terms) -> bool:
-    """Fast check, no tokenizing: could `text` hold one of the query words? A stem is a prefix of its word (or
+    """Cheap test, no tokenizing: could `text` hold one of the query words? A stem is a prefix of its word (or
     of it less one letter, "studies" -> "study"), so a term cut by one letter is found inside every word it stems."""
     low = text.lower()
     return any(t[:max(2, len(t) - 1)] in low for t in terms)
@@ -247,8 +247,8 @@ def snippet(text: str, terms: set, limit=230) -> str:
         low = out.lower()
         at = next((low.find(t) for t in sorted(terms, key=lambda t: (-len(t), t)) if t in low), 0)
         if at > limit // 3:
-            out, lead = out[at - limit // 3:], "â€¦"
-    return lead + out[:limit].rstrip() + ("â€¦" if len(out) > limit else "")
+            out, lead = out[at - limit // 3:], "…"
+    return lead + out[:limit].rstrip() + ("…" if len(out) > limit else "")
 
 
 class Memory:
@@ -1077,8 +1077,8 @@ class Memory:
             for status in ("decision", "open"):
                 rows += [(e["id"], e["ts"], status, one(e["title"] or e["summary"] or e["asked"]), c["id"])
                          for e in items if e["status"] == status][-3:]
-        head = f"Almnc memory: {self.projects.name(key)} Â· {row['t']} exchanges Â· {row['n']} conversations"
-        return "\n".join([head, self._timeline(rows, "", legend=bool(rows))]).rstrip() + "\nSearch: memory_search Â· memory_read <id>"
+        head = f"Almnc memory: {self.projects.name(key)} · {row['t']} exchanges · {row['n']} conversations"
+        return "\n".join([head, self._timeline(rows, "", legend=bool(rows))]).rstrip() + "\nSearch: memory_search · memory_read <id>"
 
     def findings_for(self, project, text, limit) -> tuple:
         if not project or not text:
@@ -1113,7 +1113,7 @@ class Memory:
         def brief(text, n):
             """One line of at most n characters, cut at a word boundary with an ellipsis."""
             text = " ".join(text.split())
-            return text if len(text) <= n else text[:n - 1].rsplit(" ", 1)[0].rstrip(" ,;:-") + "â€¦"
+            return text if len(text) <= n else text[:n - 1].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
 
         lines, room = [head], limit_chars - len(head) - 1 - (len(hint) + 1 if hint else 0)
         name, found = self.findings_for(project, first_text, finding_lines)
@@ -1173,7 +1173,7 @@ class Memory:
                 icon = ""
                 for r in show:  # a row that repeats the title is shown on the conversation's line, not under it
                     if r[3].lower()[:80] == name.lower()[:80]:
-                        show, icon = [x for x in show if x is not r], {"decision": "âš– ", "open": "â—‹ ", "stale": "â—Œ "}[r[2]]
+                        show, icon = [x for x in show if x is not r], {"decision": "⚖ ", "open": "○ ", "stale": "◌ "}[r[2]]
                         break
                 out += [[last[0], last[1], "head", icon + name + outcome + counts, c["id"]], *show]
             return out
@@ -1240,7 +1240,7 @@ class Memory:
         first and its decisions and open rows follow, indented."""
         out, day = [heading] if heading else [], ""
         if legend:
-            out.append("Legend: âš– decision  â—‹ open  â—Œ stale  âœ“ done  â€¢ other   (number = memory_read id)")
+            out.append("Legend: ⚖ decision  ○ open  ◌ stale  ✓ done  • other   (number = memory_read id)")
         groups = {}
         for r in rows:
             groups.setdefault(r[4], []).append(r)
@@ -1252,7 +1252,7 @@ class Memory:
                 out.append("### " + day)
             out.append(f"{head[0]} {time.strftime('%H:%M', t)} {head[3]}")
             for i, ts, status, text, _ in sorted(group[1:], key=lambda r: (r[1], r[0])):
-                icon = {"decision": "âš–", "open": "â—‹", "stale": "â—Œ", "done": "âœ“"}.get(status, "â€¢")
+                icon = {"decision": "⚖", "open": "○", "stale": "◌", "done": "✓"}.get(status, "•")
                 out.append(f"  {i} {time.strftime('%H:%M', time.localtime(ts))} {icon} {text}")
         return "\n".join(out)
 

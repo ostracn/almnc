@@ -14,7 +14,6 @@ create table if not exists finding (id integer primary key, project text, agent 
 create virtual table if not exists finding_fts using fts5(file, text, pr, sha);
 """
 INSPECTOR = "almnc:inspector"
-REVIEWER = "almnc:reviewer"
 
 
 def text(value):
@@ -170,7 +169,6 @@ def find(store, kind, query, limit=8):
     elif kind == "review":
         rows = store.run("select sha, red from review_pass where review_pass match ? limit ?", (match, limit))
         lines = [f"review {row['sha'][:7]}" + (" with a red record" if row["red"] else "") for row in rows]
-        lines += _finding_lines(store, REVIEWER, match, limit)
     else:
         lines = []
     return "\n".join(lines) if lines else "Nothing stored matches."
