@@ -242,7 +242,7 @@ def announce(cfg, used, folder):
 
 
 def reset():
-    """Forget every cooldown and the one-time notice (tests)."""
+    """Forget every cooldown and the one-time notice."""
     with _lock:
         _until.clear()
         _told[0] = False

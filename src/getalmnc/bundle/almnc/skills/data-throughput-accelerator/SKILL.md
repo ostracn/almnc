@@ -71,4 +71,4 @@ Data throughput result:
 
 ## Almnc
 
-Run `memory_search` for earlier timings first. Hand independent file edits to `almnc:builder`.
+Run `memory_search` for earlier timings first. Make independent changes separately.

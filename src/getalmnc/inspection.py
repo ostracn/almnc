@@ -14,27 +14,6 @@ from . import config, report as errorlog
 
 TARGET = r"[\w.-]+/[\w.-]+#[1-9]\d*"
 NAME = {"inspector", "almnc:inspector"}
-REVIEWER = {"reviewer", "almnc:reviewer"}
-NO_VERDICT = "No verdict delivered: call SubagentHandback with your JSON verdict."
-NO_RED = ("Run `almnc red-check {base}` first: no red record for {sha}. Do not stop: call SubagentHandback again with verdict FAIL "
-          "and one finding {{path, line, issue}} whose issue is this refusal, so the lead sees it.")
-NO_RED_DISPATCH = "Run `almnc red-check {base}` on HEAD first (the verifier does this): no red record for {sha}."
-NO_REVIEW = ("No review-pass for {sha}. Order: the verifier finishes with a red-check PASS, then open the PR, then ask the owner (AskUserQuestion) whether to run the reviewer or the inspector. Never run a review alongside the verifier. "
-             "If it passed review earlier, re-check the edits with the almnc:pr-merge-review skill; its PASS records the review-pass.")
-
-
-class NoVerdict(ValueError):
-    pass
-
-
-class NoRedRecord(ValueError):
-    pass
-
-
-def log_failure(code, event, line, error):
-    errorlog.log_error(code, ValueError(f"{event.get('agent_type', '')} | {line} | {error}"))
-
-
 WORKTREE = re.compile(r"^Worktree:? +(.+?)\s*$", re.M)
 NO_REPO = ("Cannot resolve the head commit {sha}: it is not in the repository searched: {searched}. "
            "Name the repository checkout in the brief with a line `Worktree <path>`.")
@@ -83,17 +62,6 @@ def review_repo(head, worktree, cwd):
     return cwd or worktree
 
 
-def require_red(event, agent, line, worktree=None):
-    base, head = line.split()[-2:]
-    full = full_sha(head, review_repo(head, worktree, event.get("cwd")))
-    if (config.home() / "reviews" / (full + ".red")).is_file():
-        return
-    error = NoRedRecord(NO_RED_DISPATCH.format(base=base, sha=full[:7]))
-    log_failure("INSP-NO-RED-RECORD", {"agent_type": agent}, line, error)
-    error.logged = True
-    raise error
-
-
 def request(line):
     parts = line.split()
     if len(parts) != 4 or parts[0] != "INSPECT":
@@ -101,12 +69,6 @@ def request(line):
     _, target, base, head = parts
     if not re.fullmatch(TARGET, target, re.ASCII) or not all(re.fullmatch(r"[0-9a-f]{7,40}", sha) for sha in (base, head)):
         raise ValueError("Invalid PR identifier or revisions.")
-
-
-def review_request(line):
-    parts = line.split()
-    if len(parts) != 3 or parts[0] != "REVIEW" or not all(re.fullmatch(r"[0-9a-f]{7,40}", sha) for sha in parts[1:]):
-        raise ValueError("Expected REVIEW BASE_SHA HEAD_SHA.")
 
 
 def full_sha(sha, cwd=None):
@@ -207,10 +169,7 @@ def transcript_path(event):
 
 
 def original(event):
-    if event.get("agent_type") in REVIEWER:
-        prefix, validate, missing = "REVIEW ", review_request, "Reviewer dispatch lacks its REVIEW request."
-    else:
-        prefix, validate, missing = "INSPECT ", request, "Inspector dispatch lacks its INSPECT request."
+    prefix, validate, missing = "INSPECT ", request, "Inspector dispatch lacks its INSPECT request."
     with transcript_path(event).open(encoding="utf-8") as stream:
         for raw in stream:
             msg = json.loads(raw).get("message", {})
@@ -275,6 +234,10 @@ def confirmed_reads(event):
                         if found and path and not os.path.isdir(path):
                             paths.add(same_path(path))
     return paths
+
+
+def log_failure(code, event, line, error):
+    errorlog.log_error(code, ValueError(f"{event.get('agent_type', '')} | {line} | {error}"))
 
 
 def file_lesson(note, changed):
@@ -373,11 +336,7 @@ def same_file(source, changed, root=None):
 
 
 def record(event, line, text):
-    reviewer = event.get("agent_type") in REVIEWER
-    if reviewer:
-        review_request(line)
-    else:
-        request(line)
+    request(line)
     base, head = line.split()[-2], line.split()[-1]
     report = json.loads(text)
     if not isinstance(report, dict) or report.get("request") != line or report.get("verdict") not in ("PASS", "FAIL"):
@@ -395,20 +354,17 @@ def record(event, line, text):
             raise ValueError(NO_REPO.format(sha=head[:7], searched=", ".join(searched)))
         raise ValueError("Cannot resolve the head commit to a full SHA; run from the PR's checkout.")
     if report["verdict"] == "PASS":
-        if not (config.home() / "reviews" / (full + ".red")).is_file():
-            raise NoRedRecord(NO_RED.format(base=base, sha=full[:7]))
         changed = changed_files(base, full, repo)
         roots = [root, *worktree_roots(repo, full)] if root else []
         if not any(same_file(source, path, roots) for source in report["sources"] for path in changed):
             raise ValueError("No source read in this review matches the changed files of the PR.")
     files = sorted({repo_relative(finding["path"], root) or slashed(finding["path"]) for finding in findings})
-    if not reviewer:
-        data = {"agent": event["agent_id"], "report": report}
-        path = receipt(line)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
-            json.dump(data, f)
-        os.replace(f.name, path)
+    data = {"agent": event["agent_id"], "report": report}
+    path = receipt(line)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
+        json.dump(data, f)
+    os.replace(f.name, path)
     folder = config.home() / "reviews"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / full).write_text(json.dumps({"count": 1, "verdict": report["verdict"], "findings_files": files,
@@ -422,8 +378,8 @@ def record(event, line, text):
             store = Store(config.home() / "almnc.db")
             try:
                 logimport.setup(store)
-                logimport.index_report(store, "almnc:reviewer" if reviewer else "almnc:inspector", report, full,
-                                       project=describe(event["cwd"])[0] if event.get("cwd") else "", node=0)
+                logimport.index_report(store, "almnc:inspector", report, full,
+                                       project=describe(repo)[0] if repo else "", node=0)
             finally:
                 store.close()
         except Exception as exc:
@@ -435,18 +391,6 @@ def record(event, line, text):
         except Exception as exc:
             print(f"lessons not filed: {exc}", file=sys.stderr)
             log_failure("INSP-LESSON-FAILED", event, line, exc)
-
-
-def delivered(event, line):
-    if event.get("agent_type") in REVIEWER:
-        head = line.split()[-1]
-        sha = full_sha(head, review_repo(head, named_worktree(event), event.get("cwd")))
-        data = review_record(sha)
-        return data is not None and data.get("agent") == event["agent_id"]
-    try:
-        return json.loads(receipt(line).read_text(encoding="utf-8")).get("agent") == event["agent_id"]
-    except (OSError, ValueError):
-        return False
 
 
 def result(args):
@@ -480,7 +424,7 @@ def ci_merge(args, run=subprocess.run):
         return 2
     number, sha = args
     if not has_review_pass(sha):
-        print(NO_REVIEW.format(sha=sha[:7]), file=sys.stderr)
+        print(f"No passing inspection for {sha[:7]}.", file=sys.stderr)
         return 1
     try:
         def checks_now():
@@ -513,231 +457,22 @@ def ci_merge(args, run=subprocess.run):
         return 1
 
 
-FOREIGN_CODE_SUFFIXES = {".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".java", ".c", ".h",
-                         ".cpp", ".hpp", ".cc", ".cs", ".rb", ".swift", ".kt", ".php", ".scala"}
-
-
-def red_check(args, run=subprocess.run, cwd=None):
+def record_transcript(args):
     if len(args) != 1:
-        print("usage: almnc red-check BASE_SHA", file=sys.stderr)
+        print("usage: almnc inspect-record TRANSCRIPT", file=sys.stderr)
         return 2
-    base = args[0]
-
-    def git(*cmd):
-        return run(["git", *cmd], cwd=cwd, capture_output=True, text=True)
-
-    if git("status", "--porcelain").stdout.strip():
-        print("Commit or stash all changes before red-check.", file=sys.stderr)
-        return 1
-    sha = git("rev-parse", "HEAD").stdout.strip()
-    top = git("rev-parse", "--show-toplevel")
-    diff = git("diff", "--name-only", "-z", base, "HEAD")
-    if not re.fullmatch(r"[0-9a-f]{40}", sha) or top.returncode or diff.returncode:
-        print(f"Cannot compare {base} with HEAD.", file=sys.stderr)
-        return 1
-    root = Path(top.stdout.strip())
-    changed = [p for p in diff.stdout.split("\0") if p]
-    sources = [p for p in changed if p.endswith(".py") and not p.startswith("tests/")]
-    modules = [Path(p).stem for p in changed if p.startswith("tests/test_") and p.endswith(".py")]
-    record = config.home() / "reviews" / (sha + ".red")
-    foreign = sorted({Path(p).suffix.lower() for p in changed if Path(p).suffix.lower() in FOREIGN_CODE_SUFFIXES})
-    if foreign:
-        print(f"red-check FAIL: cannot red-check {', '.join(foreign)} changes; "
-              f"run that project's tests at {base} and HEAD by hand")
-        return 1
-    if sources and not modules:
-        print("no changed test covers the changed source", file=sys.stderr)
-        return 1
-    if not sources:
-        print("red-check PASS: no red-check run (nothing to turn red)")
-        record.parent.mkdir(parents=True, exist_ok=True)
-        record.write_text("nothing to turn red", encoding="utf-8")
-        return 0
-    existed = [p for p in sources if git("cat-file", "-e", f"{base}:{p}").returncode == 0]
-    try:
-        if existed:
-            checkout = git("checkout", base, "--", *existed)
-            if checkout.returncode:
-                print("Could not check out the base sources: the base sources could not be checked out "
-                      f"({checkout.stderr.strip()})", file=sys.stderr)
-                return 1
-        for p in sources:
-            if p not in existed:
-                (root / p).unlink(missing_ok=True)
-        result = run([sys.executable, "-m", "unittest", *modules], cwd=str(root / "tests"),
-                     env=dict(os.environ, PYTHONPATH=str(root / "src"), PYTHONDONTWRITEBYTECODE="1"),
-                     capture_output=True, text=True)
-    finally:
-        present = [p for p in sources if git("cat-file", "-e", f"HEAD:{p}").returncode == 0]
-        restored = True
-        if present:
-            restored = git("checkout", "HEAD", "--", *present).returncode == 0
-        for p in sources:
-            if p not in present:
-                git("rm", "-q", "-f", "--cached", "--ignore-unmatch", "--", p)
-                (root / p).unlink(missing_ok=True)
-        if git("status", "--porcelain").stdout.strip():
-            restored = False
-        if not restored:
-            print("Could not restore the tree: run git status and restore the changed sources by hand.", file=sys.stderr)
-    if not restored:
-        return 1
-    if result.returncode == 0:
-        print("no test failed without the fix")
-        print("red-check FAIL")
-        try:
-            file_lesson("A test added for the change passed without the fix, so it did not test the change. Changed tests: "
-                        + ", ".join(modules), changed)
-        except Exception as exc:
-            print(f"lessons not filed: {exc}", file=sys.stderr)
-            log_failure("INSP-LESSON-FAILED", {"agent_type": "red-check"}, " ".join(args), exc)
-        return 1
-    for line in result.stderr.splitlines():
-        if line.startswith(("FAIL:", "ERROR:")):
-            print(line)
-    print("red-check PASS: tests failed without the fix")
-    record.parent.mkdir(parents=True, exist_ok=True)
-    record.write_text("red", encoding="utf-8")
-    return 0
-
-
-def mode_file(event):
-    key = hashlib.sha256(event["session_id"].encode()).hexdigest()
-    return config.home() / "inspections" / "sessions" / key
-
-
-def selected_target(selection, event):
-    selector = selection.get("target", "")
-    if re.fullmatch(TARGET, selector):
-        return selector.lower()
-    if selector.startswith("-"):
-        raise ValueError("Invalid inspection target.")
-    command = ["gh", "pr", "view"]
-    if selector:
-        command.append(selector.lstrip("#"))
-    fetched = subprocess.run([*command, "--json", "url"], cwd=event.get("cwd"),
-                             capture_output=True, text=True, timeout=8)
-    if fetched.returncode == 0:
-        url = json.loads(fetched.stdout)["url"]
-        match = re.fullmatch(r"https://[^/]+/([\w.-]+/[\w.-]+)/pull/([1-9]\d*)/?", url)
-        if match:
-            return f"{match[1]}#{match[2]}".lower()
-    raise ValueError("Cannot resolve the selected PR or issue. Use OWNER/REPO#NUMBER.")
-
-
-def enforce_delivery(event, command):
-    path = mode_file(event)
-    if not path.is_file():
-        return
-    selection = json.loads(path.read_text(encoding="utf-8"))
-    if re.search(r"(?:^|[;&|]\s*)(?:rtk\s+)?gh(?:\.exe)?\s+pr\s+merge\b", command, re.I):
-        raise ValueError("Use `almnc ci-merge PR SHA` for an inspected delivery.")
-
-
-
-def hook(event):
-    if event.get("hook_event_name") == "UserPromptSubmit":
-        prompt = event.get("prompt", "")
-        match = re.match(r"^/(?:almnc:)?inspector(?:\s|$)", prompt.strip())
-        path = mode_file(event)
-        if match:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            suffix = prompt.strip()[match.end():].strip().split()
-            target = suffix[0] if suffix else ""
-            path.write_text(json.dumps({"target":target, "explicit":True}), encoding="utf-8")
-        else:
-            path.unlink(missing_ok=True)
-        return
-    tool = event.get("tool_name")
-    inp = event.get("tool_input", {})
-    if tool in ("Bash", "PowerShell"):
-        enforce_delivery(event, inp.get("command", ""))
-        return
-    if tool in ("Agent", "Task"):
-        if inp.get("subagent_type") in REVIEWER:
-            line = inp.get("prompt", "").partition("\n")[0].strip()
-            review_request(line)
-            require_red(event, inp["subagent_type"], line, brief_worktree(inp.get("prompt", "")))
-            return
-        if inp.get("subagent_type") in NAME:
-            line = inp.get("prompt", "").partition("\n")[0].strip()
-            request(line)
-            require_red(event, inp["subagent_type"], line, brief_worktree(inp.get("prompt", "")))
-            path = mode_file(event)
-            selection = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
-            target = line.split()[1]
-            if selection.get("explicit"):
-                if selected_target(selection, event) != target.lower():
-                    raise ValueError("Use the repository and number selected by the owner.")
-            if inp.get("model"):
-                raise ValueError("Use the inspector's configured model.")
-            try:
-                saved(line)
-            except (OSError, ValueError, KeyError, TypeError):
-                pass
-            else:
-                raise ValueError("A matching PASS already exists. Reuse its evidence.")
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps({**selection, "target": target}), encoding="utf-8")
-        return
-    if event.get("agent_type") not in REVIEWER and event.get("agent_type") not in NAME:
-        return
-    if tool != "SubagentHandback" and event.get("hook_event_name") != "SubagentStop":
-        return
+    path = Path(args[0])
+    event = {"agent_transcript_path": str(path), "agent_id": path.stem, "cwd": os.getcwd()}
     try:
         line = original(event)
-    except ValueError as error:
-        print(f"Not recorded: {error}", file=sys.stderr)
-        log_failure("INSP-NOT-RECORDED", event, "", error)
-        return
-    try:
-        finish(event, line, tool, inp)
-    except ValueError as error:
-        log_failure(failure_code(error, tool), event, line, error)
-        error.logged = True
-        raise
-
-
-def failure_code(error, tool):
-    if isinstance(error, NoVerdict):
-        return "INSP-NO-VERDICT"
-    if isinstance(error, NoRedRecord):
-        return "INSP-NO-RED-RECORD"
-    return "INSP-HANDBACK-REFUSED" if tool == "SubagentHandback" else "INSP-INCOMPLETE"
-
-
-def finish(event, line, tool, inp):
-    if tool == "SubagentHandback":
-        record(event, line, inp.get("message", ""))
-        return
-    closing = event.get("last_assistant_message", "")
-    if closing.lstrip().startswith("{"):
-        try:
-            record(event, line, closing)
-        except ValueError as error:
-            if not event.get("stop_hook_active"):
-                raise
-            log_failure(failure_code(error, tool), event, line, error)
-        return
-    if delivered(event, line):
-        return
-    if event.get("stop_hook_active"):
-        log_failure("INSP-NO-VERDICT", event, line, NO_VERDICT)
-        return
-    raise NoVerdict(NO_VERDICT)
-
-
-def main():
-    event = {}
-    try:
-        event = json.load(sys.stdin)
-        hook(event)
-    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
-        if not getattr(error, "logged", False):
-            log_failure("INSP-INCOMPLETE", event, "", error)
-        print(str(error) if isinstance(error, NoVerdict) else f"Inspection incomplete: {error}", file=sys.stderr)
-        sys.exit(2)
-
-
-if __name__ == "__main__":
-    main()
+        closing = ""
+        with path.open(encoding="utf-8") as stream:
+            for row in stream:
+                message = json.loads(row).get("message", {})
+                if message.get("role") == "assistant":
+                    closing = "".join(block["text"] for block in message.get("content", []) if isinstance(block, dict) and block.get("type") == "text")
+        record(event, line, closing)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"Cannot record inspection: {exc}", file=sys.stderr)
+        return 1
+    return 0

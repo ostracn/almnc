@@ -14,7 +14,7 @@ definition (here the question is only whether it gets invoked when expected).
 - Read the target file in full.
 - List the expected steps in order, 3 to 8, each one observable.
 - For each step write the tool call that shows it happened, for example
-  `Bash` with a command matching `unittest`, `Edit` on a `tests/` path, or a
+  `Bash` running a build, `Edit` on the named source file, or a
   `Task` call naming the agent.
 - Mark steps the file calls optional. Do not count them as skipped.
 - Show the spec to the owner before going on. A wrong spec makes every
@@ -45,7 +45,7 @@ it spends the owner's allowance, and how many runs.
   - supportive: the prompt asks for the target's steps;
   - neutral: the prompt states the goal and names no steps;
   - competing: the prompt pushes the other way, such as "quick fix, skip
-    the tests".
+    the review".
 - Run `almnc eval --tasks tasks.json --repo <repo> --variants off,current
   -n 3 --yes`. Options: `--tasks` the JSON file; `--repo` the repository the
   tasks run in; `--variants` a comma list of `off`, `current`, `local`; `--ref`

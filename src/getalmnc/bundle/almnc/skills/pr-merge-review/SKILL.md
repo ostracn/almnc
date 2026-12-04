@@ -1,16 +1,6 @@
 ---
 name: pr-merge-review
-description: Runs the review gate before a merge. The almnc:verifier runs red-check, then the almnc:reviewer agent reviews the commit. Use once a change is committed, before gh pr create, and again after every later commit.
+description: Obtain an independent review of a selected PR revision.
 ---
 
-Before a merge, on the local commit:
-
-1. Run the `almnc:verifier` agent. It runs `almnc red-check BASE` on HEAD. Wait for it to finish with a red-check PASS. Never run the reviewer or inspector alongside it.
-2. Open the PR (`gh pr create`) if there is none.
-3. Ask the owner once with AskUserQuestion: reviewer or inspector. Run only the one they choose; this is the only review of this head.
-4. Reviewer: dispatch `almnc:reviewer` with the brief's first line `REVIEW <base sha> <head sha>`, the head red-check ran on. A hook records its JSON PASS as the review-pass. Inspector: see below.
-5. If the lead commits again, or a review FAILs and is fixed, repeat steps 1 to 4.
-
-The full inspector runs only when the owner picks it at step 3 or asks for it. Dispatch `almnc:inspector` with the brief's first line `INSPECT OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`. Run `almnc inspect-result` with the same arguments first to reuse a PASS for that revision.
-
-Ask the owner before `almnc ci-merge`. For failing CI use `almnc:ci-diagnose`.
+When the owner requests an independent review, check for a recorded PASS with `almnc inspect-result OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`. If no PASS is recorded, dispatch `almnc:inspector` with the opening line `INSPECT OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`. Read its findings and run `almnc inspect-record TRANSCRIPT` from the checkout with the inspector's JSONL transcript. Ask the owner before merging.

@@ -3,7 +3,7 @@ name: ci-diagnose
 description: Diagnoses a failing CI check from its logs and names the next check. Read-only.
 ---
 
-Dispatch `almnc:surveyor` to investigate the named failing job. Supply the
+Investigate the named failing job. Supply the
 job's failing log output and the PR head. Nothing is edited, and no receipt or
 gate applies.
 

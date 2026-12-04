@@ -113,9 +113,8 @@
   and `includes` (playbooks run first, in order, stopping at the first failure;
   `playbook_run` takes `from` to go on from a step, and a failure ends with a
   `RESUME:` line). `playbook_run` now leads with `RESULT: pass` or
-  `RESULT: fail (exit N)` and shows only the failing part (failing test names
-  and tracebacks for unittest and pytest). The miner reads sub-agent transcripts,
-  finds test-loop, poll and inspect chains and offers them as small playbooks the
+  `RESULT: fail (exit N)` and shows only the failing part (failure names and tracebacks). The miner reads sub-agent transcripts,
+  finds repeated runs, polling and inspection chains and offers them as small playbooks the
   bigger ones include. A playbook that would repeat a stored route adds its triggers
   to it instead, and `almnc playbook dedupe` merges the ones already there.
   Behaviour change: the reply of `playbook_run` has a new shape (no `exit code`
@@ -384,7 +383,7 @@
   long, and the start-up prune no longer drops the oldest past 100 MB: it all
   stays on this machine. Conversations still follow `memory.keep_days`.
 - **Bundled `cli-anything`, edited.** Five skills (`cli-anything`, `list`,
-  `refine`, `test`, `validate`) plus its methodology and guides, to build a
+  `refine`, `validate`) plus its methodology and guides, to build a
   command-line tool for a program with no API. Local paths only, no clone,
   no installs without asking, no generator scripts or MCP guide. Edits are
   listed in `bundle/SOURCES.md`.
@@ -481,7 +480,7 @@
   - A playbook Claude or the miner saves is a draft, with or without a script,
     and is not offered until you run `almnc playbook approve NAME`.
   - The headless playbook compile session no longer has Python. Almnc runs
-    the script's `--self-test` itself, and the session gets its own
+    the script's own diagnostic, and the session gets its own
     `ALMNC_HOME` inside its temporary folder.
   - The summary model can no longer mark an exchange as a standing decision.
   - The cloud packet leaves tool output out: one line per result, with the tool
@@ -560,7 +559,7 @@
 - **Playbook mining finds ways of working, not only wording.** The miner
   grouped past requests only by similar words, so a job you asked for in
   different words each time was never found. It now also groups requests by
-  the phases of work they went through (branch, edit, test, commit, push, pr
+  the phases of work they went through (branch, edit, build, commit, push, pr
   and so on) and lists a group as `way of working: branch > edit > commit >
   push > pr`. Chained shell commands count one step each. The compile prompt
   gets the phases and steps. `almnc playbook mine` shows the new rows.
@@ -682,7 +681,7 @@
   (`skills.scan_on_launch`; `almnc skill audit` does all of them now). A
   pinned `pack.json` lists third-party skills and plugins, installed with
   `almnc pack install`. The scanner contacts api.osv.dev with dependency
-  names and versions. Tested on Windows with SkillSpector 2.12.0.
+  names and versions. Verified on Windows with SkillSpector 2.12.0.
 - **Model routing.** Almnc can now choose the model for you. With
   `routing.mode` set to `subagents` or `all` (it is `off` by default and then
   changes nothing), each prompt goes to Haiku (simple work), Sonnet (coding) or
@@ -706,7 +705,7 @@
   wait runs out, or the upstream then answers with an error, the stream is
   cut, so Claude Code retries and sees the real result. A client that leaves
   while its request waits is dropped and never served later. `almnc report`
-  shows how many requests waited. Tested with a fake upstream, not a real
+  shows how many requests waited. Verified with a fake upstream, not a real
   outage.
 - **Automatic hand-off (off by default).** With `cloud.auto` on, a task in
   progress in a repository turned on with `almnc cloud on` (`off` stops it;

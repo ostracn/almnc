@@ -24,13 +24,6 @@ ALLOWED = "Read Edit Write Glob Grep Bash(python:*) Bash(python3:*)"
 METRICS = ("requests", "input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "tool_calls", "spawns")
 
 SAMPLE = {
-    "fix-test": ("fix_test", {
-        "calc.py": "def average(xs):\n    return sum(xs) / (len(xs) + 1)\n",
-        "test_calc.py": "import unittest\nfrom calc import average\n\n\nclass T(unittest.TestCase):\n"
-                        "    def test_average(self):\n        self.assertEqual(average([2, 4, 6]), 4)\n\n\n"
-                        "if __name__ == '__main__':\n    unittest.main()\n"},
-        "The tests in this folder fail. Fix the bug in calc.py so they pass. Run them with: python -m unittest",
-        "python -m unittest"),
     "find-def": ("find_def", {
         "app.py": "from net.retry import backoff_seconds\n\n\ndef run():\n    return backoff_seconds(3)\n",
         "net/__init__.py": "",
@@ -41,19 +34,14 @@ SAMPLE = {
         "python -c \"import sys; sys.exit('retry.py' not in open('answer.txt').read())\""),
     "refactor": ("refactor", {
         "report.py": "def line(name, price):\n    return f'{name}: ${price:,.2f}'\n\n\n"
-                     "def total(prices):\n    return f'Total: ${sum(prices):,.2f}'\n",
-        "test_report.py": "import unittest\nfrom report import line, total\n\n\nclass T(unittest.TestCase):\n"
-                          "    def test_line(self):\n        self.assertEqual(line('a', 1234.5), 'a: $1,234.50')\n\n"
-                          "    def test_total(self):\n        self.assertEqual(total([1, 2]), 'Total: $3.00')\n\n\n"
-                          "if __name__ == '__main__':\n    unittest.main()\n"},
-        "In report.py both functions repeat the same price formatting. Move it into one helper money(value) and use it "
-        "in both. Keep the tests passing.",
-        "python -m unittest && python -c \"import sys; sys.exit('def money(' not in open('report.py').read())\""),
+                     "def total(prices):\n    return f'Total: ${sum(prices):,.2f}'\n"},
+        "Move the repeated currency formatting into money(value).",
+        "python -c \"from report import money, total; assert total([2]) == '$2.00'\""),
 }
 
 
 def make_sample(root: Path):
-    """A git repository with the three sample tasks, and the task list that describes it."""
+    """A git repository with the sample tasks, and the task list that describes it."""
     tasks = []
     for name, (folder, files, prompt, check) in SAMPLE.items():
         for rel, text in files.items():

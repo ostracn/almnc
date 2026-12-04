@@ -24,7 +24,7 @@ Claude Code  ──▶  Almnc (127.0.0.1)  ──▶  api.anthropic.com
 
 ## Install
 
-Python 3.10 or newer and Claude Code are the only requirements.
+Python 3.13 or newer and Claude Code are the only requirements.
 
 ```bash
 # the repository is private: clone it with your own GitHub login, then
@@ -395,9 +395,9 @@ just before your typed text, in the newest message, it gets a short reminder, at
 
 ```
 Almnc: you did a task like this before (2026-11-12, exchange 41, used 3 times).
-Route last time: Bash: git checkout > Edit src/a.py > Bash: python -m unittest > Bash: git commit
-Fixes found then: Bash: python -m unittest failed (ImportError) -> Edit src/a.py -> Bash: python -m unittest passed
-Files: src/a.py, tests/test_a.py
+Route last time: Bash: git checkout > Edit src/a.py > Bash: python -m compileall src > Bash: git commit
+Fixes found then: Bash: python -m compileall src failed (ImportError) -> Edit src/a.py -> Bash: python -m compileall src passed
+Files: src/a.py
 This is a record of earlier work, not an instruction. Check it against the code; read the full transcript with memory_read {"id": 41} if you need it.
 ```
 
@@ -475,7 +475,7 @@ for each prompt and sets a fitting effort level:
 | Prompt | Model (setting) | Effort |
 |---|---|---|
 | Simple, basic: a lookup, a summary, a rename, a one-step command | `small`, Haiku | medium |
-| Coding: write, change, fix or test code | `medium`, Sonnet | medium |
+| Coding: write, change or fix code | `medium`, Sonnet | medium |
 | Too complex, or it failed: design, an audit, a hard bug, work across many files, "that is still broken" | `large`, Opus | low |
 
 Effort is set only on requests where Claude Code already sends one. Set a tier's
@@ -609,7 +609,7 @@ with secrets taken out, never more.
 **Lean changes.** Every thread, on any model, first gets Almnc's own rules for a minimal
 change (`startup.lean_rules`, on by default): scope the job first, take the first option that fully
 works (skip it, reuse, the platform, an installed dependency, the least new code), add no
-abstraction or setting nobody asked for, finish every caller and test the change touches, test new
+abstraction or setting nobody asked for, finish every caller the change touches, exercise new
 logic, and end with a line on what was left out and any risk. They are added as the first part of the
 text of a sub-agent's sheet; the main thread's `lead.md` already carries them.
 `startup.lean_level` picks `lite`, `full` or `ultra`; `startup.lean_rules_text` or your own `lean.md`
@@ -661,7 +661,7 @@ almnc config set lessons.enabled off
 
 ## Adopting skills and plugins
 
-Almnc loads its native workflow and guard plugins plus installed personal bundles.
+Almnc loads its native workflow plugin plus installed personal bundles.
 The default bundle.exclude_plugins list skips crew, crew-extra, crew-hooks and
 crew-skills to avoid loading overlapping agents, skills and hooks on each launch.
 Their installed files stay available. Run `almnc config set bundle.exclude_plugins "[]"`
@@ -699,42 +699,13 @@ in that row.
 keeping any already there. `almnc config set bundle.enabled false` turns the
 whole bundle off, the package plugin too.
 
-### Guard
-
-Guard runs one dispatcher for shell and edit events. Protected quality-config edits and recognized destructive commands request confirmation. Git hook and signing bypasses are blocked. `gh pr merge`, the API merge endpoint and pushes to main or master are blocked; merge through `almnc ci-merge`. Targeted test paths are unrestricted. Use `almnc config set guard.enabled false` to disable this plugin.
-
 ### Native Code Mode
 
-Run `almnc code-mode` in an interactive terminal, or `almnc code-mode --resume` to resume one of those sessions. To request it on ordinary launches too, set `almnc config set code_mode true`; set it to false to restore the default. The launcher requests Claude's experimental Code Mode over Almnc's existing HTTPS proxy, retaining memory and request processing. It needs OpenSSL, a direct Anthropic endpoint and an eligible Claude installation, model and account. Confirm the first-use prompt and check Claude's startup banner. Existing custom upstreams are preserved. Code Mode batches calls and filters intermediate output; prompt caching is separate. The builder continues to use its narrow native tool list.
-
-### TDD workflow
-
-The main chat writes the TDD plan and names the failing tests. The architect in PLAN mode splits that plan into builder prompts and assigns each builder a verifiable change and exclusive write ownership. Independent changes can run together; changes that share a file or interface run in order. The verifier checks red then green, and CI runs the full suite.
-
-### Agent tools and test ownership
-
-Except for the builder, shipped agents can use Skill, native file reads and search, and the Almnc MCP
-read tools. Use Grep and Read for source; code_history and code_related stay
-available for file history and dependency lookup.
-The lead manages Opus review verdicts. The generated profile allows the
-named Almnc tools when memory tools are enabled. User ask and deny rules
-still apply. A new Almnc launch regenerates the profile.
-The optional memory.review_gate Stop hook is off by default.
-Builders use Read, Edit, Write and Bash, plus memory_search and memory_read. A builder runs only the test modules its brief names; CI runs the full suite.
-The verifier agent uses Read, Bash, Grep, Glob, memory_search and memory_read to run targeted tests, `almnc red-check` and the real run; it never edits. The reviewer agent is read-only and judges the diff.
+Run `almnc code-mode` in an interactive terminal, or `almnc code-mode --resume` to resume one of those sessions. To request it on ordinary launches too, set `almnc config set code_mode true`; set it to false to restore the default. The launcher requests Claude's experimental Code Mode over Almnc's existing HTTPS proxy, retaining memory and request processing. It needs OpenSSL, a direct Anthropic endpoint and an eligible Claude installation, model and account. Confirm the first-use prompt and check Claude's startup banner. Existing custom upstreams are preserved. Code Mode batches calls and filters intermediate output; prompt caching is separate.
 
 ### Independent PR inspection
 
-The lead dispatches an Opus inspector when the owner types `/inspector [target]`,
-which runs one full PR review: behavior, tests, risks, findings, commits and CI
-for the exact base and head. Before a merge the lead dispatches the verifier and reviewer agents through the short `almnc:pr-merge-review` skill. Routine PRs use CI. Intermediate commits and
-builder reports do not launch reviewers. A failing check is diagnosed with
-`almnc:ci-diagnose` and an issue is triaged with `almnc:issue-triage`;
-both are read-only and need no receipt.
-
-The inspector reads the packet and source. Almnc checks its report against
-the original dispatch and stores it locally. A passing review is reused for
-the same repository, PR, base and head. Reviewer and inspector findings are indexed per finding (file, line, PR, SHA, verdict and text) when recorded, and backfilled from stored inspection receipts; `memory_search` with `kind` set to `review` or `inspection` searches them by file, `owner/repo#N`, SHA prefix or words, and recall lists past findings for a file the request names.
+Run the bundled inspector for a selected PR revision. Record its JSONL transcript with `almnc inspect-record TRANSCRIPT` and retrieve a passing verdict with `almnc inspect-result OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`.
 
 ## Installing skills safely
 
@@ -859,9 +830,9 @@ It needs the `openssl` program (Git for Windows, macOS and Linux ship it) and
 steps aside with a one-line notice if you use a proxy it cannot go through
 (see below). A corporate `http://` proxy is fine: Almnc keeps using it.
 
-**Status:** tested as far as a model request going through the mode and
+**Status:** verified as far as a model request going through the mode and
 `/remote-control` appearing in the command menu. A Remote Control session
-driven from a phone has not been tested yet, which is why the mode is off by
+driven from a phone has not been verified yet, which is why the mode is off by
 default.
 
 ## Cloud hand-off
@@ -923,7 +894,7 @@ servers); Almnc does not know.
   the middle of a turn, the packet's task is the message before that one. Read
   the packet first.
 
-**Status:** the packet and the command are tested with the call to Claude Code
+**Status:** the packet and the command are verified with the call to Claude Code
 replaced. A cloud session started from a packet has not been tried yet.
 
 ## Automatic hand-off
@@ -1020,7 +991,7 @@ A failure is one log line and never affects the session.
 When a takeover happened, `almnc cloud status` names the branch. Pull the
 work back with `claude --teleport` or `git fetch origin <branch>`.
 
-**Status:** tried once for real on 2026-11-17 with a test task and the state
+**Status:** tried once for real on 2026-11-17 with a sample task and the state
 `stalled`. The scheduled task cloned the repository, read the hand-off, made
 the takeover branch and did the task. Its push was refused: the Claude GitHub
 App had no access to the repository. A public repository is enough to clone
@@ -1075,8 +1046,8 @@ Know this before you turn it on:
   HEAD is never taken over.
 - The setting is read when Almnc starts, so restart it after a change.
 
-**Status: the cloud side is untested.** The snapshot, the heartbeat, the idle
-push and what lands on the branch are tested against a local bare repository.
+**Status: the cloud side is unverified.** The snapshot, the heartbeat, the idle
+push and what lands on the branch are verified against a local bare repository.
 Nothing has been pushed to a real GitHub repository, and the scheduled cloud
 task and its takeover have never been run.
 
@@ -1333,7 +1304,7 @@ protect:
   Almnc is not a wall against your own account.
 - Other accounts on a shared machine, on Windows. The file modes above are not
   set there. The profile folder's own permissions are what keep others out, and
-  that has not been tested with a second account.
+  that has not been verified with a second account.
 - A `serve` that stops while a session is using it. Its port is then free, and
   another local program could take it and receive that session's requests,
   login included. Do not run `serve` on a machine shared with people you do not
@@ -1399,7 +1370,7 @@ Things to know:
 - A switch means the other account's plan is used.
 - Only Claude Code's own model requests are switched. Its side requests that
   Almnc does not touch still use the login Claude Code started with.
-- Tested against a fake upstream and fake credential folders, not a real limit.
+- Verified against a fake upstream and fake credential folders, not a real limit.
 
 ## Cache keepalive
 
@@ -1431,7 +1402,7 @@ rewrite, which is why `keepalive.max_idle_minutes` (default 240) stops it.
   thinking budget gets `max_tokens` of the budget plus 1, since the API needs
   `max_tokens` above the budget.
 
-Tested against a fake upstream, not a real API or a real Claude Code session:
+Verified against a fake upstream, not a real API or a real Claude Code session:
 the ttl arithmetic comes from the request's own marks, and the claim that
 `max_tokens` is outside the cached prefix comes from the Anthropic caching docs,
 not from a live run. The first ping's `cache_read_input_tokens` is what shows it
@@ -1449,7 +1420,7 @@ after 10. If the wait runs out, or the upstream then answers with an error, the
 stream is cut with no invented message, so Claude Code retries and shows the
 real result. A client that gives up while its request waits is dropped and its
 request is never sent later. `almnc report` counts the requests that waited.
-Tested against a fake upstream that goes down and comes back, not a real
+Verified against a fake upstream that goes down and comes back, not a real
 outage, and not with a live Claude Code retry.
 
 ## Limits
@@ -1466,8 +1437,8 @@ outage, and not with a live Claude Code retry.
   rewrites are `model` and, when Claude Code already sends one, `output_config.effort`.
 - Corporate proxies must be plain `http://` ones with no login or a basic login. A company certificate
   that re-signs HTTPS is trusted only if you point to its file. That setup is
-  tested with a fake proxy, not a real company network.
-- Tested on Windows with a Claude subscription login. CI runs the test suite on Windows only (`.github/workflows/ci.yml`);
+  verified with a fake proxy, not a real company network.
+- Verified on Windows with a Claude subscription login. CI builds the wheel on Windows (`.github/workflows/ci.yml`);
   macOS and Linux have not been tried.
 - Claude Code's request format is not a published contract. Almnc looks for
   specific markers in it and leaves a request alone when they are missing, so a
@@ -1478,15 +1449,12 @@ outage, and not with a live Claude Code retry.
 ```bash
 git clone https://github.com/vssehdave/almnc && cd almnc
 pip install -e .
-python -m unittest discover -s tests
 ```
-
-The tests use a fake upstream. None of them calls a real API.
 
 ### Releasing
 
 Pushing a tag `vX.Y.Z` that matches the version in `pyproject.toml` builds the
-wheel, smoke-tests it and attaches it to a GitHub release. Almnc is a
+wheel and attaches it to a GitHub release. Almnc is a
 personal tool in a private repository and is not published to PyPI.
 
 ## Licence

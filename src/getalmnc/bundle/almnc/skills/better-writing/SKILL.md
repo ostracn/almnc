@@ -25,7 +25,7 @@ Name the thing: the file, the function, the number, the command. "The retry loop
 
 ## Address the reader directly
 
-Write "you" in instructions, never "the user". Write steps in the imperative: "Run the tests", not "The tests should be run". Use "we" only for the team's own decisions, and do not switch between "I" and "we" in one document.
+Write "you" in instructions, never "the user". Write steps in the imperative: "Build the package", not "The package should be built". Use "we" only for the team's own decisions, and do not switch between "I" and "we" in one document.
 
 ## One name per thing
 

@@ -3,7 +3,7 @@ name: issue-triage
 description: Triages an issue against reported behavior and says whether it is actionable. Read-only.
 ---
 
-Dispatch `almnc:surveyor` to assess the issue. Supply the issue body and the
+Assess the issue. Supply the issue body and the
 relevant code paths. Nothing is edited, and no receipt or gate applies.
 
 Report these fields, each citing a file, assertion or issue criterion:

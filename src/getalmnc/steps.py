@@ -1,4 +1,4 @@
-"""What a tool call did: the commands of a Bash call, and the phase of work each belongs to (test, commit, push ...)."""
+"""What a tool call did: the commands of a Bash call, and the phase of work each belongs to (build, commit, push ...)."""
 import re
 
 from .text import redact
@@ -9,7 +9,7 @@ _HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1")
 _QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
 _WORD = re.compile(r"^(-{1,2}[A-Za-z][A-Za-z-]*|[a-z][a-z0-9_.-]*)$")  # all a step keeps after the program name
 PYTHONS = frozenset(("python", "python3", "py"))
-THREE = PYTHONS | {"gh", "npm", "uv"}  # programs whose third word matters: gh pr merge, python -m build, npm run test
+THREE = PYTHONS | {"gh", "npm", "uv"}  # programs whose third word matters: gh pr merge, python -m build, npm run build
 PYFLAGS = frozenset("-B -u -E -I -s -S -O -OO".split())
 _PIECES = re.compile(r"&&|\|\||[;|\n]")
 _COMMAND = re.compile(r"^[A-Za-z][\w.-]*$")

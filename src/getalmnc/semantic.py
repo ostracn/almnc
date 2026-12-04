@@ -17,7 +17,7 @@ import threading
 from . import config, embed, report
 
 MODEL = "sentence-transformers/all-MiniLM-L6-v2"
-REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"  # the commit that was tested
+REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"  # pinned model revision
 NAME = "minilm-l6-v2-" + REVISION[:8]
 FILES = ("tokenizer.json", "onnx/model.onnx")
 PACKAGES = ("onnxruntime", "tokenizers", "numpy", "huggingface_hub")
@@ -124,7 +124,7 @@ def cosines(query, blobs) -> list:
     """The cosine of one packed unit vector against each of `blobs` (unit vectors, so a dot product)."""
     try:
         import numpy as np
-    except ImportError:  # only a test embedder gets here: the real one needs numpy
+    except ImportError:  # handle embedders without numpy
         wanted = embed.unpack(query)
         return [embed.cosine(wanted, embed.unpack(blob)) for blob in blobs]
     matrix = np.frombuffer(b"".join(blobs), dtype="float32").reshape(len(blobs), -1)

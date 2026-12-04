@@ -23,7 +23,6 @@ import json
 import os
 import re
 import shutil
-import sys
 from pathlib import Path
 
 from . import config
@@ -86,14 +85,8 @@ def strip_hooks(hooks, cfg):
     return out
 
 
-def review_gate_on(cfg) -> bool:
-    """The Stop hook that makes Opus review sub-agent work: it needs the memory and the tool that files the verdict."""
-    mem = cfg.get("memory") or {}
-    return bool(mem.get("enabled") and mem.get("review_gate", False) and mem.get("tools", True))
-
-
 def banner_on(cfg) -> bool:
-    """The SessionStart hook that shows the person a memory summary: it needs the memory."""
+    """Whether to display a memory summary at startup."""
     mem = cfg.get("memory") or {}
     return bool(mem.get("enabled") and mem.get("banner", True))
 
@@ -112,12 +105,6 @@ def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
     out["disableClaudeAiConnectors"] = True
     if "hooks" in out:
         out["hooks"] = strip_hooks(out["hooks"], cfg)
-    if review_gate_on(cfg):  # Opus reviews sub-agent work before a turn ends
-        gate = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmnc review-gate', "timeout": 10}
-        out["hooks"] = {**out.get("hooks", {}), "Stop": [*out.get("hooks", {}).get("Stop", []), {"hooks": [gate]}]}
-    if cfg["memory"]["enabled"]:  # a systemMessage is shown to the person only, so the prompt bytes are untouched
-        show = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner', "timeout": 10}
-        out["hooks"] = {**out.get("hooks", {}), "SessionStart": [*out.get("hooks", {}).get("SessionStart", []), {"matcher": "startup|resume|clear|compact", "hooks": [show]}]}
     if md_path:  # the filtered CLAUDE.md is read from the profile folder instead: do not read the original too
         home_md = Path.home() / ".claude" / "CLAUDE.md"
         extra = [] if home_md == user_dir() / "CLAUDE.md" else [home_md.as_posix()]

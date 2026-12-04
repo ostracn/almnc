@@ -353,7 +353,7 @@ class Proxy:
                 jobs.task_done()
 
     def drain(self, timeout=10.0):
-        """Wait for background work (indexing, summaries) to finish. For shutdown and tests."""
+        """Wait for background work (indexing, summaries) to finish. Used at shutdown."""
         end = time.time() + timeout
         while (self._jobs.unfinished_tasks or self._slow.unfinished_tasks) and time.time() < end:  # a job is handed to _slow before _jobs marks it done
             time.sleep(0.02)
