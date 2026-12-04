@@ -480,6 +480,11 @@ def hook(event):
         if inp.get("subagent_type") in NAME:
             line = inp.get("prompt", "").partition("\n")[0].strip()
             request(line)
+            head = line.split()[-1]
+            searched = candidate_repos(brief_worktree(inp.get("prompt", "")), event.get("cwd"))
+            # Refuse here, not at handback: a head the hook cannot find makes every verdict unrecordable.
+            if searched and not any(has_commit(repo, head) for repo in searched):
+                raise ValueError(NO_REPO.format(sha=head[:7], searched=", ".join(searched)))
             path = mode_file(event)
             selection = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
             target = line.split()[1]

@@ -73,7 +73,7 @@ def with_bundle(args, cfg):
     mine = config.home() / "bundle"
     folders = [p for p in own if p.is_dir()]
     if mine.is_dir():
-        skip = {"almnc", "egm", "guard", *cfg["bundle"].get("exclude_plugins", [])}
+        skip = {"almnc", "guard", *cfg["bundle"].get("exclude_plugins", [])}
         folders += sorted(p for p in mine.iterdir() if p.name not in skip and (p / ".claude-plugin" / "plugin.json").is_file())
     return [arg for folder in folders for arg in ("--plugin-dir", str(folder))] + list(args)
 
