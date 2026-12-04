@@ -242,30 +242,28 @@ def log_failure(code, event, line, error):
     errorlog.log_error(code, ValueError(f"{event.get('agent_type', '')} | {line} | {error}"))
 
 
-def file_lesson(note, changed):
+def valid_runs(runs):
+    return (isinstance(runs, list) and runs and all(
+        isinstance(r, dict) and isinstance(r.get("command"), str) and r["command"].strip()
+        and type(r.get("exit")) is int and isinstance(r.get("output", ""), str) for r in runs))
+
+
+def file_layers(event, report, full, base, repo):
+    """PASS promotes the matching sub-agent attempts from the build layer into memory; FAIL adds a strike to each."""
+    from . import layers
+    from .memory import Memory
+    from .project import describe
     from .store import Store
 
     path = config.home() / "almnc.db"
-    if not path.is_file() or not changed:
-        return
+    if not path.is_file():
+        return None
     store = Store(path)
     try:
-        marks = ",".join("?" * len(changed))
-        rows = store.run("select c.id, c.agent_type, count(*) n from codeedit e join convo c on c.id = e.convo "
-                         "where c.parent != 0 and c.agent_type != '' and e.rel in (" + marks + ") group by c.id", tuple(changed))
-        totals, best = {}, {}
-        for row in rows:
-            kind = row["agent_type"]
-            totals[kind] = totals.get(kind, 0) + row["n"]
-            if kind not in best or (row["n"], row["id"]) > best[kind]:
-                best[kind] = (row["n"], row["id"])
-        if not totals:
-            return
-        top = max(totals.values())
-        leaders = [kind for kind in totals if totals[kind] == top]
-        if len(leaders) == 1:
-            store.run("update convo set review = 'reviewed', review_note = ?, lessoned = 0 "
-                      "where id = ? and coalesce(review, '') != 'reviewed'", (note[:500], best[leaders[0]][1]))
+        memory = Memory(store)
+        changed = changed_files(base, full, repo) if repo else []
+        return layers.verdict(memory, event.get("session_id") or "", describe(repo)[0] if repo else "", full,
+                              report["verdict"], report.get("findings") or [], report["runs"], changed)
     finally:
         store.close()
 
@@ -346,6 +344,9 @@ def record(event, line, text):
     findings = report.get("findings")
     if not isinstance(findings, list) or not all(valid_finding(f) for f in findings) or (report["verdict"] == "FAIL" and not findings):
         raise ValueError("Each entry in findings must be {path, line, issue} with a non-empty issue; a FAIL needs at least one finding.")
+    if not valid_runs(report.get("runs")):
+        raise ValueError("Give runs: [{command, exit, output}] for every test and end-to-end check you ran yourself; "
+                         "a verdict without a run is not accepted.")
     repo = review_repo(head, named_worktree(event), event.get("cwd"))
     check_sources(event, report, repo)
     full = full_sha(head, repo)
@@ -387,12 +388,16 @@ def record(event, line, text):
         except Exception as exc:
             print(f"findings not indexed: {exc}", file=sys.stderr)
             log_failure("INSP-NOT-INDEXED", event, line, exc)
-    if report["verdict"] == "FAIL":
-        try:
-            file_lesson("; ".join(f"{f['path']}:{f['line']} {f['issue']}" for f in findings), files)
-        except Exception as exc:
-            print(f"lessons not filed: {exc}", file=sys.stderr)
-            log_failure("INSP-LESSON-FAILED", event, line, exc)
+    try:
+        filed = file_layers(event, report, full, base, repo)
+        if filed:
+            print(f"Memory layers: {len(filed['attempts'])} attempt(s), {filed['promoted']} exchange(s) promoted"
+                  + (f"; dropped after 3 strikes: {', '.join(filed['dropped'])}" if filed["dropped"] else "")
+                  + (f"; needs the owner after 6 strikes: {', '.join(filed['handoff'])}" if filed["handoff"] else ""),
+                  file=sys.stderr)
+    except Exception as exc:
+        print(f"verdict not filed in memory: {exc}", file=sys.stderr)
+        log_failure("INSP-LAYERS-FAILED", event, line, exc)
 
 
 def result(args):

@@ -310,15 +310,22 @@ class Memory:
                     for table in ("pin_item", "pin", "work_goal", "goal_session"):
                         store.run(f"drop table if exists {table}")
                     store.run("insert or replace into meta values ('memory_version', '3')")
-        from . import library, logimport
+        from . import layers, library, logimport
         with store.lock:
             library.setup(store)
             logimport.setup(store)
-            from . import codemem
-            codemem.setup(store)
+            layers.setup(store)
+            for table in ("codeedit", "codesync", "coderel", "codepurpose", "codepurpose_fts", "codeedit_fts"):
+                store.run(f"drop table if exists {table}")  # the code memory was removed: buildedit and workedit replace it
         self.projects = Projects(store)
         self.kept = 0  # open conversations the last forget() left alone
         self.stamps = None  # while importing: the time of each exchange, so stored dates are the transcript's
+        with store.lock:
+            if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 4:
+                with store.db:  # sub-agent work still pending review leaves the work layer for the build layer
+                    store.run("begin immediate")
+                    layers.migrate(self)
+                    store.run("insert or replace into meta values ('memory_version', '4')")
         self._retitle()
 
     # ---- writing -------------------------------------------------------------
@@ -550,11 +557,6 @@ class Memory:
                 self.save_raw(convo["lane"], call_id, text, cleaned=True, ts=self._at(seq) if self.stamps else None)
             except Exception as exc:
                 report.log_error("memory:save_raw", exc)
-        try:  # the code history is a bonus too
-            from . import codemem
-            codemem.capture(self.store, convo["id"], project, leaf, group, self._at(seq))
-        except Exception as exc:
-            report.log_error("memory:codemem", exc)
         return leaf, topic
 
     def has_raw(self, lane, tool_use_id) -> bool:
@@ -614,12 +616,36 @@ class Memory:
         `parent` is a conversation's id when this lane is a sub-agent's: it is stored as a conversation of its own,
         linked to that one, left out of the lists of conversations and never open. `agent_type` is that sub-agent's kind.
         """
+        if parent:  # sub-agent work goes to the build layer until a review passes it (layers.py)
+            from . import layers
+            if agent_type in layers.REVIEWERS:
+                return 0  # the reviewer's work is its verdict and runs, kept in the review layer by inspection.record
+            return self._index_build(lane, session, project, messages, reply, finished, parent, agent_type)
         with self.store.lock:
             self.stamps = stamps
             try:
                 return self._index(lane, session, project, messages, reply, finished, assign, parent, agent_type)
             finally:
                 self.stamps = None
+
+    def _index_build(self, lane, session, project, messages, reply, finished, parent, agent_type) -> int:
+        from . import layers
+        turns = rq.human_turns(messages)
+        if not turns:
+            return 0
+        finished = finished or (reply is not None and reply.get("stop_reason") not in ("tool_use", None))
+        done = len(turns) if finished else len(turns) - 1
+        exchanges = []
+        for seq in range(max(0, done - BACKFILL), done):
+            last = seq == len(turns) - 1
+            group = messages[turns[seq]:turns[seq + 1] if not last else len(messages)] + (
+                [{"role": "assistant", "content": reply["content"]}] if last and reply else [])
+            exchanges.append((seq, exchange(group), self._leaf_texts(group), group))
+        if not exchanges:
+            return 0
+        title = _first_line(clean(rq.human_text(messages[turns[0]])))
+        with self.store.lock:
+            return layers.record(self, lane, session, project, title, parent, agent_type, exchanges)
 
     def _index(self, lane, session, project, messages, reply, finished, assign, parent=0, agent_type="") -> int:
         turns = rq.human_turns(messages)
@@ -883,14 +909,15 @@ class Memory:
         own = self.convo_of(lane)
         if not own or family(main.get("answered") or "") != "opus":
             return ""
-        pending = self.store.run("select id, title from convo where parent = ? and review = 'pending' order by id", (own["id"],))
+        from . import layers
+        pending = [a for a in layers.open_attempts(self.store, lead=own["id"]) if a["feature"] != "lead edits"]
         held = self.state.get(f"gateheld:{lane}") or 0
         if not pending or held >= holds:
             return ""
         self.state.put(f"gateheld:{lane}", held + 1)
-        names = "; ".join(f"{r['id']}: {r['title'][:60]}" for r in pending)
-        return (f"Sub-agent work in this conversation is not reviewed yet ({names}). Check it against the code or output, "
-                "then call memory_review with a one-line verdict (no number covers all of them) before you finish.")
+        names = "; ".join(f"{a['id']}: {a['feature'][:60]}" for a in pending)
+        return (f"Sub-agent work in this conversation is unproven ({names}). It stays out of memory until the inspector "
+                "runs it and passes its commit: commit it on a branch and ask the inspector before you finish.")
 
     def recent(self, project=None, exclude_lane=None, limit=3, since=None, until=None) -> list:
         sql, args = "select * from convo where turns > 0 and parent = 0", []
@@ -1100,8 +1127,12 @@ class Memory:
         `agent_type` is set for a sub-agent's note: earlier sub-agents' work is then searched too, and that of the same type comes first."""
         if not project:
             return ""
+        from . import layers
         sub = agent_type is not None
-        hits = self.search(first_text, project=project, exclude_lane=lane, limit=12 if sub else 6, deep=False, roots=not sub)  # a sub-agent's prompt is not the person's request
+        who = layers.role(agent_type, sub)
+        # work (promoted sub-agent rows) is for leads and builders; the reviewer sees only the owner's own conversations
+        hits = self.search(first_text, project=project, exclude_lane=lane, limit=12 if sub else 6, deep=False,
+                           roots=who == "reviewer" or not sub)  # a sub-agent's prompt is not the person's request
         if sub:  # a boost, not a filter: other work stays, in its own order
             hits = sorted(hits, key=lambda h: not (agent_type and h.get("cagent") == agent_type))[:6]
         one = lambda text, n: " ".join(text.split())[:n]  # noqa: E731
@@ -1218,16 +1249,21 @@ class Memory:
             spent += len(item) + 1
         if body:
             lines.extend([title, *body])
-        if not sub:
-            try:
-                from . import codemem
-                for line in codemem.hints(self.store, project, first_text):
-                    if len(line) + 1 > room:
-                        break
-                    lines.append(line)
-                    room -= len(line) + 1
-            except Exception as exc:  # the hint is extra: a failure must not cost the note
-                report.log_error("memory:codehint", exc)
+        try:
+            extra = ""
+            if who == "reviewer":
+                extra = layers.reviewer_note(self.store, project, max(0, room - 1))
+            elif who == "builder":  # a fresh builder after a dropped attempt: the failing runs, not the old reasoning
+                extra = layers.fresh_note(self.store, project, _first_line(clean(first_text)), max(0, room - 1))
+            elif who == "lead":
+                attempts = [a for a in layers.open_attempts(self.store) if a["project"] == project]
+                if attempts:
+                    extra = (f"Unproven sub-agent work: {len(attempts)} open attempt(s) in the build layer, not in memory "
+                             "until the inspector passes their commit.")
+            if extra and len(extra) + 1 <= room:
+                lines.append(extra)
+        except Exception as exc:  # the note is extra: a failure must not cost the recall
+            report.log_error("memory:layers", exc)
         if len(lines) == 1:
             return ""
         if hint:
@@ -1270,6 +1306,12 @@ class Memory:
         self._drop_lane(row["lane"])
         for child in self.store.run("select id, lane from convo where parent = ?", (row["id"],)):  # a sub-agent's work goes with its parent
             self._remove(child)
+        from . import layers
+        owned = [r["id"] for r in self.store.run("select id from attempt where lead = ?", (row["id"],))]
+        self.store.run("delete from workedit where convo = ?", (row["id"],))
+        self.store.many("delete from workedit where convo = 0 and attempt = ?", [(a,) for a in owned])  # the lead's own edits
+        for lane in layers.forget(self.store, row["id"]):  # unpromoted sub-agent work lives in build
+            self._drop_lane(lane)
         self._drop_nodes([r["id"] for r in self.store.run("select id from node where convo = ?", (row["id"],))])
         library.drop(self.store, [row["id"]])
         self.store.run("delete from convo where id = ?", (row["id"],))
@@ -1298,6 +1340,7 @@ class Memory:
             self.store.run("insert into node_fts(node_fts) values ('optimize')")
             self.store.run("insert into detail_fts(detail_fts) values ('optimize')")
             self.store.run("insert into fact_fts(fact_fts) values ('optimize')")
+            self.store.run("insert into buildnode_fts(buildnode_fts) values ('optimize')")
             self.store.run("pragma wal_checkpoint(TRUNCATE)")
             self.state.run("pragma wal_checkpoint(TRUNCATE)")  # state.db holds copies of the same text (stubs, recall notes)
         except Exception:  # a locked or busy file is cleaned by the next merge; the rows themselves are gone
@@ -1471,6 +1514,13 @@ class MemoryLayer:
             return
         if not main:
             return
+        try:  # strikes act: the lead hears once when an attempt was dropped or must go to the owner
+            from . import layers
+            told = layers.actions(self.memory.store, ctx.session)
+            if told and messages and messages[-1].get("role") == "user":
+                self._add(messages[-1], "<system-reminder>\n" + told + "\n</system-reminder>")
+        except Exception as exc:
+            report.log_error("memory:strikes", exc)
         first = messages[rq.human_turns(messages)[0]]
         note = ctx.state.frozen(f"recall:{ctx.lane}", lambda: self.memory.recall(
             ctx.project, rq.human_text(first), ctx.lane, cfg["recall_chars"], tools_hint=cfg.get("tools", True),
@@ -1486,19 +1536,17 @@ class MemoryLayer:
         return str((getattr(ctx, "after", None) or orig).get("model") or "").lower()
 
     def _review(self, ctx, orig, reply):
-        """File the verdict of a memory_review call in the reply. The tool itself only acknowledges. Only pending
-        sub-agent work changes."""
+        """File the note of a memory_review call in the reply, in the review layer. The tool itself only acknowledges.
+        A note never promotes work: only an inspector PASS does (layers.verdict)."""
+        from . import layers
         for block in reply.get("content") or []:
             if not (isinstance(block, dict) and block.get("type") == "tool_use" and str(block.get("name") or "").endswith("memory_review")
                     and isinstance(block.get("input"), dict)):
                 continue
-            number, verdict = block["input"].get("conversation"), str(block["input"].get("verdict") or "")[:500]
-            if isinstance(number, int) and not isinstance(number, bool):
-                self.memory.store.run("update convo set review = 'reviewed', review_note = ? "
-                                      "where id = ? and parent != 0 and review = 'pending'", (verdict, number))
-            elif number is None and (own := self.memory.convo_of(ctx.lane)):  # no number: every pending sub-agent of this conversation
-                self.memory.store.run("update convo set review = 'reviewed', review_note = ? "
-                                      "where parent = ? and review = 'pending'", (verdict, own["id"]))
+            verdict = str(block["input"].get("verdict") or "")[:500]
+            own = self.memory.convo_of(ctx.lane)
+            if verdict and own:
+                layers.note(self.memory.store, ctx.session, own["id"], verdict)
 
     def observe(self, ctx, orig, reply):
         if not ctx.cfg["memory"]["enabled"]:
@@ -1518,6 +1566,11 @@ class MemoryLayer:
             return
         self.memory.state.merge(f"main:{ctx.session}", answered=self._model(ctx, orig))  # what the review gate checks
         self.memory.index(ctx.lane, ctx.session, ctx.project, orig["messages"], reply)
+        own = self.memory.convo_of(ctx.lane)
+        if own:  # the lead's own edits are unproven too, until a review passes them
+            from . import layers
+            layers.record_lead_edits(self.memory.store, ctx.session, ctx.project, own["id"],
+                                     [{"role": "assistant", "content": reply.get("content") or []}])
         if reply.get("stop_reason") == "tool_use":  # a long turn: keep what it has done so far searchable
             self.memory.index_partial(ctx.lane, ctx.project, orig["messages"], reply)
         from . import library

@@ -636,8 +636,8 @@ def build_layers(cfg):
     if dropped:
         print(f"Almnc: removed the playbook data: {', '.join(dropped)}", file=sys.stderr, flush=True)
     memory.prune(cfg["memory"]["keep_days"])
-    from . import codemem
-    codemem.start_sync(cfg, store)
+    from . import layers
+    layers.prune(store)  # open sub-agent attempts nobody reviewed for weeks
     from . import logimport
     logimport.start_sync(cfg, store)
     threading.Thread(target=semantic.active, daemon=True).start()  # the first recall should not wait a second for the model
