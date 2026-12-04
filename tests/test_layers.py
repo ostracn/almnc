@@ -131,8 +131,21 @@ class Layers(unittest.TestCase):
     def test_forget_drops_build_work(self):
         from getalmnc import layers
         self.builder("lane-sub")
+        from getalmnc import layers as L
+        L.verdict(self.memory, "sess1", "proj", "9" * 40, "FAIL", [{"path": "p", "line": 1, "issue": "leakword"}],
+                  [{"command": "t", "exit": 1, "output": "leakword"}], ["src/parser.py"])
+        other = self.memory.index("lane-other", "sess1", "proj", turn("Other lead", "x")[:1], self.done)
+        other = self.memory.convo_of("lane-other")["id"]
+        msgs = turn("Implement the zebrafish parser", "betaword", edit="C:/repo/src/parser.py")
+        self.memory.index("lane-y", "sess1", "proj", msgs[:1], {"content": msgs[1]["content"], "stop_reason": "end_turn"},
+                          parent=other, agent_type="builder")
+        self.memory.forget(convo_id=other, force=True)
+        self.assertEqual(L.search(self.store, "betaword"), [])
+        self.assertEqual(len(L.search(self.store, "quokkaword")), 1)  # the first lead's work stays
         self.memory.forget(convo_id=self.lead, force=True)
         self.assertEqual(self.store.run("select count(*) n from buildnode")[0]["n"], 0)
+        self.assertEqual(self.store.run("select count(*) n from review")[0]["n"], 0)
+        self.assertEqual(self.store.run("select count(*) n from attempt")[0]["n"], 0)
         self.assertEqual(layers.search(self.store, "quokkaword"), [])
 
     def test_same_verdict_twice_is_one_strike(self):

@@ -174,10 +174,23 @@ def _drop_attempt(store, attempt, status):
 
 def forget(store, lead) -> list:
     """Drop every attempt a forgotten lead conversation owns. Returns the build lanes, for their saved tool results."""
-    lanes = [r["lane"] for r in store.run("select lane from buildconvo where lead = ?", (lead,))]
-    for row in store.run("select id from attempt where lead = ? and status = 'open'", (lead,)):
-        _drop_attempt(store, row["id"], "forgotten")
-    return lanes
+    convos = [dict(r) for r in store.run("select id, lane, attempt from buildconvo where lead = ?", (lead,))]
+    for c in convos:  # this lead's lanes, even inside an attempt another lead started
+        nodes = [r["id"] for r in store.run("select id from buildnode where convo = ?", (c["id"],))]
+        _drop_nodes(store, nodes)
+        store.many("delete from buildedit where node = ?", [(n,) for n in nodes])
+        store.run("delete from buildconvo where id = ?", (c["id"],))
+    ids = {c["attempt"] for c in convos} | {r["id"] for r in store.run("select id from attempt where lead = ?", (lead,))}
+    for aid in ids:
+        other = store.run("select lead from buildconvo where attempt = ? limit 1", (aid,))
+        if other:  # another lead's work is still in it: hand the attempt over
+            store.run("update attempt set lead = ? where id = ? and lead = ?", (other[0]["lead"], aid, lead))
+            continue
+        store.run("delete from buildedit where attempt = ?", (aid,))
+        store.run("delete from reviewrun where review in (select id from review where attempt = ?)", (aid,))
+        store.run("delete from review where attempt = ?", (aid,))
+        store.run("delete from attempt where id = ?", (aid,))
+    return [c["lane"] for c in convos]
 
 
 # ---- reviewing ---------------------------------------------------------------
