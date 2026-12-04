@@ -157,6 +157,18 @@ class Layers(unittest.TestCase):
         self.memory.forget(convo_id=self.lead, force=True)
         self.assertEqual(self.store.run("select count(*) n from workedit")[0]["n"], 0)
 
+    def test_lead_edits_are_per_lead(self):
+        from getalmnc import layers
+        def edits(lead, path):
+            layers.record_lead_edits(self.store, "sess1", "proj", lead, [{"role": "assistant", "content": [{"type": "tool_use",
+                                     "id": "t", "name": "Edit", "input": {"file_path": path, "old_string": "a", "new_string": "b"}}]}])
+        self.memory.index("lane-l2", "sess1", "proj", turn("Second lead", "x")[:1], self.done)
+        l2 = self.memory.convo_of("lane-l2")["id"]
+        edits(self.lead, "C:/repo/l1.py"), edits(l2, "C:/repo/l2.py")
+        layers.verdict(self.memory, "sess1", "proj", "7" * 40, "PASS", [], [{"command": "t", "exit": 0, "output": ""}], [])
+        self.memory.forget(convo_id=l2, force=True)
+        self.assertEqual([r["path"] for r in self.store.run("select path from workedit")], ["C:/repo/l1.py"])
+
     def test_same_verdict_twice_is_one_strike(self):
         from getalmnc import layers
         self.builder("lane-a")

@@ -85,8 +85,10 @@ def is_build(node_id) -> bool:
 # ---- writing -----------------------------------------------------------------
 
 def _attempt(store, feature, session, lead, project, now, agent_type="") -> int:
-    rows = store.run("select id from attempt where feature = ? and session = ? and status = 'open' order by id desc limit 1",
-                     (feature, session))
+    sql, args = "select id from attempt where feature = ? and session = ? and status = 'open'", [feature, session]
+    if feature == "lead edits":  # each lead conversation owns its own edits, so forgetting one never touches another's
+        sql, args = sql + " and lead = ?", args + [lead]
+    rows = store.run(sql + " order by id desc limit 1", args)
     if rows:
         return rows[0]["id"]
     return store.db.execute("insert into attempt (feature, session, lead, project, started, updated, agent_type) "
