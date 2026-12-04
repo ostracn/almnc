@@ -148,6 +148,13 @@ class Layers(unittest.TestCase):
         self.assertEqual(self.store.run("select count(*) n from attempt")[0]["n"], 0)
         self.assertEqual(layers.search(self.store, "quokkaword"), [])
 
+    def test_forget_after_pass_drops_workedit(self):
+        from getalmnc import layers
+        self.builder("lane-sub")
+        layers.verdict(self.memory, "sess1", "proj", "8" * 40, "PASS", [], [{"command": "t", "exit": 0, "output": ""}], ["src/parser.py"])
+        self.memory.forget(convo_id=self.lead, force=True)
+        self.assertEqual(self.store.run("select count(*) n from workedit")[0]["n"], 0)
+
     def test_same_verdict_twice_is_one_strike(self):
         from getalmnc import layers
         self.builder("lane-a")

@@ -1311,6 +1311,8 @@ class Memory:
             self._drop_lane(lane)
         self._drop_nodes([r["id"] for r in self.store.run("select id from node where convo = ?", (row["id"],))])
         library.drop(self.store, [row["id"]])
+        self.store.run("delete from workedit where convo = ? or attempt in (select attempt from workedit where convo = ?)",
+                       (row["id"], row["id"]))
         self.store.run("delete from convo where id = ?", (row["id"],))
 
     def _drop_lane(self, lane):
