@@ -189,11 +189,11 @@ GREP_LINE = re.compile(r"(.+?)(?::\d+:|-\d+-)")
 GREP_NOISE = ("Found ", "No matches found", "No files found")
 
 
-def same_path(path):
-    return os.path.normcase(os.path.abspath(path))
+def same_path(path, repo):
+    return os.path.normcase(os.path.abspath(os.path.join(repo or os.curdir, path)))
 
 
-def grep_paths(content):
+def grep_paths(content, repo):
     if isinstance(content, list):
         content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict))
     if not isinstance(content, str):
@@ -203,11 +203,11 @@ def grep_paths(content):
         if not text.strip() or text.startswith(GREP_NOISE):
             continue
         hit = GREP_LINE.match(text)
-        paths.add(same_path(hit.group(1) if hit else text.strip()))
+        paths.add(same_path(hit.group(1) if hit else text.strip(), repo))
     return paths
 
 
-def confirmed_reads(event):
+def confirmed_reads(event, repo):
     pending = {}
     paths = set()
     with transcript_path(event).open(encoding="utf-8") as stream:
@@ -227,12 +227,12 @@ def confirmed_reads(event):
                     if block.get("is_error") or not block.get("content"):
                         continue
                     if name == "Read" and path:
-                        paths.add(same_path(path))
+                        paths.add(same_path(path, repo))
                     elif name == "Grep":
-                        found = grep_paths(block["content"])
+                        found = grep_paths(block["content"], repo)
                         paths |= found
-                        if found and path and not os.path.isdir(path):
-                            paths.add(same_path(path))
+                        if found and path and not os.path.isdir(same_path(path, repo)):
+                            paths.add(same_path(path, repo))
     return paths
 
 
@@ -268,12 +268,12 @@ def file_lesson(note, changed):
         store.close()
 
 
-def check_sources(event, report):
+def check_sources(event, report, repo):
     sources = report.get("sources")
     if not isinstance(sources, list) or not sources or any(not isinstance(p, str) for p in sources):
         raise ValueError("Cite file paths successfully opened with Read or matched by Grep in this inspection.")
-    reads = confirmed_reads(event)
-    missing = [p for p in sources if same_path(p) not in reads]
+    reads = confirmed_reads(event, repo)
+    missing = [p for p in sources if same_path(p, repo) not in reads]
     if missing:
         raise ValueError("Cite file paths successfully opened with Read or matched by Grep in this inspection. Not matched: " + ", ".join(missing))
 
@@ -344,8 +344,8 @@ def record(event, line, text):
     findings = report.get("findings")
     if not isinstance(findings, list) or not all(valid_finding(f) for f in findings) or (report["verdict"] == "FAIL" and not findings):
         raise ValueError("Each entry in findings must be {path, line, issue} with a non-empty issue; a FAIL needs at least one finding.")
-    check_sources(event, report)
     repo = review_repo(head, named_worktree(event), event.get("cwd"))
+    check_sources(event, report, repo)
     full = full_sha(head, repo)
     root = checkout_root(repo)
     if not re.fullmatch(r"[0-9a-f]{40}", full):
