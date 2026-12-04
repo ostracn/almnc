@@ -510,6 +510,10 @@ def ci_merge(args, run=subprocess.run):
         return 1
 
 
+FOREIGN_CODE_SUFFIXES = {".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".java", ".c", ".h",
+                         ".cpp", ".hpp", ".cc", ".cs", ".rb", ".swift", ".kt", ".php", ".scala"}
+
+
 def red_check(args, run=subprocess.run, cwd=None):
     if len(args) != 1:
         print("usage: almnc red-check BASE_SHA", file=sys.stderr)
@@ -533,6 +537,11 @@ def red_check(args, run=subprocess.run, cwd=None):
     sources = [p for p in changed if p.endswith(".py") and not p.startswith("tests/")]
     modules = [Path(p).stem for p in changed if p.startswith("tests/test_") and p.endswith(".py")]
     record = config.home() / "reviews" / (sha + ".red")
+    foreign = sorted({Path(p).suffix for p in changed if Path(p).suffix in FOREIGN_CODE_SUFFIXES})
+    if foreign:
+        print(f"red-check FAIL: cannot red-check {', '.join(foreign)} changes; "
+              f"run that project's tests at {base} and HEAD by hand")
+        return 1
     if sources and not modules:
         print("no changed test covers the changed source", file=sys.stderr)
         return 1

@@ -421,6 +421,25 @@ class RedCheckTest(unittest.TestCase):
         self.assertIn("red-check PASS: no red-check run (nothing to turn red)", out)
         self.assertTrue(self.record(head).is_file())
 
+    def test_a_change_in_another_language_is_refused_without_a_record(self):
+        self.write("src/lib.rs", "pub fn one() -> u8 { 1 }\n")
+        head = self.commit("rust")
+        code, out = self.check([self.base])
+        self.assertEqual(code, 1)
+        self.assertIn("red-check FAIL: cannot red-check .rs changes; run that project's tests at "
+                      f"{self.base} and HEAD by hand", out)
+        self.assertFalse(self.record(head).exists())
+
+    def test_a_python_change_mixed_with_another_language_is_refused(self):
+        self.fix_with_test()
+        self.write("web/app.ts", "export const one = 1;\n")
+        self.write("web/main.go", "package main\n")
+        head = self.commit("mixed")
+        code, out = self.check([self.base])
+        self.assertEqual(code, 1)
+        self.assertIn("cannot red-check .go, .ts changes", out)
+        self.assertFalse(self.record(head).exists())
+
     def test_a_source_change_without_a_test_is_refused(self):
         self.write("src/pkg_rc/m.py", FIXED)
         head = self.commit("fix")
