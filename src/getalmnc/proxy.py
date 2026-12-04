@@ -442,25 +442,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             proxy.keepalive.drop_session(session)
             return self._reply(200, {"ended": True})
         kind = ROUTES.get(route) if self.command == "POST" else None
-        marks = {k.lower(): v for k, v in self.headers.items() if k.lower().startswith("x-claude-code-")}
-        # Only Claude Code's own model requests are touched; they always carry a session id.
-        ctx = Ctx(proxy, marks, kind, self.headers.items()) if kind and marks.get("x-claude-code-session-id") else None
         started = time.time()
-        try:
-            sent, orig = proxy.rewrite(raw, ctx) if ctx else (raw, None)
-        except Exception:  # fail open, whatever went wrong
-            sent, orig = raw, None
-        try:
-            tokens = proxy.too_long(ctx, orig)
-        except Exception:  # fail open
-            tokens = 0
-        if tokens:
-            proxy.log.write({"ts": round(started, 3), "kind": "messages", "session": ctx.session, "lane": ctx.lane,
-                             "status": 400, "too_long": tokens, "baseline": proxy.baseline.get(ctx.lane)})
-            proxy.count += 1
-            limit = proxy.baseline[ctx.lane] + proxy.cfg["compaction"]["working_tokens"]
-            return self._reply(400, {"type": "error", "error": {"type": "invalid_request_error",
-                                     "message": f"prompt is too long: {tokens} tokens > {limit} maximum"}})
+        ctx, sent, orig, refusal = proxy.decide(raw, self.headers.items(), kind, started)
+        if refusal:
+            return self._reply(*refusal)
         self._beta0 = self.headers.get("anthropic-beta")  # what the client sent, to put back when a rewrite is refused
         self._beta(ctx.beta if ctx else "")
         proxy.keepalive.begin(ctx.lane if ctx else "")  # a tick of the cache keepalive waits while a real request is in flight

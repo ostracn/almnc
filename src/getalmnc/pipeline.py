@@ -59,6 +59,46 @@ class Ctx:
         self.orig = None  # the body as Claude Code sent it, for layers that decide from the whole history
 
 
+class Baselines(dict):
+    """lane -> its smallest main-thread size in tokens, kept in state.db too so a restart does not start the count again.
+
+    Reads fall back to the store; writes and removals go to both. A store error leaves the in-memory value."""
+
+    def __init__(self, state=None):
+        super().__init__()
+        self.state = state
+
+    def get(self, lane, default=None):
+        if lane not in self and self.state is not None:
+            try:
+                kept = self.state.get(f"baseline:{lane}")
+            except Exception:
+                kept = None
+            if isinstance(kept, int):
+                super().__setitem__(lane, kept)
+        return super().get(lane, default)
+
+    def __getitem__(self, lane):
+        if self.get(lane) is None:
+            raise KeyError(lane)
+        return super().__getitem__(lane)
+
+    def __setitem__(self, lane, tokens):
+        super().__setitem__(lane, tokens)
+        self._put(lane, tokens)
+
+    def pop(self, lane, *default):
+        self._put(lane, None)
+        return super().pop(lane, *default)
+
+    def _put(self, lane, value):
+        if self.state is not None:
+            try:
+                self.state.put(f"baseline:{lane}", value)
+            except Exception:
+                pass
+
+
 class Pipeline:
     def __init__(self, cfg, state=None, layers=(), log=None, memory_store=None):
         up = urlsplit(cfg["upstream"])
@@ -74,7 +114,7 @@ class Pipeline:
         self.ctx = upstream.context(cfg, self.env) if self.secure else None
         self.last_seen = {}  # lane -> start time of its previous request; state.db keeps it across a restart
         self.fused = {}  # lane -> why its rewrites were switched off
-        self.baseline = {}  # lane -> its smallest main-thread size in tokens; a compaction starts a new lane
+        self.baseline = Baselines(state)  # a compaction starts a new lane
         self.started, self.count = time.time(), 0
         self._jobs, self._slow = queue.Queue(), queue.Queue()
         threading.Thread(target=self._work, args=(self._jobs,), daemon=True).start()
@@ -164,6 +204,36 @@ class Pipeline:
             return raw, orig
         ctx.after = work
         return sent, orig
+
+    def decide(self, raw: bytes, headers, kind, started=None, recompact=False):
+        """What to do with one request: (ctx, bytes to send, parsed original, refusal).
+
+        `headers` is a mapping or (name, value) pairs; `kind` is "messages", "count_tokens" or None. Only Claude Code's
+        own model requests (they carry a session id) get a ctx and are rewritten; anything else comes back untouched.
+        `refusal` is None, or (status, payload) to answer with instead of sending anything upstream (the compaction
+        trigger). Every failure fails open. Both `Proxy` and `worker.py` call this, so they cannot differ."""
+        pairs = list(headers.items() if hasattr(headers, "items") else headers)
+        marks = {k.lower(): v for k, v in pairs if k.lower().startswith("x-claude-code-")}
+        ctx = Ctx(self, marks, kind, pairs) if kind and marks.get("x-claude-code-session-id") else None
+        started = time.time() if started is None else started
+        if ctx and recompact:
+            ctx.recompact = "on"
+        try:
+            sent, orig = self.rewrite(raw, ctx) if ctx else (raw, None)
+        except Exception:  # fail open, whatever went wrong
+            sent, orig = raw, None
+        try:
+            tokens = self.too_long(ctx, orig)
+        except Exception:  # fail open
+            tokens = 0
+        if not tokens:
+            return ctx, sent, orig, None
+        self.log.write({"ts": round(started, 3), "kind": "messages", "session": ctx.session, "lane": ctx.lane,
+                        "status": 400, "too_long": tokens, "baseline": self.baseline.get(ctx.lane)})
+        self.count += 1
+        limit = self.baseline[ctx.lane] + self.cfg["compaction"]["working_tokens"]
+        return ctx, sent, orig, (400, {"type": "error", "error": {"type": "invalid_request_error",
+                                       "message": f"prompt is too long: {tokens} tokens > {limit} maximum"}})
 
     def too_long(self, ctx, orig) -> int:
         """The size in tokens of a main-thread request that has grown compaction.working_tokens past its baseline, else 0."""
