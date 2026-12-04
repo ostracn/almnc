@@ -48,16 +48,19 @@ def brief_worktree(text):
 def named_worktree(event):
     if "agent_transcript_path" not in event and "transcript_path" not in event:
         return None
-    with transcript_path(event).open(encoding="utf-8") as stream:
-        for raw in stream:
-            msg = json.loads(raw).get("message", {})
-            if msg.get("role") != "user":
-                continue
-            body = msg.get("content", "")
-            blocks = [body] if isinstance(body, str) else [b.get("text", "") for b in body if isinstance(b, dict)]
-            for block in blocks:
-                if brief_worktree(block):
-                    return brief_worktree(block)
+    try:
+        with transcript_path(event).open(encoding="utf-8") as stream:
+            for raw in stream:
+                msg = json.loads(raw).get("message", {})
+                if msg.get("role") != "user":
+                    continue
+                body = msg.get("content", "")
+                blocks = [body] if isinstance(body, str) else [b.get("text", "") for b in body if isinstance(b, dict)]
+                for block in blocks:
+                    if brief_worktree(block):
+                        return brief_worktree(block)
+    except (OSError, ValueError):
+        return None
     return None
 
 
@@ -528,16 +531,16 @@ def red_check(args, run=subprocess.run, cwd=None):
         return 1
     sha = git("rev-parse", "HEAD").stdout.strip()
     top = git("rev-parse", "--show-toplevel")
-    diff = git("diff", "--name-only", base, "HEAD")
+    diff = git("diff", "--name-only", "-z", base, "HEAD")
     if not re.fullmatch(r"[0-9a-f]{40}", sha) or top.returncode or diff.returncode:
         print(f"Cannot compare {base} with HEAD.", file=sys.stderr)
         return 1
     root = Path(top.stdout.strip())
-    changed = diff.stdout.split()
+    changed = [p for p in diff.stdout.split("\0") if p]
     sources = [p for p in changed if p.endswith(".py") and not p.startswith("tests/")]
     modules = [Path(p).stem for p in changed if p.startswith("tests/test_") and p.endswith(".py")]
     record = config.home() / "reviews" / (sha + ".red")
-    foreign = sorted({Path(p).suffix for p in changed if Path(p).suffix in FOREIGN_CODE_SUFFIXES})
+    foreign = sorted({Path(p).suffix.lower() for p in changed if Path(p).suffix.lower() in FOREIGN_CODE_SUFFIXES})
     if foreign:
         print(f"red-check FAIL: cannot red-check {', '.join(foreign)} changes; "
               f"run that project's tests at {base} and HEAD by hand")
