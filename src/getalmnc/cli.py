@@ -22,6 +22,7 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc claude [arguments]   the same, for arguments that clash with a command below
   almnc sandbox [--plugin PATH ...] [--list] [-- claude arguments]   plain Claude Code in ~/.claude-sandbox, no proxy and none of your plugins, loading only those plugins
   almnc serve [--port N]     run only the proxy, for clients you start yourself
+  almnc worker               the layers as a worker for a host such as almux (JSON lines on stdin and stdout)
   almnc report [--json]      where the latest session's context went, and what was kept out
   almnc memory search WORDS  search stored conversations (--project NAME, --all)
   almnc memory show ID       read one stored exchange or topic in full
@@ -66,6 +67,11 @@ already uses, with Claude Code's own login. Two things you turn on hand stored
 text to anything else: `almnc cloud send` (Claude Code's cloud option) and
 `cloud.auto` (a hand-off branch on your git remote).
 """
+
+
+def _worker(rest):
+    from . import worker
+    return worker.serve()
 
 
 def _serve(rest):
@@ -834,7 +840,7 @@ def _code_mode(rest):
     return launcher.run(rest, cfg)
 
 
-COMMANDS = {"code-mode": _code_mode, "review-count": _review_count, "inspect-result": _inspect_result, "inspect-record": _inspect_record, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
+COMMANDS = {"code-mode": _code_mode, "review-count": _review_count, "inspect-result": _inspect_result, "inspect-record": _inspect_record, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
             "library": _library, "code": _code, "lessons": _lessons,

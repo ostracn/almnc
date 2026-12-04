@@ -608,6 +608,13 @@ def relay(a, b):
 
 def build(cfg=None) -> Proxy:
     """A proxy with every layer attached. Each layer reads its own on/off setting."""
+    cfg = cfg or config.load()
+    layers, memory, store = build_layers(cfg)
+    return Proxy(cfg, state=memory.state, memory_store=store, layers=layers)
+
+
+def build_layers(cfg):
+    """(layers, memory, store): the layer pipeline `almnc serve` and `almnc worker` both run."""
     from .cheatsheet import CheatsheetLayer
     from .compact import CompactLayer
     from .library_layer import LibraryLayer
@@ -645,4 +652,4 @@ def build(cfg=None) -> Proxy:
         from .cloud import HandoffLayer
         layers.append(HandoffLayer(memory, cfg))
     layers.append(PrefixLayer())  # last: it reads the body as every other layer left it
-    return Proxy(cfg, state=memory.state, memory_store=store, layers=layers)
+    return layers, memory, store
