@@ -35,9 +35,57 @@ def log_failure(code, event, line, error):
     errorlog.log_error(code, ValueError(f"{event.get('agent_type', '')} | {line} | {error}"))
 
 
-def require_red(event, agent, line):
+WORKTREE = re.compile(r"^Worktree:? +(.+?)\s*$", re.M)
+NO_REPO = ("Cannot resolve the head commit {sha}: it is not in the repository searched: {searched}. "
+           "Name the repository checkout in the brief with a line `Worktree <path>`.")
+
+
+def brief_worktree(text):
+    found = WORKTREE.search(text)
+    return found[1].strip("\"'") if found else None
+
+
+def named_worktree(event):
+    if "agent_transcript_path" not in event and "transcript_path" not in event:
+        return None
+    try:
+        with transcript_path(event).open(encoding="utf-8") as stream:
+            for raw in stream:
+                msg = json.loads(raw).get("message", {})
+                if msg.get("role") != "user":
+                    continue
+                body = msg.get("content", "")
+                blocks = [body] if isinstance(body, str) else [b.get("text", "") for b in body if isinstance(b, dict)]
+                for block in blocks:
+                    if brief_worktree(block):
+                        return brief_worktree(block)
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def candidate_repos(worktree, cwd):
+    return [path for index, path in enumerate([worktree, cwd]) if path and path not in [worktree, cwd][:index]]
+
+
+def has_commit(repo, sha):
+    try:
+        return git_out(repo, "rev-parse", "--verify", "--quiet", sha + "^{commit}").returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def review_repo(head, worktree, cwd):
+    candidates = candidate_repos(worktree, cwd)
+    for repo in candidates:
+        if has_commit(repo, head):
+            return repo
+    return cwd or worktree
+
+
+def require_red(event, agent, line, worktree=None):
     base, head = line.split()[-2:]
-    full = full_sha(head, event.get("cwd"))
+    full = full_sha(head, review_repo(head, worktree, event.get("cwd")))
     if (config.home() / "reviews" / (full + ".red")).is_file():
         return
     error = NoRedRecord(NO_RED_DISPATCH.format(base=base, sha=full[:7]))
@@ -147,7 +195,7 @@ def changed_files(base, head, cwd=None):
     except (OSError, subprocess.SubprocessError) as exc:
         raise ValueError(f"Cannot list the changed files: {exc}") from exc
     if out.returncode:
-        raise ValueError(f"Cannot list the changed files between {base} and {head}: {out.stderr.strip()}")
+        raise ValueError(f"Cannot list the changed files between {base} and {head} in {cwd or os.getcwd()}: {out.stderr.strip()}")
     return out.stdout.splitlines()
 
 
@@ -338,15 +386,19 @@ def record(event, line, text):
     if not isinstance(findings, list) or not all(valid_finding(f) for f in findings) or (report["verdict"] == "FAIL" and not findings):
         raise ValueError("Each entry in findings must be {path, line, issue} with a non-empty issue; a FAIL needs at least one finding.")
     check_sources(event, report)
-    full = full_sha(head, event.get("cwd"))
-    root = checkout_root(event.get("cwd"))
+    repo = review_repo(head, named_worktree(event), event.get("cwd"))
+    full = full_sha(head, repo)
+    root = checkout_root(repo)
     if not re.fullmatch(r"[0-9a-f]{40}", full):
+        searched = candidate_repos(named_worktree(event), event.get("cwd"))
+        if searched:
+            raise ValueError(NO_REPO.format(sha=head[:7], searched=", ".join(searched)))
         raise ValueError("Cannot resolve the head commit to a full SHA; run from the PR's checkout.")
     if report["verdict"] == "PASS":
         if not (config.home() / "reviews" / (full + ".red")).is_file():
             raise NoRedRecord(NO_RED.format(base=base, sha=full[:7]))
-        changed = changed_files(base, full, event.get("cwd"))
-        roots = [root, *worktree_roots(event.get("cwd"), full)] if root else []
+        changed = changed_files(base, full, repo)
+        roots = [root, *worktree_roots(repo, full)] if root else []
         if not any(same_file(source, path, roots) for source in report["sources"] for path in changed):
             raise ValueError("No source read in this review matches the changed files of the PR.")
     files = sorted({repo_relative(finding["path"], root) or slashed(finding["path"]) for finding in findings})
@@ -387,7 +439,8 @@ def record(event, line, text):
 
 def delivered(event, line):
     if event.get("agent_type") in REVIEWER:
-        sha = full_sha(line.split()[-1], event.get("cwd"))
+        head = line.split()[-1]
+        sha = full_sha(head, review_repo(head, named_worktree(event), event.get("cwd")))
         data = review_record(sha)
         return data is not None and data.get("agent") == event["agent_id"]
     try:
@@ -460,6 +513,10 @@ def ci_merge(args, run=subprocess.run):
         return 1
 
 
+FOREIGN_CODE_SUFFIXES = {".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".java", ".c", ".h",
+                         ".cpp", ".hpp", ".cc", ".cs", ".rb", ".swift", ".kt", ".php", ".scala"}
+
+
 def red_check(args, run=subprocess.run, cwd=None):
     if len(args) != 1:
         print("usage: almnc red-check BASE_SHA", file=sys.stderr)
@@ -474,15 +531,20 @@ def red_check(args, run=subprocess.run, cwd=None):
         return 1
     sha = git("rev-parse", "HEAD").stdout.strip()
     top = git("rev-parse", "--show-toplevel")
-    diff = git("diff", "--name-only", base, "HEAD")
+    diff = git("diff", "--name-only", "-z", base, "HEAD")
     if not re.fullmatch(r"[0-9a-f]{40}", sha) or top.returncode or diff.returncode:
         print(f"Cannot compare {base} with HEAD.", file=sys.stderr)
         return 1
     root = Path(top.stdout.strip())
-    changed = diff.stdout.split()
+    changed = [p for p in diff.stdout.split("\0") if p]
     sources = [p for p in changed if p.endswith(".py") and not p.startswith("tests/")]
     modules = [Path(p).stem for p in changed if p.startswith("tests/test_") and p.endswith(".py")]
     record = config.home() / "reviews" / (sha + ".red")
+    foreign = sorted({Path(p).suffix.lower() for p in changed if Path(p).suffix.lower() in FOREIGN_CODE_SUFFIXES})
+    if foreign:
+        print(f"red-check FAIL: cannot red-check {', '.join(foreign)} changes; "
+              f"run that project's tests at {base} and HEAD by hand")
+        return 1
     if sources and not modules:
         print("no changed test covers the changed source", file=sys.stderr)
         return 1
@@ -595,12 +657,12 @@ def hook(event):
         if inp.get("subagent_type") in REVIEWER:
             line = inp.get("prompt", "").partition("\n")[0].strip()
             review_request(line)
-            require_red(event, inp["subagent_type"], line)
+            require_red(event, inp["subagent_type"], line, brief_worktree(inp.get("prompt", "")))
             return
         if inp.get("subagent_type") in NAME:
             line = inp.get("prompt", "").partition("\n")[0].strip()
             request(line)
-            require_red(event, inp["subagent_type"], line)
+            require_red(event, inp["subagent_type"], line, brief_worktree(inp.get("prompt", "")))
             path = mode_file(event)
             selection = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
             target = line.split()[1]

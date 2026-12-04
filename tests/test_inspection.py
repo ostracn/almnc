@@ -421,6 +421,36 @@ class RedCheckTest(unittest.TestCase):
         self.assertIn("red-check PASS: no red-check run (nothing to turn red)", out)
         self.assertTrue(self.record(head).is_file())
 
+    def test_a_change_in_another_language_is_refused_without_a_record(self):
+        self.write("src/lib.rs", "pub fn one() -> u8 { 1 }\n")
+        head = self.commit("rust")
+        code, out = self.check([self.base])
+        self.assertEqual(code, 1)
+        self.assertIn("red-check FAIL: cannot red-check .rs changes; run that project's tests at "
+                      f"{self.base} and HEAD by hand", out)
+        self.assertFalse(self.record(head).exists())
+
+    def test_foreign_names_the_diff_quotes_or_splits_are_refused(self):
+        for name in ("é.rs", "UP.RS", "my file.rs"):
+            with self.subTest(name=name):
+                self.write(f"src/{name}", "x\n")
+                head = self.commit("foreign " + name)
+                code, out = self.check([self.base])
+                self.assertEqual(code, 1)
+                self.assertIn("cannot red-check", out)
+                self.assertFalse(self.record(head).exists())
+                self.git("reset", "-q", "--hard", self.base)
+
+    def test_a_python_change_mixed_with_another_language_is_refused(self):
+        self.fix_with_test()
+        self.write("web/app.ts", "export const one = 1;\n")
+        self.write("web/main.go", "package main\n")
+        head = self.commit("mixed")
+        code, out = self.check([self.base])
+        self.assertEqual(code, 1)
+        self.assertIn("cannot red-check .go, .ts changes", out)
+        self.assertFalse(self.record(head).exists())
+
     def test_a_source_change_without_a_test_is_refused(self):
         self.write("src/pkg_rc/m.py", FIXED)
         head = self.commit("fix")
@@ -568,3 +598,93 @@ class CitedSourcesTest(unittest.TestCase):
             self.run_record([("Read", {"file_path": read}, "text", False)], [read, "ghost.py"])
         self.assertIn("ghost.py", str(caught.exception))
         self.assertNotIn(read, str(caught.exception))
+
+
+class OtherRepoReviewTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        env = patch.dict(os.environ, ALMNC_HOME=tmp.name)
+        env.start()
+        self.addCleanup(env.stop)
+        self.home = Path(tmp.name) / "home"
+        (self.home).mkdir()
+        os.environ["ALMNC_HOME"] = str(self.home)
+        (self.home / "reviews").mkdir()
+        self.repo = Path(tmp.name) / "other"
+        self.session_repo = Path(tmp.name) / "session"
+        for folder in (self.repo, self.session_repo):
+            folder.mkdir()
+            self.git(folder, "init", "-q")
+        (self.repo / "a.py").write_text("x = 1\n", encoding="utf-8")
+        self.base = self.commit("base")
+        (self.repo / "a.py").write_text("x = 2\n", encoding="utf-8")
+        self.head = self.commit("change")
+        (self.session_repo / "s.py").write_text("", encoding="utf-8")
+        self.commit("session", self.session_repo)
+        (self.home / "reviews" / (self.head + ".red")).write_text("red", encoding="utf-8")
+        self.root = Path(tmp.name)
+
+    def git(self, folder, *args):
+        return subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args],
+                              cwd=str(folder), capture_output=True, text=True, check=True)
+
+    def commit(self, message, folder=None):
+        folder = folder or self.repo
+        self.git(folder, "add", "-A")
+        self.git(folder, "commit", "-q", "-m", message)
+        return self.git(folder, "rev-parse", "HEAD").stdout.strip()
+
+    def handback(self, base, head, worktree):
+        line = f"REVIEW {base} {head}"
+        report = json.dumps(dict(request=line, verdict="PASS", findings=[], sources=[str(self.repo / "a.py")]))
+        brief = line + ("\nWorktree " + str(worktree) if worktree else "") + "\nPacket"
+        messages = [
+            {"role": "user", "content": brief},
+            {"role": "assistant", "content": [{"type": "tool_use", "id": "r1", "name": "Read", "input": {"file_path": str(self.repo / "a.py")}}]},
+            {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "r1", "content": "x = 2"}]},
+        ]
+        transcript = self.root / "agent.jsonl"
+        transcript.write_text("\n".join(json.dumps({"message": m}) for m in messages), encoding="utf-8")
+        ins.hook(dict(session_id="s", cwd=str(self.session_repo), agent_type="almnc:reviewer", agent_id="r",
+                      agent_transcript_path=str(transcript), tool_name="SubagentHandback", tool_input={"message": report}))
+
+    def test_handback_uses_the_worktree_named_in_the_brief(self):
+        self.handback(self.base[:7], self.head[:7], self.repo)
+        self.assertTrue(ins.has_review_pass(self.head))
+
+    def test_commits_found_nowhere_refuse_and_name_the_repo_searched(self):
+        with self.assertRaises(ValueError) as caught:
+            self.handback(self.base[:7], self.head[:7], None)
+        self.assertIn(str(self.session_repo), str(caught.exception))
+        self.assertIn("Worktree", str(caught.exception))
+
+    def dispatch(self, worktree):
+        prompt = f"REVIEW {self.base[:7]} {self.head[:7]}\nWorktree {worktree}\nPacket"
+        ins.hook(dict(session_id="s", cwd=str(self.session_repo), tool_name="Agent",
+                      tool_input={"subagent_type": "almnc:reviewer", "prompt": prompt}))
+
+    def test_dispatch_checks_the_red_record_in_the_named_worktree(self):
+        self.dispatch(self.repo)
+
+    def test_dispatch_refuses_when_the_named_worktree_has_no_red_record(self):
+        (self.home / "reviews" / (self.head + ".red")).unlink()
+        with self.assertRaises(ins.NoRedRecord):
+            self.dispatch(self.repo)
+
+    def test_delivered_uses_the_worktree_named_in_the_brief(self):
+        self.handback(self.base[:7], self.head[:7], self.repo)
+        event = dict(session_id="s", cwd=str(self.session_repo), agent_type="almnc:reviewer", agent_id="r",
+                     agent_transcript_path=str(self.root / "agent.jsonl"))
+        self.assertTrue(ins.delivered(event, f"REVIEW {self.base[:7]} {self.head[:7]}"))
+
+    def test_named_worktree_is_none_when_the_transcript_is_unreadable(self):
+        missing = dict(agent_transcript_path=str(self.root / "missing.jsonl"))
+        self.assertIsNone(ins.named_worktree(missing))
+        broken = self.root / "broken.jsonl"
+        broken.write_text("not json\n", encoding="utf-8")
+        self.assertIsNone(ins.named_worktree(dict(agent_transcript_path=str(broken))))
+
+    def test_brief_worktree_reads_a_windows_path_with_a_space_and_crlf(self):
+        brief = "REVIEW a b\r\nWorktree C:\\path with space\r\nPacket\r\n"
+        self.assertEqual(ins.brief_worktree(brief), "C:\\path with space")
