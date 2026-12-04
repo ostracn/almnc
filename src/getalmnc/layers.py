@@ -14,7 +14,8 @@ SCHEMA = """
 create table if not exists attempt (
     id integer primary key, feature text not null, session text not null default '', lead integer not null default 0,
     project text not null default '', branch text not null default '', status text not null default 'open',
-    strikes integer not null default 0, started real not null, updated real not null, agent_type text not null default ''
+    strikes integer not null default 0, started real not null, updated real not null, agent_type text not null default '',
+    told integer not null default 0
 );
 create index if not exists attempt_session on attempt (session, status);
 create table if not exists buildconvo (
@@ -60,6 +61,8 @@ REVIEWERS = {"inspector", "almnc:inspector"}
 
 def setup(store):
     store.db.executescript(SCHEMA)
+    if "told" not in {r["name"] for r in store.run("pragma table_info(attempt)")}:
+        store.run("alter table attempt add column told integer not null default 0")
     store.run("insert into sqlite_sequence (name, seq) select 'buildnode', ? "
               "where not exists (select 1 from sqlite_sequence where name = 'buildnode')", (BUILD_BASE,))
 
@@ -381,3 +384,35 @@ def migrate(memory):
         store.run("delete from convo where id = ?", (c["id"],))
     return True
 
+
+
+def actions(store, session) -> str:
+    """What the lead must do about attempts the reviewer struck out, said once per attempt: start a fresh builder at
+    3 strikes, stop and ask the owner at 6."""
+    with store.lock:
+        rows = [dict(r) for r in store.run("select id, feature, status, strikes from attempt where session = ? and told = 0 "
+                                           "and status in ('dropped', 'handoff') order by id", (session,))]
+        store.many("update attempt set told = 1 where id = ?", [(r["id"],) for r in rows])
+    out = []
+    for r in rows:
+        if r["status"] == "handoff":
+            out.append(f"Attempt {r['id']} ({r['feature'][:80]}) failed review {HANDOFF_AT} times across fresh starts. "
+                       "Stop working on it and hand it to the owner with the reviewer's failing runs.")
+        else:
+            out.append(f"Attempt {r['id']} ({r['feature'][:80]}) failed review {DROP_AT} times and was dropped. Do not patch "
+                       "it again: start a fresh builder on a new branch from main with the original brief, unchanged. Almnc "
+                       "gives that builder the failing runs.")
+    return "\n".join(out)
+
+
+def reviewer_note(store, project, limit_chars=2000) -> str:
+    """The reviewer's own earlier failing runs on work still open in this project, so it checks they now pass."""
+    rows = store.run("select a.id, a.feature, r.sha, rr.command, rr.exit, rr.output from attempt a join review r on r.attempt = a.id "
+                     "join reviewrun rr on rr.review = r.id where a.project = ? and a.status = 'open' and r.verdict = 'FAIL' "
+                     "and rr.exit != 0 order by r.id desc limit 8", (project,))
+    if not rows:
+        return ""
+    lines = ["Your earlier failing runs on work still under review in this project (re-run them):"]
+    for r in rows:
+        lines.append(f"- attempt {r['id']} at {r['sha'][:12]}: $ {r['command']} (exit {r['exit']}) " + " ".join(r["output"].split())[-200:])
+    return "\n".join(lines)[:limit_chars]

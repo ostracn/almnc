@@ -617,6 +617,9 @@ class Memory:
         linked to that one, left out of the lists of conversations and never open. `agent_type` is that sub-agent's kind.
         """
         if parent:  # sub-agent work goes to the build layer until a review passes it (layers.py)
+            from . import layers
+            if agent_type in layers.REVIEWERS:
+                return 0  # the reviewer's work is its verdict and runs, kept in the review layer by inspection.record
             return self._index_build(lane, session, project, messages, reply, finished, parent, agent_type)
         with self.store.lock:
             self.stamps = stamps
@@ -1248,7 +1251,9 @@ class Memory:
             lines.extend([title, *body])
         try:
             extra = ""
-            if who == "builder":  # a fresh builder after a dropped attempt: the failing runs, not the old reasoning
+            if who == "reviewer":
+                extra = layers.reviewer_note(self.store, project, max(0, room - 1))
+            elif who == "builder":  # a fresh builder after a dropped attempt: the failing runs, not the old reasoning
                 extra = layers.fresh_note(self.store, project, _first_line(clean(first_text)), max(0, room - 1))
             elif who == "lead":
                 attempts = [a for a in layers.open_attempts(self.store) if a["project"] == project]
@@ -1502,6 +1507,13 @@ class MemoryLayer:
             return
         if not main:
             return
+        try:  # strikes act: the lead hears once when an attempt was dropped or must go to the owner
+            from . import layers
+            told = layers.actions(self.memory.store, ctx.session)
+            if told and messages and messages[-1].get("role") == "user":
+                self._add(messages[-1], "<system-reminder>\n" + told + "\n</system-reminder>")
+        except Exception as exc:
+            report.log_error("memory:strikes", exc)
         first = messages[rq.human_turns(messages)[0]]
         note = ctx.state.frozen(f"recall:{ctx.lane}", lambda: self.memory.recall(
             ctx.project, rq.human_text(first), ctx.lane, cfg["recall_chars"], tools_hint=cfg.get("tools", True),

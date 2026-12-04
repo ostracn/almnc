@@ -109,6 +109,24 @@ class Layers(unittest.TestCase):
         out = fail()
         self.assertEqual(out["handoff"], ["Implement the zebrafish parser"])
 
+    def test_strikes_tell_lead_once_and_reviewer_sees_its_runs(self):
+        from getalmnc import layers
+        self.builder("lane-a")
+        args = ([{"path": "p", "line": 1, "issue": "x"}], [{"command": "pytest -k empty", "exit": 1, "output": "boom"}], ["src/parser.py"])
+        layers.verdict(self.memory, "sess1", "proj", "c" * 40, "FAIL", *args)
+        self.assertIn("pytest -k empty", self.memory.recall("proj", "Implement the zebrafish parser", "x", 4000, agent_type="inspector"))
+        self.assertEqual(layers.actions(self.store, "sess1"), "")
+        layers.verdict(self.memory, "sess1", "proj", "c" * 40, "FAIL", *args)
+        layers.verdict(self.memory, "sess1", "proj", "c" * 40, "FAIL", *args)
+        self.assertIn("start a fresh builder", layers.actions(self.store, "sess1"))
+        self.assertEqual(layers.actions(self.store, "sess1"), "")  # said once
+
+    def test_reviewer_transcript_is_not_an_attempt(self):
+        msgs = turn("INSPECT o/r#1 a b", "{}")
+        self.assertEqual(self.memory.index("lane-insp", "sess1", "proj", msgs[:1], {"content": msgs[1]["content"], "stop_reason": "end_turn"},
+                                           parent=self.lead, agent_type="almnc:inspector"), 0)
+        self.assertEqual(self.store.run("select count(*) n from attempt")[0]["n"], 0)
+
     def test_runs_required(self):
         from getalmnc import inspection
         self.assertFalse(inspection.valid_runs([]))
