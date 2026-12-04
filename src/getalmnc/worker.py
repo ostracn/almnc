@@ -80,6 +80,9 @@ class Worker:
 
 
 def serve(stdin=None, stdout=None, worker=None) -> int:
+    for stream in (sys.stdin, sys.stdout):  # the protocol is UTF-8 whatever the machine's locale is (a Rust host writes raw UTF-8)
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", newline="\n")
     stdin, out = stdin or sys.stdin, stdout or sys.stdout
     if worker is None:
         from .proxy import build_layers

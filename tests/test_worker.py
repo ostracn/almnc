@@ -16,7 +16,7 @@ import golden_rewrite  # noqa: E402  (sets ALMNC_HOME for this process; the chil
 
 class WorkerTest(unittest.TestCase):
     def setUp(self):
-        env = dict(os.environ, ALMNC_HOME=tempfile.mkdtemp(prefix="almnc-worker-"), PYTHONPATH=str(HERE.parent / "src"))
+        env = dict(os.environ, PYTHONUTF8="0", PYTHONIOENCODING="cp1252", ALMNC_HOME=tempfile.mkdtemp(prefix="almnc-worker-"), PYTHONPATH=str(HERE.parent / "src"))
         self.proc = subprocess.Popen([sys.executable, "-m", "getalmnc", "worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, env=env, text=True, encoding="utf-8")
         self.n = 0
@@ -54,6 +54,14 @@ class WorkerTest(unittest.TestCase):
         raw = json.dumps({"model": "x", "messages": [{"role": "user", "content": "hi"}]})
         r = self.call(call="rewrite", request_id="a", headers={}, body=raw)
         self.assertEqual(r["body"], raw)
+
+    def test_raw_utf8_survives_whatever_the_locale(self):
+        raw = json.dumps({"model": "x", "messages": [{"role": "user", "content": "café 你好 😀"}]}, ensure_ascii=False)
+        self.n += 1
+        self.proc.stdin.write(json.dumps({"id": self.n, "call": "rewrite", "request_id": "u", "headers": {}, "body": raw},
+                                         ensure_ascii=False) + "\n")
+        self.proc.stdin.flush()
+        self.assertEqual(json.loads(self.proc.stdout.readline())["body"], raw)
 
     def test_bad_lines_do_not_stop_the_worker(self):
         self.proc.stdin.write("not json\n[1]\n")
