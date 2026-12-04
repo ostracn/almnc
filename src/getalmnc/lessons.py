@@ -1,4 +1,4 @@
-"""Lessons per sub-agent type, distilled from the review verdicts the main model files with memory_review.
+"""Lessons per sub-agent type, distilled from the inspector's verdicts: PASS notes on promoted work, FAIL findings from the review layer.
 
 A small model turns the verdicts that report a problem into at most MAX lessons per agent type, each a cause and the
 sign that it is happening again. The lessons sit in state.db under `lesson:<agent type>`. A sub-agent thread gets its
@@ -68,15 +68,20 @@ def distil(memory, ctx, orig, convo_id):
         return
     rows = memory.store.run("select id, agent_type, review_note from convo where parent = ? and review = 'reviewed' "
                             "and lessoned = 0 and agent_type != '' order by id", (convo_id,))
+    # the inspector's FAIL findings on this conversation's attempts, from the review layer
+    fails = memory.store.run("select r.id, a.agent_type, 'FAIL: ' || r.findings review_note from review r "
+                             "join attempt a on a.id = r.attempt where a.lead = ? and r.verdict = 'FAIL' and r.lessoned = 0 "
+                             "and a.agent_type != '' order by r.id", (convo_id,))
     by_type = {}
-    for row in rows:
+    for row in [*rows, *fails]:
         by_type.setdefault(row["agent_type"], []).append(row)
     for agent_type, group in by_type.items():
         if accounts.cooling_until(ctx.headers.get("authorization", "")[7:].strip()) or summarize.paused_until(ctx.state):
             return
         if not summarize.reserve(ctx.state, cfg["daily_calls"]):
             return
-        memory.store.many("update convo set lessoned = 1 where id = ?", [(r["id"],) for r in group])
+        memory.store.many("update convo set lessoned = 1 where id = ?", [(r["id"],) for r in group if not r["review_note"].startswith("FAIL: ")])
+        memory.store.many("update review set lessoned = 1 where id = ?", [(r["id"],) for r in group if r["review_note"].startswith("FAIL: ")])
         prompt = (f"Agent type: {agent_type}\nCurrent lessons: {json.dumps(load(ctx.state, agent_type))}\nNew verdicts:\n"
                   + "\n".join(f"- {r['review_note']}" for r in group))
         body = {"model": cfg["summary_model"], "max_tokens": 800, "thinking": {"type": "disabled"},

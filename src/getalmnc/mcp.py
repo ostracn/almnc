@@ -7,7 +7,7 @@ import os
 import sys
 import time
 
-from . import __version__, codemem, config, library, logimport, report
+from . import __version__, config, layers, library, logimport, report
 from .memory import _BREAK, QUOTED, READ_CHARS, READ_LINES, Memory, _quote, ended, unreviewed
 from .store import Store
 
@@ -16,12 +16,12 @@ TOOLS = [
      "description": "Search earlier conversations stored by Almnc on this machine, including the text of tool output "
                     "(ids, errors, paths). Returns matching exchanges "
                     "(what was asked and how it ended) with an id for memory_read. Searches the current project "
-                    "unless `project` names another one, or is \"all\". With `kind` (code, inspection, error or review) it searches that stored kind instead.",
+                    "unless `project` names another one, or is \"all\". With `kind` (inspection, error or review) it searches that stored kind instead.",
      "inputSchema": {"type": "object", "properties": {
          "query": {"type": "string", "description": "Words to look for. Optional with `conversation`: without it, that conversation's exchanges are listed"},
          "conversation": {"type": "integer", "minimum": 1, "description": "Search only this conversation (its number from memory_list), sub-agent work included"},
          "project": {"type": "string", "description": "A project name or key, or \"all\". Default: this folder's project"},
-         "kind": {"type": "string", "enum": ["conversation", "code", "inspection", "error", "review"], "description": "What to search: conversation (default), code, inspection, error or review"},
+         "kind": {"type": "string", "enum": ["conversation", "inspection", "error", "review"], "description": "What to search: conversation (default), inspection, error or review"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 20}}}},
     {"name": "memory_read",
      "description": "Read one stored item in full by id: an exchange (the question, the final answer, tools and "
@@ -67,24 +67,10 @@ TOOLS = [
                     "done already, and read the exchange named in an entry with memory_read.",
      "inputSchema": {"type": "object", "required": ["query"], "properties": {
          "query": {"type": "string", "description": "The request, or the words that describe it"}}}},
-    {"name": "code_history",
-     "description": "The recorded changes (edits and writes) to one file, newest first: time, kind, a short summary and the "
-                    "exchange that made it (read it with memory_read for the reason). Use it instead of grep or git log "
-                    "to see what happened to a file.",
-     "inputSchema": {"type": "object", "required": ["path"], "properties": {
-         "path": {"type": "string", "description": "The file; a relative path is taken from the current folder"},
-         "limit": {"type": "integer", "minimum": 1, "maximum": 50, "description": "Default 10"}}}},
-    {"name": "code_related",
-     "description": "What one file is for in a line, the files it imports, the files that import it and its last recorded edit "
-                    "(time, branch, commit, exchange). Use it to find what a change to a file may touch.",
-     "inputSchema": {"type": "object", "required": ["path"], "properties": {
-         "path": {"type": "string", "description": "The file; a relative path is taken from the current folder"}}}},
     {"name": "memory_review",
-     "description": "Record your review of sub-agent work after checking it against the code. Without a conversation number it "
-                    "covers every unreviewed sub-agent of this conversation; with one (memory_search marks it "
-                    "\"(unreviewed: memory_review conversation N)\") only that one.",
+     "description": "Record a note on this conversation's unproven sub-agent work. It never puts that work into memory: only "
+                    "the inspector's PASS on the commit, after it ran the tests, does that.",
      "inputSchema": {"type": "object", "required": ["verdict"], "properties": {
-         "conversation": {"type": "integer", "minimum": 1, "description": "One sub-agent's conversation number; leave out for all of this conversation's"},
          "verdict": {"type": "string", "description": "Short: what was checked and whether the work holds"}}}},
     {"name": "errors",
      "description": "Recent errors Almnc carried on past (a failed summary, a layer that raised and was skipped), newest first: "
@@ -236,12 +222,9 @@ def render_result(memory, call_id, start=1, end=None) -> str:
 
 
 def search_kind(memory, kind, query, limit, cwd) -> str:
-    if kind == "code":
-        top = codemem._git(cwd, "rev-parse", "--show-toplevel") if os.path.isdir(cwd or "") else None
-        return codemem.find(memory.store, query, root=top or None, limit=limit)
     if kind in ("inspection", "error", "review"):
         return logimport.find(memory.store, kind, query, limit)
-    return f"Unknown kind {kind!r}. The kinds are: conversation, code, inspection, error, review."
+    return f"Unknown kind {kind!r}. The kinds are: conversation, inspection, error, review."
 
 
 def call(memory, name, args, cwd) -> str:
@@ -267,13 +250,43 @@ def call(memory, name, args, cwd) -> str:
         else:
             project = memory.projects.see(cwd, touch=False)
         limit = max(1, min(20, int(args.get("limit") or 8)))
+        who = layers.role()
+        if who == "reviewer" and convo_id is not None and memory.store.run("select 1 from convo where id = ? and parent != 0", (convo_id,)):
+            return "A reviewer reads the owner's conversations only, not sub-agent work."
         if convo_id is not None and not query.strip():
             return render_hits(memory.within(convo_id, limit))
-        return render_hits(memory.search(query, project=project, limit=limit, convo=convo_id))
+        text = render_hits(memory.search(query, project=project, limit=limit, convo=convo_id, roots=who == "reviewer"))
+        if who == "lead" and convo_id is None:  # unproven work, kept apart and said to be so
+            build = layers.search(memory.store, query, project=project, limit=4)
+            if build:
+                text += "\n\nUnproven (build layer, not yet passed by the inspector):\n" + "\n".join(
+                    f"[{h['id']}] {_day(h['ts'])} {h['title']} (attempt {h['attempt']}, {h['strikes']} strikes)" for h in build)
+        return text
     if name == "memory_read":
         if args.get("result"):
             return render_result(memory, str(args["result"]), int(args.get("start") or 1), int(args["end"]) if args.get("end") else None)
         node_id = int(args.get("id") or 0)
+        who = layers.role()
+        for _hop in range(2):  # an id printed before the work changed layers (work -> build on upgrade, build -> work on PASS)
+            if layers.is_build(node_id) and layers.read(memory.store, node_id):
+                break
+            if not layers.is_build(node_id) and memory.read(node_id):
+                break
+            new = layers.moved_to(memory.store, node_id)
+            if new is None:
+                break
+            node_id = new
+        if layers.is_build(node_id):
+            found = layers.read(memory.store, node_id)
+            if not found:
+                return "No stored item has that id."
+            if who != "lead":
+                return "Unproven work is read by the lead only."
+            return (f"[{node_id}] unproven build work (attempt {found['attempt']}), not passed by the inspector. {QUOTED}\n\n"
+                    + found["text"])
+        if who == "reviewer" and memory.store.run("select 1 from node n join convo c on c.id = n.convo "
+                                                  "where n.id = ? and c.parent != 0", (node_id,)):
+            return "A reviewer reads the owner's conversations only, not sub-agent work."
         text = render_node(memory, memory.read(node_id))
         if args.get("full") and memory.detail(node_id):
             text += "\n\nTranscript:\n" + memory.detail(node_id)
@@ -304,15 +317,6 @@ def call(memory, name, args, cwd) -> str:
             query=str(args.get("query") or ""), limit=max(1, min(100, int(args.get("limit") or 30)))))
     if name == "library_find":
         return library.render_found(library.search(memory.store, str(args.get("query") or ""), memory.projects.see(cwd, touch=False) or "", limit=3, min_tools=library.min_tools()))
-    if name == "code_history":
-        path = str(args.get("path") or "")
-        if not path:
-            return "code_history needs a path."
-        path = os.path.abspath(os.path.join(cwd or "", path))
-        return codemem.render(codemem.history(memory.store, path, max(1, min(50, int(args.get("limit") or 10)))), path)
-    if name == "code_related":
-        path = str(args.get("path") or "")
-        return codemem.related(memory.store, os.path.abspath(os.path.join(cwd or "", path))) if path else "code_related needs a path."
     if name == "errors":
         return report.render_errors(report.recent_errors(report.Log(config.home() / "logs" / "requests.jsonl"), str(args.get("since") or "24h"),
                                                          max(1, min(100, int(args.get("limit") or 20)))))

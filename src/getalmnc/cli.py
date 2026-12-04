@@ -51,8 +51,7 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc skill accept ITEM    stop the launch warning for this item at its current contents (`unaccept` undoes it)
   almnc pack list            the pack: third-party skills and plugins, each pinned to a commit
   almnc pack install [NAME]  install the pack's skills through the scan; plugins and programs are only shown
-  almnc code sync [--project P]    tie recorded edits to git commits
-  almnc code history PATH [-n N]   the recorded changes to a file, newest first, with the exchange that made each
+  almnc attempts [--session S]    sub-agent work in the build layer: status, strikes and last verdict
   almnc library list|show|forget   the prompt library: how past prompts were solved (list --project NAME; show ID; forget ID)
   almnc lessons [clear AGENT]   lessons per sub-agent type, from review verdicts; clear drops one type's
   almnc projects             projects seen; `projects merge FROM INTO`, `projects rename NAME NEW`
@@ -284,7 +283,7 @@ def _memory(rest):
     search.add_argument("--all", action="store_true")
     search.add_argument("--limit", type=int, default=8)
     kinds = search.add_mutually_exclusive_group()
-    for flag in ("code", "inspection", "error", "review"):
+    for flag in ("inspection", "error", "review"):
         kinds.add_argument(f"--{flag}", dest="kind", action="store_const", const=flag)
     sub.add_parser("show").add_argument("id", type=int)
     sub.add_parser("recent")
@@ -674,33 +673,17 @@ def _pack(rest):
     return skills.pack_install(entries, args.accept_caution, args.replace, out=_print)
 
 
-def _code(rest):
-    from . import codemem
+def _attempts(rest):
+    from . import layers
 
-    parser = argparse.ArgumentParser(prog="almnc code")
-    sub = parser.add_subparsers(dest="cmd", required=True)
-    history = sub.add_parser("history", help="the recorded changes to a file, newest first")
-    history.add_argument("path")
-    history.add_argument("-n", type=int, default=10)
-    related = sub.add_parser("related", help="what a file is for, what it imports and what imports it")
-    related.add_argument("path")
-    sync = sub.add_parser("sync", help="tie recorded edits to git commits and note changes made outside Claude")
-    sync.add_argument("--project", default="", help="a project key, name or path (default: the current folder)")
+    parser = argparse.ArgumentParser(prog="almnc attempts")
+    parser.add_argument("--session", default="", help="only one Claude Code session")
     args = parser.parse_args(rest)
-    memory = _memory_handle()
-    if args.cmd == "sync":
-        from .project import describe
-
-        key = memory.projects.find(args.project) if args.project else describe(os.getcwd())[0]
-        row = memory.store.run("select root from project where key = ?", (key,)) if key else []
-        folder = args.project if os.path.isdir(args.project) else row[0]["root"] if row else describe(os.getcwd())[2]
-        _print(codemem.sync(memory.store, key, folder) if key else f"No project found for {args.project}.")
-        return 0
-    path = os.path.abspath(args.path)
-    if args.cmd == "related":
-        _print(codemem.related(memory.store, path))
-        return 0
-    _print(codemem.render(codemem.history(memory.store, path, max(1, args.n)), path))
+    rows = layers.status(_memory_handle().store, args.session or None)
+    if not rows:
+        _print("No sub-agent attempts recorded.")
+    for r in rows:
+        _print(f"{r['id']:>5} {r['status']:<8} strikes {r['strikes']}  last {r['last'] or '-':<5} {r['feature'][:70]}")
     return 0
 
 
@@ -760,7 +743,7 @@ def _lessons(rest):
         if kept[key]:
             _print(lessons.text(state, key.partition(":")[2]) + "\n")
     if not any(kept.values()):
-        print("No lessons yet: they come from memory_review verdicts that report a problem.")
+        print("No lessons yet: they come from the inspector's verdicts.")
     return 0
 
 
@@ -843,7 +826,7 @@ def _code_mode(rest):
 COMMANDS = {"code-mode": _code_mode, "review-count": _review_count, "inspect-result": _inspect_result, "inspect-record": _inspect_record, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
-            "library": _library, "code": _code, "lessons": _lessons,
+            "library": _library, "attempts": _attempts, "lessons": _lessons,
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 
 

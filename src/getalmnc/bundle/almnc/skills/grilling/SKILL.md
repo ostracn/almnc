@@ -36,7 +36,6 @@ Word each question so "yes" accepts your recommended answer. Where options diffe
 Finding facts is your job. Before asking, look up what you can:
 
 - `memory_search`, `memory_read`, `memory_user_messages` for earlier decisions and the owner's stated rules.
-- `code_history` and `code_related` for a file's past and its dependents.
 
 Never ask the owner for something you could look up. Put each decision to the owner and wait.
 
