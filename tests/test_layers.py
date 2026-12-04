@@ -151,6 +151,8 @@ class Layers(unittest.TestCase):
     def test_forget_after_pass_drops_workedit(self):
         from getalmnc import layers
         self.builder("lane-sub")
+        layers.record_lead_edits(self.store, "sess1", "proj", self.lead, [{"role": "assistant", "content": [{"type": "tool_use", "id": "t9",
+                                 "name": "Edit", "input": {"file_path": "C:/repo/src/lead.py", "old_string": "a", "new_string": "b"}}]}])
         layers.verdict(self.memory, "sess1", "proj", "8" * 40, "PASS", [], [{"command": "t", "exit": 0, "output": ""}], ["src/parser.py"])
         self.memory.forget(convo_id=self.lead, force=True)
         self.assertEqual(self.store.run("select count(*) n from workedit")[0]["n"], 0)
