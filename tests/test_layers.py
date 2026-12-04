@@ -89,7 +89,8 @@ class Layers(unittest.TestCase):
 
     def test_strikes_drop_then_handoff(self):
         from getalmnc import layers
-        fail = lambda: layers.verdict(self.memory, "sess1", "proj", "b" * 40, "FAIL",  # noqa: E731
+        shas = iter(f"{i:040d}" for i in range(100))
+        fail = lambda: layers.verdict(self.memory, "sess1", "proj", next(shas), "FAIL",  # noqa: E731
                                       [{"path": "src/parser.py", "line": 3, "issue": "crashes on empty input"}],
                                       [{"command": "pytest tests/test_parser.py", "exit": 1, "output": "AssertionError: empty"}],
                                       ["src/parser.py"])
@@ -116,8 +117,8 @@ class Layers(unittest.TestCase):
         layers.verdict(self.memory, "sess1", "proj", "c" * 40, "FAIL", *args)
         self.assertIn("pytest -k empty", self.memory.recall("proj", "Implement the zebrafish parser", "x", 4000, agent_type="inspector"))
         self.assertEqual(layers.actions(self.store, "sess1"), "")
-        layers.verdict(self.memory, "sess1", "proj", "c" * 40, "FAIL", *args)
-        layers.verdict(self.memory, "sess1", "proj", "c" * 40, "FAIL", *args)
+        layers.verdict(self.memory, "sess1", "proj", "e" * 40, "FAIL", *args)
+        layers.verdict(self.memory, "sess1", "proj", "f" * 40, "FAIL", *args)
         self.assertIn("start a fresh builder", layers.actions(self.store, "sess1"))
         self.assertEqual(layers.actions(self.store, "sess1"), "")  # said once
 
@@ -126,6 +127,20 @@ class Layers(unittest.TestCase):
         self.assertEqual(self.memory.index("lane-insp", "sess1", "proj", msgs[:1], {"content": msgs[1]["content"], "stop_reason": "end_turn"},
                                            parent=self.lead, agent_type="almnc:inspector"), 0)
         self.assertEqual(self.store.run("select count(*) n from attempt")[0]["n"], 0)
+
+    def test_forget_drops_build_work(self):
+        from getalmnc import layers
+        self.builder("lane-sub")
+        self.memory.forget(convo_id=self.lead, force=True)
+        self.assertEqual(self.store.run("select count(*) n from buildnode")[0]["n"], 0)
+        self.assertEqual(layers.search(self.store, "quokkaword"), [])
+
+    def test_same_verdict_twice_is_one_strike(self):
+        from getalmnc import layers
+        self.builder("lane-a")
+        for _ in range(3):
+            layers.verdict(self.memory, "sess1", "proj", "d" * 40, "FAIL", [], [{"command": "t", "exit": 1, "output": ""}], ["src/parser.py"])
+        self.assertEqual(self.store.run("select strikes from attempt where feature != 'lead edits'")[0]["strikes"], 1)
 
     def test_runs_required(self):
         from getalmnc import inspection
@@ -152,6 +167,14 @@ class Layers(unittest.TestCase):
         from getalmnc import layers, mcp
         self.assertEqual(len(layers.search(self.store, "wombatword")), 1)
         self.assertIn("wombatword", mcp.call(memory, "memory_read", {"id": nid}, ""))
+        self.assertEqual(layers.prune(self.store), 0)  # old work is not pruned on the first start after upgrade
+
+    def test_upgrade_leaves_inspector_transcripts(self):
+        self.store.run("update meta set value = '3' where key = 'memory_version'")
+        self.store.run("insert into convo (lane, session, project, title, started, updated, parent, agent_type, review) "
+                       "values ('old-insp', 'sess1', 'proj', 'INSPECT', 1, 1, ?, 'almnc:inspector', 'pending')", (self.lead,))
+        self.Memory(self.store)
+        self.assertEqual(self.store.run("select count(*) n from attempt")[0]["n"], 0)
 
 
 if __name__ == "__main__":

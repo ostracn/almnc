@@ -172,6 +172,14 @@ def _drop_attempt(store, attempt, status):
     store.run("update attempt set status = ?, updated = ? where id = ?", (status, time.time(), attempt))
 
 
+def forget(store, lead) -> list:
+    """Drop every attempt a forgotten lead conversation owns. Returns the build lanes, for their saved tool results."""
+    lanes = [r["lane"] for r in store.run("select lane from buildconvo where lead = ?", (lead,))]
+    for row in store.run("select id from attempt where lead = ? and status = 'open'", (lead,)):
+        _drop_attempt(store, row["id"], "forgotten")
+    return lanes
+
+
 # ---- reviewing ---------------------------------------------------------------
 
 def _norm(path) -> str:
@@ -215,6 +223,8 @@ def verdict(memory, session, project, sha, verdict, findings, runs, changed=()) 
         attempts = matching(store, session, project, changed)
         for att in attempts:
             out["attempts"].append(att["id"])
+            if sha and store.run("select 1 from review where attempt = ? and sha = ? and verdict = ?", (att["id"], sha, verdict)):
+                continue  # this verdict for this commit is already filed: no second strike
             with store.db:
                 store.run("begin immediate")
                 rid = store.db.execute("insert into review (attempt, verdict, sha, findings, ts) values (?,?,?,?,?)",
@@ -366,9 +376,11 @@ def migrate(memory):
     """memory_version 4: sub-agent work still pending review moves from `node` into the build layer."""
     store = memory.store
     for c in [dict(r) for r in store.run("select * from convo where parent != 0 and review = 'pending'")]:
+        if c["agent_type"] in REVIEWERS:
+            continue  # an inspector transcript is never an attempt; it stays where it is
         lead = store.run("select session from convo where id = ?", (c["parent"],))
         session = lead[0]["session"] if lead else c["session"]
-        attempt = _attempt(store, c["title"], session, c["parent"], c["project"], c["updated"], c["agent_type"])
+        attempt = _attempt(store, c["title"], session, c["parent"], c["project"], time.time(), c["agent_type"])  # now, so prune does not drop moved work at once
         cid = store.db.execute("insert or ignore into buildconvo (lane, session, project, title, lead, agent_type, attempt, started, updated, turns) "
                                "values (?,?,?,?,?,?,?,?,?,?)", (c["lane"], session, c["project"], c["title"], c["parent"],
                                                                  c["agent_type"], attempt, c["started"], c["updated"], c["turns"])).lastrowid

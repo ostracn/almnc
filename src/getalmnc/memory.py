@@ -1306,6 +1306,9 @@ class Memory:
         self._drop_lane(row["lane"])
         for child in self.store.run("select id, lane from convo where parent = ?", (row["id"],)):  # a sub-agent's work goes with its parent
             self._remove(child)
+        from . import layers
+        for lane in layers.forget(self.store, row["id"]):  # unpromoted sub-agent work lives in build
+            self._drop_lane(lane)
         self._drop_nodes([r["id"] for r in self.store.run("select id from node where convo = ?", (row["id"],))])
         library.drop(self.store, [row["id"]])
         self.store.run("delete from convo where id = ?", (row["id"],))
