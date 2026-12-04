@@ -56,7 +56,6 @@ Initial broad query to gather candidate files:
 const initialQuery = {
   patterns: ['src/**/*.py', 'lib/**/*.py'],
   keywords: ['authentication', 'user', 'session'],
-  excludes: ['*.test.py', '*.spec.py']
 };
 
 // Dispatch to retrieval agent
@@ -206,4 +205,4 @@ When retrieving context for this task:
 ## Related
 
 - `memory_search` first: earlier conversations may already hold the context.
-- `almnc:surveyor` runs the retrieval cycles.
+- Run the retrieval cycles from the lead conversation.

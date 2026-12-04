@@ -330,7 +330,7 @@ def fitted(memory, convo_id, cwd) -> str:
 
 
 def _call(argv, env, cwd) -> int:
-    """Run Claude Code with its output passed through. The one place a test replaces."""
+    """Run Claude Code with its output passed through."""
     previous = signal.signal(signal.SIGINT, lambda *_: None)  # Ctrl+C belongs to Claude Code
     try:
         return subprocess.call(argv, env=env, cwd=cwd)

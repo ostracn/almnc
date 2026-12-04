@@ -16,7 +16,7 @@ Use this skill when the user:
 - Asks "can you do X" where X is a specialized capability
 - Expresses interest in extending agent capabilities
 - Wants to search for tools, templates, or workflows
-- Mentions they wish they had help with a specific domain (design, testing, deployment, etc.)
+- Mentions they wish they had help with a specific domain (design, animation, deployment, etc.)
 
 ## What is the Skills CLI?
 
@@ -36,13 +36,13 @@ Search only with this CLI. Never install with it (`npx skills add` or `update`):
 
 When a user asks for help with something, identify:
 
-1. The domain (e.g., React, testing, design, deployment)
-2. The specific task (e.g., writing tests, creating animations, reviewing PRs)
+1. The domain (e.g., React, animation, design, deployment)
+2. The specific task (e.g., building packages, creating animations, reviewing PRs)
 3. Whether this is a common enough task that a skill likely exists
 
 ### Step 2: Check the Leaderboard First
 
-Before running a CLI search, check the [skills.sh leaderboard](https://skills.sh/) to see if a well-known skill already exists for the domain. The leaderboard ranks skills by total installs, surfacing the most popular and battle-tested options.
+Before running a CLI search, check the [skills.sh leaderboard](https://skills.sh/) to see if a well-known skill already exists for the domain. The leaderboard ranks skills by total installs, surfacing the most popular and established options.
 
 For example, top skills for web development include:
 - `vercel-labs/agent-skills` — React, Next.js, web design (100K+ installs each)
@@ -110,7 +110,6 @@ When searching, consider these common categories:
 | Category        | Example Queries                          |
 | --------------- | ---------------------------------------- |
 | Web Development | react, nextjs, typescript, css, tailwind |
-| Testing         | testing, jest, playwright, e2e           |
 | DevOps          | deploy, docker, kubernetes, ci-cd        |
 | Documentation   | docs, readme, changelog, api-docs        |
 | Code Quality    | review, lint, refactor, best-practices   |
@@ -119,7 +118,7 @@ When searching, consider these common categories:
 
 ## Tips for Effective Searches
 
-1. **Use specific keywords**: "react testing" is better than just "testing"
+1. **Use specific keywords**: "react animation" is better than just "evaluation"
 2. **Try alternative terms**: If "deploy" doesn't work, try "deployment" or "ci-cd"
 3. **Check popular sources**: Many skills come from `vercel-labs/agent-skills` or `ComposioHQ/awesome-claude-skills`
 

@@ -4,7 +4,7 @@ Make the smallest change that fully solves the problem. Small is about how much
 you add, never about how much of the job you finish.
 
 - Scope first. Read the task and the code it touches, then list every place the
-  change has to reach (callers, tests, fixtures, config, exports, docs) and what
+  change has to reach (callers, config, exports, docs) and what
   it could break for someone else: data lost or exposed, callers that stop
   working. That list is the job. Nothing outside it is.
 - Pick the first of these that fully works:
@@ -28,8 +28,6 @@ you add, never about how much of the job you finish.
 - Never trim validation at a trust boundary, error handling that protects data,
   security, accessibility, or anything the person asked for.
 - Write no comments or docstrings in code. The why of a change, and any shortcut's limit, go in the commit body. Keep only licence headers and tool markers (`noqa`, `type:`).
-- New logic that is not trivial (a branch, a loop, a parser, money, security, a
-  whole new script) comes with one small test. A trivial change needs none.
 - When a reply changes code, end it with a line on what you chose to leave out
   and any risk the person has to know about.
 - A result replaced by 'Almnc removed this tool result' is not lost: read it back with memory_read using the given id; never rebuild or re-fetch it from another source.

@@ -56,7 +56,7 @@ After all batches complete, merge candidates across batches:
 
 #### Subagent Prompt
 
-Send a subagent (`almnc:surveyor`) with the following prompt:
+Use these questions to guide the review:
 
 ````
 You are an analyst who cross-reads skills to extract principles that should be promoted to rules.
@@ -149,7 +149,7 @@ Skills scanned: {N} | Rules: {M} files | Candidates: {K}
 | # | Principle | Verdict | Target | Confidence |
 |---|-----------|---------|--------|------------|
 | 1 | ... | Append | security.md §Input Validation | high |
-| 2 | ... | Revise | testing.md §TDD | medium |
+| 2 | ... | Revise | design.md §Scope | medium |
 | 3 | ... | New Section | coding-style.md | high |
 | 4 | ... | Too Specific | — | — |
 
@@ -225,4 +225,4 @@ Approve, modify, or skip each candidate by number:
 - **What, not How**: Extract principles (rules territory) only. Code examples and commands stay in skills.
 - **Link back**: Draft text should include `See skill: [name]` references so readers can find the detailed How.
 - **Deterministic collection, LLM judgment**: The inventory guarantees exhaustiveness; the LLM guarantees contextual understanding.
-- **Anti-abstraction safeguard**: The 3-layer filter (2+ skills evidence, actionable behavior test, violation risk) prevents overly abstract principles from entering rules.
+- **Anti-abstraction safeguard**: The 3-layer filter (2+ skills evidence, actionable behavior check, violation risk) prevents overly abstract principles from entering rules.

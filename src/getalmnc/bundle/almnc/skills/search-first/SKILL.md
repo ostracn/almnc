@@ -27,7 +27,7 @@ Use this skill when:
 │     Define what functionality is needed      │
 │     Identify language/framework constraints  │
 ├─────────────────────────────────────────────┤
-│  2. SEND almnc:surveyor                    │
+│  2. SEARCH THE REPOSITORY                    │
 │     ┌──────────┐ ┌──────────┐ ┌──────────┐  │
 │     │  registry /   │ │  MCP /   │ │  GitHub / │  │
 │     │  PyPI    │ │  Skills  │ │  Web      │  │
@@ -78,7 +78,7 @@ that are relevant to the task and project in front of you.
 Before writing a utility or adding functionality, mentally run through:
 
 0. Did an earlier conversation already decide this? → `memory_search`
-0. Does this already exist in the repo? → `rg` through relevant modules/tests first
+0. Does this already exist in the repo? → `rg` through relevant modules first
 1. Is this a common problem? → Search the package registries
 2. Is there an MCP for this? → Check the project's MCP settings and search
 3. Is there a skill for this? → Check the installed skills
@@ -87,7 +87,7 @@ Before writing a utility or adding functionality, mentally run through:
 ### Full Mode (agent)
 
 For non-trivial functionality, run `memory_search` first (an earlier conversation may have
-already chosen a tool), then send `almnc:surveyor` with this brief:
+already chosen a tool), then use this brief for the search:
 
 ```
 Research existing tools for: [DESCRIPTION]
@@ -102,7 +102,6 @@ Return: structured comparison with a recommendation
 ### Development Tooling
 - Linting → `eslint`, `ruff`, `textlint`, `markdownlint`
 - Formatting → `prettier`, `black`, `gofmt`
-- Testing → `jest`, `pytest`, `go test`
 - Pre-commit → `husky`, `lint-staged`, `pre-commit`
 
 ### AI/LLM Integration
@@ -121,8 +120,7 @@ Return: structured comparison with a recommendation
 
 ## Integration Points
 
-- `almnc:architect` in PLAN mode: send `almnc:surveyor` before the plan, so the plan uses the tools found.
-- `iterative-retrieval`: cycle 1 broad search, cycle 2 evaluate top candidates, cycle 3 test fit with project constraints.
+- `iterative-retrieval`: cycle 1 broad search, cycle 2 evaluate top candidates, cycle 3 assess fit with project constraints.
 
 ## Examples
 
@@ -132,7 +130,7 @@ Need: Check markdown files for broken links
 Search: PyPI "markdown dead link checker"
 Found: textlint-rule-no-dead-link (score: 9/10)
 Action: ADOPT — install textlint-rule-no-dead-link
-Result: Zero custom code, battle-tested solution
+Result: Zero custom code, established solution
 ```
 
 ### Example 2: "Add HTTP client wrapper"

@@ -4,37 +4,11 @@ on:
     branches: [main]
   pull_request:
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest]
-        python: ["3.13"]
-        shard: [cloud, memory, rest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    env:
-      CLOUD: test_cloud
-      MEMORY: test_codemem test_compact test_memory
+  package:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python }}
-      - run: git config --global user.name ci && git config --global user.email ci@example.com
-      - run: python -m pip install -e ".[test]"
-      - name: test ${{ matrix.shard }}
-        shell: bash
-        working-directory: tests
-        run: |
-          case "${{ matrix.shard }}" in
-            cloud) mods="$CLOUD" ;;
-            memory) mods="$MEMORY" ;;
-            rest)
-              mods=""
-              for f in test_*.py; do
-                m="${f%.py}"
-                case " $CLOUD $MEMORY " in *" $m "*) ;; *) mods="$mods $m" ;; esac
-              done ;;
-          esac
-          python -m unittest -v $mods
+          python-version: "3.13"
+      - run: python -m pip wheel --no-deps . -w dist

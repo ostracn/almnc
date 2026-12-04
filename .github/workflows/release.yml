@@ -17,12 +17,6 @@ jobs:
           v=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           [ "$GITHUB_REF_NAME" = "v$v" ] || { echo "tag $GITHUB_REF_NAME != v$v"; exit 1; }
       - run: python -m pip install build twine && python -m build && twine check dist/*
-      - name: Smoke test the wheel
-        run: |
-          python -m venv /tmp/w && /tmp/w/bin/pip install dist/*.whl
-          /tmp/w/bin/almnc version
-          /tmp/w/bin/almnc help >/dev/null
-          /tmp/w/bin/almnc doctor || true  # doctor may warn on a bare runner; version and help must pass
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}

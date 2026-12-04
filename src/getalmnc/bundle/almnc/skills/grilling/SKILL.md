@@ -5,7 +5,7 @@ description: Question the owner in rounds until a plan or design is settled. Use
 
 # Grilling
 
-Question the owner until you both understand the plan the same way. Planning is read-only: no architect, builder or edits until the owner says go.
+Question the owner until you both understand the plan the same way. Planning is read-only: no edits until the owner says go.
 
 Map the work as a **design tree**: every decision branches into the decisions that hang off it. The **frontier** is every decision whose prerequisites are already settled, the questions you can ask now without guessing at answers you have not heard.
 
@@ -37,7 +37,6 @@ Finding facts is your job. Before asking, look up what you can:
 
 - `memory_search`, `memory_read`, `memory_user_messages` for earlier decisions and the owner's stated rules.
 - `code_history` and `code_related` for a file's past and its dependents.
-- Dispatch `almnc:explore` for breadth (where is X, what touches Y) and `almnc:surveyor` for depth (how a subsystem works). Do not wait on a running agent: only the questions that need its answer wait; ask the rest of the frontier now.
 
 Never ask the owner for something you could look up. Put each decision to the owner and wait.
 

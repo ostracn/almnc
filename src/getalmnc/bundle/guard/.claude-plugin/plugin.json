@@ -1,1 +1,0 @@
-{"name": "guard", "description": "Asks about quality configuration and destructive commands, and blocks Git hook or signing bypasses.", "version": "0.1.0"}

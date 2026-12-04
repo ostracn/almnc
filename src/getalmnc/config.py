@@ -78,8 +78,7 @@ DEFAULTS = {
         "always_load": False,  # list the memory tools in every session start instead of behind ToolSearch (adds their schemas, about 1,000 tokens)
         "auto_import": False,  # off: importing is manual (`almnc import`); on: while the proxy runs, import new Claude Code transcripts of stored projects, once an hour, then summarize them and make their vectors (autoimport.py)
         "auto_import_days": 14,  # transcripts older than this are not imported
-        "review_gate": False,  # an Opus main thread may not end its turn while its sub-agents' work is unreviewed (a Stop hook; at most 2 holds per conversation)
-        "banner": True,  # show the person a short memory summary when a session starts (a SessionStart hook; never enters the prompt)
+        "banner": True,  # show the person a short memory summary when a session starts in the terminal
         "semantic": True,  # search by meaning when the optional packages and model are installed (see semantic.py)
     },
     "library": {
@@ -109,9 +108,6 @@ DEFAULTS = {
     "bundle": {
         "exclude_plugins": ["crew", "crew-hooks", "crew-extra", "crew-skills"],  # optional personal packages overlapping the native workflow
         "enabled": True,  # load the package's own plugin and the plugins in <almnc home>/bundle into every session
-    },
-    "guard": {
-        "enabled": True,  # load the guard plugin: block edits to lint and test configs, and commands that skip git hooks or signing
     },
     "cheatsheet": {"mode": "on"},
     # lessons per sub-agent type, distilled from memory_review verdicts by memory.summary_model, added to that type's threads
@@ -147,7 +143,6 @@ _OFF = {
     "library": [("library", "enabled", False)],
     "profile": [("profile", "enabled", False)],
     "bundle": [("bundle", "enabled", False)],
-    "guard": [("guard", "enabled", False)],
     "routing": [("routing", "mode", "off")],
     "cheatsheet": [("cheatsheet", "mode", "off")],
     "lessons": [("lessons", "enabled", False)],

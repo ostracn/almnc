@@ -55,4 +55,4 @@ Proposed | Accepted | Superseded by ADR-XXX | Deprecated
 
 - Start as `Proposed`; mark it `Accepted` when the owner says go.
 - Never delete a record: it holds the history. When the decision changes, write a new record that names the old one and mark the old one `Superseded by ADR-XXX`.
-- Take the facts for Context from memory tools and from `almnc:explore` and `almnc:surveyor` reports, and the choice from the owner's answers.
+- Take the facts for Context from memory tools and from the relevant source files, and the choice from the owner's answers.

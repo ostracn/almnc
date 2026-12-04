@@ -1,6 +1,6 @@
 ---
 name: intent-driven-development
-description: Write scoped, testable acceptance criteria for a change; use when a request is ambiguous or touches security, data or migrations, not for trivial edits.
+description: Write scoped, verifiable acceptance criteria for a change; use when a request is ambiguous or touches security, data or migrations, not for trivial edits.
 ---
 
 # Intent-Driven Development
@@ -14,7 +14,7 @@ the work and its risk.
 - User asks to clarify a feature, define acceptance criteria, or de-risk a change before implementation
 - Request touches security, authentication, persistent data, migrations, external APIs, or compliance
 - User wants to prepare a handoff artifact for another agent or team
-- Request is ambiguous enough that the expected outcome is not yet observable or testable
+- Request is ambiguous enough that the expected outcome is not yet observable
 - The owner explicitly asks for acceptance criteria
 
 Do not activate for trivial edits, straightforward one-line fixes, active debugging sessions,
@@ -22,7 +22,7 @@ code review requests, or implementation requests whose acceptance conditions are
 
 ## How It Works
 
-1. **Inspect context first** — reads the repository, docs, schemas, and test infrastructure for technical facts before asking any question, while treating product/business constraints as something only the user or a product artifact can supply
+1. **Inspect context first** — reads the repository, docs, schemas, and runtime configuration for technical facts before asking any question, while treating product/business constraints as something only the user or a product artifact can supply
 2. **Choose depth** — selects Quick Capture (3-7 criteria, low/moderate risk) or Full Acceptance Brief (security, data, migration, cross-system changes) based on the risk profile
 3. **Ask minimally** — only asks questions whose answers cannot be inferred and that materially change scope or behavior
 4. **Write observable criteria** — each AC-NNN describes a starting condition, trigger, expected outcome, prohibited side effect, verification method, and priority; no vague words like "correctly" or "securely" without evidence
@@ -44,7 +44,7 @@ AC-001: Export generates file with correct headers
 - Action: click "Export CSV"
 - Expected: browser downloads file with columns [id, name, created_at]
 - Must not: expose internal fields or rows belonging to other users
-- Verification: automated integration test + manual schema spot-check
+- Verification: integration run and manual schema inspection
 - Priority: Required
 ```
 
@@ -70,7 +70,7 @@ preparing a handoff. Do not assume the issue body is current.
 - Phase B: Not started, awaiting the API contract.
 
 A later comment reports that Phase A passed its approval check,
-with a review record and a successful test result. The agent
+with a review record and a successful execution result. The agent
 checks that both pieces of evidence apply to Phase A.
 Phase B still requires API contract approval.
 
@@ -80,7 +80,7 @@ not merely by a completion claim.
 **Reconciled issue state (draft; not published without authorization):**
 
 - Phase A: Completed, supported by the verified approval
-  review record and successful test result.
+  review record and successful execution result.
 - Phase B: Pending, awaiting API contract approval.
 - Next action: Review and approve the API contract.
 - Prerequisite: Obtain the contract and its designated reviewer.
@@ -120,7 +120,7 @@ missing prerequisite or evidence, and acceptance check.
 
 ## Operating Rules
 
-1. Inspect the available repository, documentation, issue, design, and test context before
+1. Inspect the available repository, documentation, issue, design, and runtime context before
    asking for technical facts that can be discovered locally.
 2. Do not infer product or business constraints from code. Business rules, compliance and
    regulatory obligations, contractual SLAs, pricing, data-retention policy, prioritization,
@@ -139,13 +139,13 @@ missing prerequisite or evidence, and acceptance check.
 6. Do not write an acceptance document into a repository, alter project files, create a branch,
    commit, or invoke another skill unless the user requests it or the active repository
    workflow explicitly requires it.
-7. Treat automated tests as evidence, not truth. Prefer automation when reliable and
+7. Treat automated checks as evidence, not truth. Prefer automation when reliable and
    proportionate; allow manual UX, accessibility, security, legal, or operational verification
    where automation cannot establish the outcome.
 8. Never include real secrets, credentials, tokens, private keys, personal data, or sensitive
    production payloads in acceptance criteria, fixtures, examples, or saved artifacts. Use
    redacted or synthetic values.
-9. Do not run destructive tests, migrations, security probes, load tests, paid external calls,
+9. Do not run migrations, security probes, load generators, paid external calls,
    or operations against production/live data without explicit authorization and an identified
    safe environment.
 10. When an acceptance criterion cannot be satisfied due to an architectural, platform, or
@@ -208,7 +208,7 @@ When local or connected artifacts are available, inspect only what is needed:
 - Existing behavior and directly related files or interfaces.
 - Repository conventions, product docs, API contracts, data schemas, or migration history.
 - Existing verification infrastructure and realistic commands.
-- External dependencies and whether they are testable in isolation.
+- External dependencies and whether they are verifiable in isolation.
 
 Record discovered facts separately from user-provided assumptions. If context cannot be
 inspected, say what is unknown and ask focused questions.
@@ -232,7 +232,7 @@ State:
 ### 4. Write Acceptance Criteria
 
 Use `AC-001`, `AC-002`, and so on. Each criterion must describe observable behavior and an
-appropriate verification method; criteria and tests are not required to map one-to-one.
+appropriate verification method; criteria and checks are not required to map one-to-one.
 
 For each applicable criterion include:
 
@@ -240,7 +240,7 @@ For each applicable criterion include:
 - Action or trigger.
 - Expected observable behavior.
 - Prohibited side effect when meaningful.
-- Verification method: automated test, integration check, manual UX review, accessibility
+- Verification method: integration check, manual UX review, accessibility
   check, security review, operational check, or stakeholder acceptance.
 - Environment/safety constraint when verification could affect data, services, cost, or secrets.
 - Priority: required, important, or optional.
@@ -325,7 +325,7 @@ Use this template for a Full Acceptance Brief. Omit irrelevant sections for Quic
 | --- | --- | --- |
 | Security/privacy | Yes/No | <redaction, authorization, review, etc.> |
 | Persistent data/migration | Yes/No | <compatibility, backup, rollback, etc.> |
-| External effects/cost | Yes/No | <sandbox/test environment/authorization> |
+| External effects/cost | Yes/No | <sandbox environment/authorization> |
 | Compatibility/API | Yes/No | <contract to preserve or version> |
 | UX/accessibility | Yes/No | <manual or automated evidence> |
 
@@ -348,7 +348,7 @@ Use this template for a Full Acceptance Brief. Omit irrelevant sections for Quic
 
 | Criterion | Verification evidence | Status |
 | --- | --- | --- |
-| AC-001 | <test/check/review command or evidence type> | Pending |
+| AC-001 | <command/review command or evidence type> | Pending |
 ```
 
 ## Pass/Fail Examples
@@ -373,7 +373,7 @@ AC-001: Export generates file with correct headers
 - Action: click "Export CSV"
 - Expected: browser downloads file with columns [id, name, created_at]
 - Must not: expose internal fields or rows belonging to other users
-- Verification: automated integration test + manual schema spot-check
+- Verification: integration run and manual schema inspection
 - Priority: Required
 ```
 

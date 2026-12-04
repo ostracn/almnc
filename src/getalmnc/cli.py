@@ -17,7 +17,7 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc [claude arguments]   run Claude Code through the proxy (the usual way)
   almnc code-mode [args]    launch native Claude Code Mode over Almnc HTTPS
   almnc inspect-result TARGET BASE HEAD        read verified inspector evidence
-  almnc red-check BASE                         check the new tests fail without the fix
+  almnc inspect-record TRANSCRIPT              save the inspector verdict for a revision
   almnc review-count SHA                       print 0 or 1: reviews recorded for this commit
   almnc ci-merge PR SHA                        wait for CI, then merge the reviewed head
   almnc claude [arguments]   the same, for arguments that clash with a command below
@@ -189,7 +189,7 @@ def _doctor(_rest):
     check("Claude Code", bool(exe), exe or "not found; install it or set ALMNC_CLAUDE")
     check("Python", sys.version_info >= (3, 10), sys.version.split()[0])
     try:
-        probe = config.home() / ".write-test"
+        probe = config.home() / ".write-probe"
         probe.write_text("x")
         probe.unlink()
         check("files", True, str(config.home()))
@@ -789,23 +789,10 @@ def _yes(question) -> bool:
 
 
 
-def _review_gate(_rest):
-    """Claude Code's Stop hook: hold the turn open while an Opus main thread has unreviewed sub-agent work. Never fails."""
-    try:
-        cfg = config.load()
-        if not profile.review_gate_on(cfg):
-            return 0
-        session = str((json.loads(sys.stdin.read() or "{}") or {}).get("session_id") or "")
-        reason = _memory_handle().gate(session) if session else ""
-        if reason:
-            print(json.dumps({"decision": "block", "reason": reason}))
-    except Exception as exc:  # a broken gate must never stop Claude Code from finishing
-        report.log_error("review-gate", exc)
-    return 0
 
 
 def _banner(_rest):
-    """Claude Code's SessionStart hook: show the person a memory summary. Never fails, prints nothing when there is none."""
+    """Show the current memory summary. Never fails, prints nothing when there is none."""
     try:
         cfg = config.load()
         if not cfg["memory"]["enabled"]:
@@ -837,16 +824,17 @@ def _ci_merge(rest):
     return ci_merge(rest)
 
 
-def _red_check(rest):
-    from .inspection import red_check
-
-    return red_check(rest)
 
 
 def _review_count(rest):
     from .inspection import review_count
 
     return review_count(rest)
+
+
+def _inspect_record(rest):
+    from .inspection import record_transcript
+    return record_transcript(rest)
 
 
 def _inspect_result(rest):
@@ -861,10 +849,10 @@ def _code_mode(rest):
     return launcher.run(rest, cfg)
 
 
-COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "red-check": _red_check, "review-count": _review_count, "inspect-result": _inspect_result, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
+COMMANDS = {"code-mode": _code_mode, "ci-merge": _ci_merge, "review-count": _review_count, "inspect-result": _inspect_result, "inspect-record": _inspect_record, "sandbox": _sandbox, "serve": _serve, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "eval": _eval, "mcp": _mcp,
             "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
-            "library": _library, "code": _code, "lessons": _lessons, "review-gate": _review_gate,
+            "library": _library, "code": _code, "lessons": _lessons,
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 
 
