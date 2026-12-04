@@ -12,7 +12,6 @@ import http.server
 import io
 import json
 import os
-import queue
 import re
 import secrets
 import select
@@ -25,11 +24,8 @@ import time
 from urllib.parse import parse_qs, urlsplit
 
 from . import accounts, autoimport, compact, config, keepalive
-from . import request as rq
-from . import sse
 from . import upstream, usage
-from .memory import redact
-from .report import Log, cache_marks, is_cold, log_error, sections
+from .pipeline import UPSTREAM_TIMEOUT, Ctx, Pipeline, _tell
 
 REQUEST_SKIP = {"host", "connection", "keep-alive", "transfer-encoding", "te", "upgrade",
                 "proxy-authorization", "proxy-connection", "content-length"}
@@ -39,24 +35,12 @@ ROUTES = {"/v1/messages": "messages", "/v1/messages/count_tokens": "count_tokens
 SIZE_ERROR = re.compile(r"prompt is too long|exceed context limit", re.I)  # a size refusal, not a bad rewrite
 SIZE_LIMIT = re.compile(r"prompt is too long: \d+ tokens > (\d+) maximum")  # the window the upstream really gives
 TEE_LIMIT = 16 * 1024 * 1024
-UPSTREAM_TIMEOUT = 900
 UNIFIED = "anthropic-ratelimit-unified"
 CONNECT_TIMEOUT = 20
 PING_EVERY = 15  # seconds between pings (and connect retries) while a stream waits for the network
 SILENT_LIMIT = 540  # a waiting non-stream request answers before the client's 600 s header wait ends
 PING = b'event: ping\ndata: {"type": "ping"}\n\n'
 ROUTE_REFUSED = (400, 403, 404)  # what an unknown, unavailable or unsupported model comes back as
-FUSE_FOR = 40  # messages: a refused rewrite switches the layers off for this much growth, then they are tried again
-
-
-def _tell(proxy, method, *args):
-    """Call `method` on every layer that has it. A failure here must never drop the request."""
-    for layer in proxy.layers:
-        if hasattr(layer, method):
-            try:
-                getattr(layer, method)(*args)
-            except Exception as exc:
-                log_error("tell:" + method, exc, args[0] if args else None, proxy.log)
 
 
 def _login(token):
@@ -82,31 +66,6 @@ class Replay:
         return self._body.read(size)
 
 
-class Ctx:
-    """What the layers know about one request.
-
-    `headers` holds the request's own headers, login included, for background jobs that call
-    the upstream as the same user. It lives in memory until the job ends and is never written.
-    """
-
-    def __init__(self, proxy, headers, kind, sent=None):
-        self.cfg, self.state, self.memory_store, self.kind, self.proxy, self.headers = proxy.cfg, proxy.state, proxy.memory_store, kind, proxy, dict(sent or {})
-        self.session = headers.get("x-claude-code-session-id") or ""
-        self.agent = headers.get("x-claude-code-agent-id") or headers.get("x-claude-code-parent-agent-id") or ""
-        self.klass = headers.get("x-claude-code-request-class") or ""
-        self.agent_type = headers.get("x-claude-code-agent-type") or ""
-        self.parent = headers.get("x-claude-code-parent-agent-id") or ""
-        self.lane = self.model = self.cwd = self.project = ""
-        self.thread = None  # "main", "sub", "fork" or None, see rq.thread
-        self.frozen_lane = ""  # where startup decisions are kept: a fork reads its parent's, so both send the same bytes
-        self.stats = {}
-        self.beta = ""  # an anthropic-beta value a layer needs on the request, added to the client's own
-        self.cold = False  # the cache this request would have read has expired (see Proxy.rewrite)
-        self.recompact = ""  # "ask": routing will rewrite the cached prefix, so compact as on a cold return; "on": doing so
-        self.after = None  # the rewritten body, when a layer changed it
-        self.orig = None  # the body as Claude Code sent it, for layers that decide from the whole history
-
-
 class Hold:
     """A model request waiting for the network to return, and for how long it may."""
 
@@ -115,244 +74,16 @@ class Hold:
         self.until = started + (seconds if stream else min(seconds, SILENT_LIMIT))
 
 
-class Proxy:
+class Proxy(Pipeline):
     def __init__(self, cfg, state=None, layers=(), log=None, memory_store=None):
-        up = urlsplit(cfg["upstream"])
-        if up.scheme not in ("http", "https") or not up.netloc:
-            raise ValueError(f"upstream must be an http(s) URL, got {cfg['upstream']!r}")
-        self.cfg, self.state, self.memory_store, self.layers = cfg, state, memory_store, list(layers)  # state.db and almnc.db: two connections
-        self.log = log or Log(config.home() / "logs" / "requests.jsonl")
-        self.secure, self.netloc, self.base = up.scheme == "https", up.netloc, up.path.rstrip("/")
-        self.host, self.port = up.hostname, up.port or (443 if self.secure else 80)
-        # The environment as launched: HTTPS-proxy mode later points the child's proxy at this process.
-        self.env = dict(os.environ)
-        self.hop = self.hop_for(self.host)
-        self.ctx = upstream.context(cfg, self.env) if self.secure else None
+        super().__init__(cfg, state, layers, log, memory_store)
         self.token = secrets.token_urlsafe(16)  # the first path segment every client request must carry
         self.key = secrets.token_urlsafe(32)  # proves this process to `almnc`; never sent in any request
-        self.last_seen = {}  # lane -> start time of its previous request; state.db keeps it across a restart
         self.lane_login = {}
-        self.fused = {}  # lane -> why its rewrites were switched off
-        self.baseline = {}  # lane -> its smallest main-thread size in tokens; a compaction starts a new lane
         self.tls = None  # a tls.Session when running as an HTTPS proxy
         self.keepalive = keepalive.Keepalive(self)  # opt-in cache pings for paused conversations (keepalive.py)
-        self.started, self.count = time.time(), 0
         self.importing = None  # the background import thread (autoimport.py), once serve() has started it
-        self._jobs, self._slow = queue.Queue(), queue.Queue()
-        threading.Thread(target=self._work, args=(self._jobs,), daemon=True).start()
-        threading.Thread(target=self._work, args=(self._slow,), daemon=True).start()  # model calls: their network waits stay off the first
 
-    def hop_for(self, host):
-        """The corporate proxy to reach `host` through, or None to connect directly."""
-        hop = upstream.find(self.cfg, host, self.env)
-        return hop if hop and hop.supported else None
-
-    def connect(self):
-        cls = http.client.HTTPSConnection if self.secure else http.client.HTTPConnection
-        kw = {"context": self.ctx} if self.secure else {}
-        if not self.hop:
-            return cls(self.netloc, timeout=UPSTREAM_TIMEOUT, **kw)
-        conn = cls(self.hop.host, self.hop.port, timeout=UPSTREAM_TIMEOUT, **kw)
-        conn.set_tunnel(self.host, self.port, self.hop.headers)
-        return conn
-
-    def is_fused(self, lane: str, size: int = 0) -> bool:
-        """True while a refusal of this conversation's rewritten form holds. It lapses after FUSE_FOR more messages
-        (an old mark without a count lapses at once), so Almnc, which turned Claude Code's own compaction off, can compact."""
-        if lane not in self.fused and self.state is not None:
-            kept = self.state.get(f"fused:{lane}")
-            if kept:
-                self.fused[lane] = kept
-        mark = self.fused.get(lane)
-        at = mark.get("at") if isinstance(mark, dict) else None
-        if mark and not (isinstance(at, int) and size < at + FUSE_FOR):
-            self.fused.pop(lane, None)  # the stored mark stays until a new refusal replaces it
-            return False
-        return lane in self.fused
-
-    def fuse(self, lane: str, why: str, size: int = 0):
-        """Stop rewriting one conversation for FUSE_FOR messages: the upstream refused its rewritten form."""
-        mark = {"why": why, "at": size}
-        self.fused[lane] = mark
-        if self.state is not None:
-            try:
-                self.state.put(f"fused:{lane}", mark)
-            except Exception:  # the mark only outlasts this run; a store error must not drop this reply
-                pass
-
-    def rewrite(self, raw: bytes, ctx: Ctx):
-        """Return (bytes to send, parsed original or None)."""
-        try:
-            orig = json.loads(raw)
-        except (ValueError, RecursionError):
-            return raw, None
-        if not isinstance(orig, dict) or not isinstance(orig.get("messages"), list):
-            return raw, None
-        try:
-            ctx.model = str(orig.get("model") or "")
-            ctx.lane = rq.lane_key(ctx.session, ctx.agent, orig["messages"])
-            ctx.thread = rq.thread(ctx, orig)
-            if ctx.thread == "sub" and ctx.agent_type in ("", "custom"):
-                system = orig.get("system", "")
-                text = system if isinstance(system, str) else "\n".join(
-                    b.get("text", "") for b in (system or []) if isinstance(b, dict) and isinstance(b.get("text"), str))
-                roles = set(re.findall(r"^Almnc role: (almnc:[a-z-]{1,48})\r?$", text, re.M))
-                if len(roles) == 1:
-                    ctx.agent_type = roles.pop()
-            ctx.frozen_lane = rq.lane_key(ctx.session, ctx.parent, orig["messages"]) if ctx.thread == "fork" else ctx.lane
-            ctx.cwd = rq.working_dir(orig)
-            ctx.after, ctx.orig = None, orig
-            before = self.seen(ctx.lane) if ctx.lane else None  # the same gap `finish` logs as `idle`
-            ctx.cold = before is not None and is_cold(time.time() - before, cache_marks(orig)["ttl"])
-            size = len(orig["messages"])
-            if not self.layers or self.is_fused(ctx.lane, size) or self.is_fused(ctx.frozen_lane, size):
-                return raw, orig
-            work = json.loads(raw)
-        except Exception as exc:  # fail open before any layer runs; nothing is indexed under a half-known lane
-            ctx.stats["error"] = f"{type(exc).__name__}: {exc}"[:300]
-            return raw, None
-        try:
-            for layer in self.layers:
-                layer.transform(work, ctx)
-            if ctx.recompact == "ask":  # compaction runs before routing: run them all again, compacting this time
-                ctx.recompact, work = "on", json.loads(raw)
-                for layer in self.layers:
-                    layer.transform(work, ctx)
-            if work == orig:
-                return raw, orig
-            sent = rq.dumps(work)
-        except Exception as exc:  # fail open: a broken layer must never block a turn
-            ctx.stats["error"] = f"{type(exc).__name__}: {exc}"[:300]
-            return raw, orig
-        ctx.after = work
-        return sent, orig
-
-    def too_long(self, ctx, orig) -> int:
-        """The size in tokens of a main-thread request that has grown compaction.working_tokens past its baseline, else 0."""
-        cfg = self.cfg["compaction"]
-        room = cfg.get("working_tokens") or 0
-        if not (ctx and orig and ctx.kind == "messages" and ctx.thread == "main" and ctx.lane and cfg["enabled"] and room):
-            return 0
-        messages = orig["messages"]
-        if compact.SUMMARY_TASK in "\n".join(b.get("text", "") for b in rq.blocks(messages[-1] if messages else None)):
-            self.baseline.pop(ctx.lane, None)
-            return 0
-        tokens = compact.estimate(orig, ctx, messages, seen=False if self.state is not None else None)
-        base = self.baseline.get(ctx.lane)
-        if base is None or tokens < base:
-            self.baseline[ctx.lane] = tokens
-            return 0
-        return tokens if tokens > base + room else 0
-
-    def seen(self, lane):
-        """When the lane's previous request started, from memory or else from before the last restart."""
-        return self.last_seen.get(lane) or (self.state.get(f"seen:{lane}") if self.state is not None else None)
-
-    def track_usage(self, ctx, orig, reply, status, tee, record):
-        """Per-run usage, cache breaks and the 5-hour window. Observation only: a failure is logged, never raised."""
-        if self.state is None or ctx.kind != "messages":
-            return
-        try:
-            tokens = sum(v for k, v in (reply["usage"] if reply else {}).items()
-                         if k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-                         and isinstance(v, int))
-            if ctx.lane and ctx.thread in ("main", "sub") and reply and orig:
-                calls = [b.get("name") for b in rq.blocks(next((m for m in reversed(orig["messages"][:-1])
-                                                                if m.get("role") == "assistant"), None))
-                         if b.get("type") == "tool_use"]
-                turns = rq.human_turns(orig["messages"])
-                task = " ".join(redact(rq.human_text(orig["messages"][turns[0]])).split())[:80] if turns else ""
-                broke = usage.record(self.state, ctx.lane, reply["usage"], calls, task, "compaction" in ctx.stats)
-                if broke and ctx.thread == "main":
-                    record["cache_break"] = broke
-            limit = accounts.is_limit(status, tee)
-            if tokens or limit:
-                usage.window(self.state, self.account_name(ctx), time.time(), tokens, limit)
-        except Exception as exc:
-            log_error("usage", exc, ctx, self.log)
-
-    @staticmethod
-    def account_name(ctx):
-        return ctx.stats.get("login") or "main"
-
-    def forecast_note(self, ctx, sent, folder):
-        """`sent` with a usage line on the newest user message when the main thread is on pace to hit the limit."""
-        if self.state is None or ctx.kind != "messages" or ctx.thread != "main":
-            return sent
-        try:
-            line = usage.forecast(self.state, accounts.name(folder) if folder else "main", time.time())
-            if not line:
-                return sent
-            work = json.loads(sent)
-            usage.append_note(work["messages"], line)
-            return rq.dumps(work)
-        except Exception as exc:
-            log_error("usage", exc, ctx, self.log)
-            return sent
-
-    def finish(self, ctx, orig, raw, sent, status, tee, started):
-        reply = sse.parse(tee) if status == 200 and ctx.kind == "messages" and tee else None
-        record = {"ts": round(started, 3), "ms": int((time.time() - started) * 1000), "kind": ctx.kind,
-                  "session": ctx.session, "agent": ctx.agent[:16], "lane": ctx.lane, "class": ctx.klass,
-                  "model": ctx.model, "status": status, "bytes_in": len(raw), "bytes_out": len(sent)}
-        if orig:
-            record["messages"] = len(orig["messages"])
-        if reply:
-            record["usage"] = {k: v for k, v in reply["usage"].items() if isinstance(v, int)}
-            if reply.get("model"):
-                record["answered"] = reply["model"]  # the model that really replied
-        if orig and ctx.kind == "messages":
-            try:  # observation only: from the client's own body, and never allowed to fail the request
-                record["cache"] = cache_marks(orig)
-                before = self.seen(ctx.lane) if ctx.lane else None
-                if ctx.lane:
-                    self.last_seen[ctx.lane] = started
-                    if self.state is not None:
-                        self.state.put(f"seen:{ctx.lane}", started)
-                if before is not None:
-                    record["idle"] = round(max(0.0, started - before), 1)
-                if ctx.agent:  # which sub-agent this is, and (first request of its thread only) what it was asked, for `almnc report`
-                    record["agent_type"] = ctx.agent_type[:40]
-                    turns = rq.human_turns(orig["messages"])
-                    if before is None and turns:
-                        record["task"] = " ".join(redact(rq.human_text(orig["messages"][turns[0]])).split())[:80]
-            except Exception:
-                record.pop("cache", None)
-        record.update(ctx.stats)
-        self.track_usage(ctx, orig, reply, status, tee, record)
-        if orig and reply and len(orig["messages"]) <= 3 and orig.get("tools"):
-            record["sections"] = sections(ctx.after or orig)
-            if ctx.after:
-                record["sections_before"] = sections(orig)
-        self.log.write(record)
-        self.count += 1
-        _tell(self, "outcome", ctx, orig, status)  # a few counters under a lock: no I/O
-        if reply and orig:
-            for layer in self.layers:
-                if hasattr(layer, "observe"):
-                    self._jobs.put((layer, ctx, orig, reply))
-
-    def _work(self, jobs):
-        while True:
-            job = jobs.get()
-            try:
-                if job is None:
-                    return
-                layer, ctx, orig, reply = job
-                if jobs is self._jobs and getattr(layer, "slow", False):
-                    self._slow.put(job)  # handed on once the earlier layers' jobs for this reply are done: indexing first
-                    continue
-                layer.observe(ctx, orig, reply)
-            except Exception as exc:  # background work never reaches the user
-                self.log.write({"ts": time.time(), "kind": "error", "where": "observe", "error": f"{type(exc).__name__}: {exc}"[:300]})
-            finally:
-                jobs.task_done()
-
-    def drain(self, timeout=10.0):
-        """Wait for background work (indexing, summaries) to finish. Used at shutdown."""
-        end = time.time() + timeout
-        while (self._jobs.unfinished_tasks or self._slow.unfinished_tasks) and time.time() < end:  # a job is handed to _slow before _jobs marks it done
-            time.sleep(0.02)
 
     def health(self, challenge="") -> dict:
         from . import __version__
@@ -711,25 +442,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             proxy.keepalive.drop_session(session)
             return self._reply(200, {"ended": True})
         kind = ROUTES.get(route) if self.command == "POST" else None
-        marks = {k.lower(): v for k, v in self.headers.items() if k.lower().startswith("x-claude-code-")}
-        # Only Claude Code's own model requests are touched; they always carry a session id.
-        ctx = Ctx(proxy, marks, kind, self.headers.items()) if kind and marks.get("x-claude-code-session-id") else None
         started = time.time()
-        try:
-            sent, orig = proxy.rewrite(raw, ctx) if ctx else (raw, None)
-        except Exception:  # fail open, whatever went wrong
-            sent, orig = raw, None
-        try:
-            tokens = proxy.too_long(ctx, orig)
-        except Exception:  # fail open
-            tokens = 0
-        if tokens:
-            proxy.log.write({"ts": round(started, 3), "kind": "messages", "session": ctx.session, "lane": ctx.lane,
-                             "status": 400, "too_long": tokens, "baseline": proxy.baseline.get(ctx.lane)})
-            proxy.count += 1
-            limit = proxy.baseline[ctx.lane] + proxy.cfg["compaction"]["working_tokens"]
-            return self._reply(400, {"type": "error", "error": {"type": "invalid_request_error",
-                                     "message": f"prompt is too long: {tokens} tokens > {limit} maximum"}})
+        ctx, sent, orig, refusal = proxy.decide(raw, self.headers.items(), kind, started)
+        if refusal:
+            return self._reply(*refusal)
         self._beta0 = self.headers.get("anthropic-beta")  # what the client sent, to put back when a rewrite is refused
         self._beta(ctx.beta if ctx else "")
         proxy.keepalive.begin(ctx.lane if ctx else "")  # a tick of the cache keepalive waits while a real request is in flight
@@ -892,6 +608,13 @@ def relay(a, b):
 
 def build(cfg=None) -> Proxy:
     """A proxy with every layer attached. Each layer reads its own on/off setting."""
+    cfg = cfg or config.load()
+    layers, memory, store = build_layers(cfg)
+    return Proxy(cfg, state=memory.state, memory_store=store, layers=layers)
+
+
+def build_layers(cfg):
+    """(layers, memory, store): the layer pipeline `almnc serve` and `almnc worker` both run."""
     from .cheatsheet import CheatsheetLayer
     from .compact import CompactLayer
     from .library_layer import LibraryLayer
@@ -929,4 +652,4 @@ def build(cfg=None) -> Proxy:
         from .cloud import HandoffLayer
         layers.append(HandoffLayer(memory, cfg))
     layers.append(PrefixLayer())  # last: it reads the body as every other layer left it
-    return Proxy(cfg, state=memory.state, memory_store=store, layers=layers)
+    return layers, memory, store

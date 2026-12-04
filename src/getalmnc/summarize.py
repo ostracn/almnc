@@ -300,6 +300,9 @@ class SummaryLayer:
             with self.lock:
                 if ctx.lane in self.pending:
                     self.pending.pop(ctx.lane)[0].cancel()
+                elif self._overdue(ctx):  # the timer a restart cut short: this request has the login to run it with
+                    ctx.proxy._jobs.put((self, Idle(ctx, orig), None, {"idle": True}))
+                self._keep(ctx.state, ctx.lane, time.time() + IDLE_SECONDS)
                 timer = threading.Timer(IDLE_SECONDS, self._wake, (ctx.lane,))
                 timer.daemon = True
                 self.pending[ctx.lane] = (timer, Idle(ctx, orig))
@@ -307,10 +310,28 @@ class SummaryLayer:
         except Exception as exc:  # no timer means no conversation summary, nothing else
             report.log_error("summarize:arm", exc, ctx)
 
+    @staticmethod
+    def _keep(state, lane, due):
+        """Remember when a conversation goes idle (a time, never a login), so a restart does not forget the timer."""
+        try:
+            if state is not None:
+                state.put(f"idle:{lane}", due)
+        except Exception as exc:  # the timer then only lives as long as this process
+            report.log_error("summarize:keep", exc)
+
+    @staticmethod
+    def _overdue(ctx) -> bool:
+        try:
+            due = ctx.state.get(f"idle:{ctx.lane}") if ctx.state is not None else None
+            return isinstance(due, (int, float)) and due <= time.time()
+        except Exception:
+            return False
+
     def _wake(self, lane):
         with self.lock:
             job = self.pending.pop(lane, None)
         if job:  # the worker thread runs it, after whatever else it has queued
+            self._keep(job[1].state, lane, None)
             job[1].proxy._jobs.put((self, job[1], None, {"idle": True}))
 
     def close(self):
@@ -320,6 +341,7 @@ class SummaryLayer:
         deadline = time.time() + EXIT_TIMEOUT
         for timer, job in jobs:
             timer.cancel()
+            self._keep(job.state, job.lane, None)
             left = deadline - time.time()
             if left <= 0:
                 continue
