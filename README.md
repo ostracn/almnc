@@ -705,7 +705,7 @@ Run `almnc code-mode` in an interactive terminal, or `almnc code-mode --resume` 
 
 ### Independent PR inspection
 
-Run the bundled inspector for a selected PR revision. Record its JSONL transcript with `almnc inspect-record TRANSCRIPT` and retrieve a passing verdict with `almnc inspect-result OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`.
+Run the bundled inspector for a selected PR revision. The bundled hooks check its dispatch and record its verdict when it hands back (they run with the interpreter named in `ALMNC_PYTHON`). If a verdict was not recorded, save it from the inspector's JSONL transcript with `almnc inspect-record TRANSCRIPT`. Retrieve a passing verdict with `almnc inspect-result OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`.
 
 ## Installing skills safely
 

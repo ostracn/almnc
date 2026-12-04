@@ -8,9 +8,7 @@ place every time, so a conversation's system prompt keeps the same bytes and
 the prompt cache keeps hitting. No cache breakpoint is added, moved or removed.
 """
 import functools
-import os
 from importlib import resources
-from pathlib import Path
 
 from . import config
 
@@ -28,8 +26,8 @@ HANDBACK_NOTE = ("# Hand back now\n\nStop: finish only the step in progress, com
 
 
 def override_dir():
-    """ALMNC_CHEATSHEETS (set by `almnc eval` for one arm) wins over the user's folder under ALMNC_HOME."""
-    return Path(os.environ["ALMNC_CHEATSHEETS"]) if os.environ.get("ALMNC_CHEATSHEETS") else config.home() / "cheatsheets"
+    """The user's cheatsheet folder under ALMNC_HOME."""
+    return config.home() / "cheatsheets"
 
 
 @functools.lru_cache(maxsize=None)

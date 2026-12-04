@@ -23,6 +23,7 @@ import json
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 
 from . import config
@@ -86,7 +87,7 @@ def strip_hooks(hooks, cfg):
 
 
 def banner_on(cfg) -> bool:
-    """Whether to display a memory summary at startup."""
+    """The SessionStart hook that shows the person a memory summary: it needs the memory."""
     mem = cfg.get("memory") or {}
     return bool(mem.get("enabled") and mem.get("banner", True))
 
@@ -105,6 +106,9 @@ def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
     out["disableClaudeAiConnectors"] = True
     if "hooks" in out:
         out["hooks"] = strip_hooks(out["hooks"], cfg)
+    if cfg["memory"]["enabled"]:  # a systemMessage is shown to the person only, so the prompt bytes are untouched
+        show = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner', "timeout": 10}
+        out["hooks"] = {**out.get("hooks", {}), "SessionStart": [*out.get("hooks", {}).get("SessionStart", []), {"matcher": "startup|resume|clear|compact", "hooks": [show]}]}
     if md_path:  # the filtered CLAUDE.md is read from the profile folder instead: do not read the original too
         home_md = Path.home() / ".claude" / "CLAUDE.md"
         extra = [] if home_md == user_dir() / "CLAUDE.md" else [home_md.as_posix()]

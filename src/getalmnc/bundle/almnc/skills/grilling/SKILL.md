@@ -42,4 +42,4 @@ Never ask the owner for something you could look up. Put each decision to the ow
 
 ## Done
 
-The session is done when the frontier is empty: every branch visited, nothing left silently assumed. State the shared understanding in a few lines and wait for the owner to confirm it. Then load `writing-plans` for the plan and `decision-records` for the decision. Do not start building until the owner says go.
+The session is done when the frontier is empty: every branch visited, nothing left silently assumed. State the shared understanding in a few lines and wait for the owner to confirm it. Then write the plan in the conversation and load `decision-records` for the decision. Do not start building until the owner says go.
