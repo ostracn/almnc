@@ -188,8 +188,8 @@ class Projects:
         """A remote whose owner was renamed (github.com/old/repo -> github.com/new/repo) keeps its memory:
         the new key starts as an alias of the project already known at the same folder with the same repo name."""
         repo = key.rsplit("/", 1)[-1]
-        for row in self.store.run("select key from project where lower(root) = ? and key like 'git:%'", (root.lower(),)):
-            if row["key"].rsplit("/", 1)[-1] == repo:
+        for row in self.store.run("select key, root from project where key like 'git:%'"):
+            if row["root"].lower() == root.lower() and row["key"].rsplit("/", 1)[-1] == repo:  # sqlite lower() is ASCII only
                 target = self.resolve(row["key"])
                 now = time.time()
                 self.store.run("insert into project (key, name, root, alias_of, first_seen, last_seen) values (?, ?, ?, ?, ?, ?)",
@@ -246,8 +246,9 @@ class Projects:
     def find(self, word: str) -> str:
         """A project key from a key, a name or a path, or ""."""
         rows = self.store.run("select key from project where key = ? or lower(name) = lower(?)", (word, word))
-        if len(rows) == 1:
-            return self.resolve(rows[0]["key"])
+        found = {self.resolve(row["key"]) for row in rows}
+        if len(found) == 1:  # one project, perhaps under an old and a renamed key
+            return found.pop()
         if os.path.exists(word):
             return self.resolve(describe(word)[0])
         return ""
