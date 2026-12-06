@@ -27,14 +27,14 @@ Claude Code  ──▶  Almnc (127.0.0.1)  ──▶  api.anthropic.com
 Python 3.13 or newer and Claude Code are the only requirements.
 
 ```bash
-# the repository is private: clone it with your own GitHub login, then
-git clone https://github.com/ostracn/almnc && cd almnc
-pip install -e .
+pip install almnc
 ```
 
-The install is editable, so `git pull` in that folder is the update. A wheel is
-also attached to every [release](https://github.com/ostracn/almnc/releases).
-Then check the setup:
+If you installed the earlier `getalmnc` (a clone or a release wheel), run
+`pip uninstall getalmnc` first: both own the same files, so removing it
+afterwards deletes what `almnc` runs from. `pip install -U almnc` is the update. Nothing else is set up: `almnc` starts
+Claude Code with its memory tools and plugin for that session only, so plain
+`claude` is left as it was. Then check the setup:
 
 ```bash
 almnc doctor
@@ -339,7 +339,7 @@ An optional extra fixes that. It adds a small embedding model that runs on your
 machine (all-MiniLM-L6-v2, about 90 MB, CPU only):
 
 ```bash
-pip install "getalmnc[semantic] @ git+https://github.com/ostracn/almnc"
+pip install "almnc[semantic]"
 almnc semantic install
 ```
 
@@ -1101,7 +1101,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `almnc cloud send` | Show that packet, ask, then start a Claude Code cloud session from it (`--conversation ID`, `--yes`) |
 | `almnc cloud watchdog` | The setup steps and the prompt for the scheduled task of the [automatic hand-off](#automatic-hand-off) |
 | `almnc cloud status` | Whether the automatic hand-off is on, its last heartbeat, and any takeover branch on origin |
-| `almnc semantic install` | Download the model for search by meaning (needs `getalmnc[semantic]`) |
+| `almnc semantic install` | Download the model for search by meaning (needs `almnc[semantic]`) |
 | `almnc semantic status` | Whether the packages and model are there, and how many exchanges have a vector |
 | `almnc semantic index` | Make vectors for every stored exchange that is waiting |
 | `almnc semantic on \| off` | Use the model when it is there, or stay keyword-based |
