@@ -55,7 +55,8 @@ class Worker:
         started = time.time()
         ctx, sent, orig, refusal = self.pipeline.decide(raw, headers, msg.get("kind") or "messages", started,
                                                          recompact=bool(msg.get("recompact")),
-                                                         scope=(str(msg["profile"]), str(msg.get("role") or "")) if msg.get("profile") else None)
+                                                         scope=(str(msg["profile"]), str(msg.get("role") or "")) if msg.get("profile") else None,
+                                                         startup_only=msg.get("layers") == "startup", settings=msg.get("settings"))
         if ctx:
             ctx.stats["login"] = str(msg.get("login") or "main")
             if msg.get("profile"):
