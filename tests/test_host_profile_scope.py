@@ -16,7 +16,7 @@ from getalmnc.worker import Worker  # noqa: E402
 
 
 def body(cwd, skill):
-    return {"model": "claude-sonnet-4-5", "max_tokens": 8, "system": f"Primary working directory: {cwd}", "messages": [
+    return {"model": "claude-sonnet-4-5", "max_tokens": 8, "tools": [{"name": "Skill", "description": "d", "input_schema": {"type": "object"}}], "system": f"Primary working directory: {cwd}", "messages": [
         {"role": "user", "content": "go"},
         {"role": "assistant", "content": [{"type": "tool_use", "id": "t1", "name": "Skill", "input": {"skill": skill}}]},
         {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}]}

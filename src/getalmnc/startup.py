@@ -31,6 +31,9 @@ EXPAND_LIMIT = 20  # most skills ever expanded after the first turn of one conve
 
 
 def _project(ctx) -> str:
+    """Usage is keyed by project, or for a host by working directory, as the host keys it (decision 0002)."""
+    if getattr(ctx, "profile", ""):
+        return ctx.cwd
     return getattr(ctx, "project", "") or ctx.cwd
 
 

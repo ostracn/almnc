@@ -11,10 +11,10 @@ The startup layers decide what to shorten from recent usage. almux records that 
 ## What changes
 
 1. **Protocol.** `rewrite` accepts `role` next to `profile`. Both become `ctx.profile` and `ctx.role` before any layer runs.
-2. **Usage table.** `host_usage(profile, role, project, agent, kind, lane, name, updated)` in almnc.db. After each rewrite that has a profile, every tool use in the request is recorded: the tool, and the skill or agent type it names. This uses the same rules as almux.
+2. **Usage table.** `host_usage(profile, role, project, agent, kind, lane, name, updated)` in almnc.db. After each rewrite that has a profile and is part of a conversation thread, every tool use in the request is recorded: the tool, and the skill or agent type it names. A row is written once (insert or ignore), so a lane counts as recent from when it first used a name. These are almux's rules.
 3. **`library.recently_used`.** With a scope, it counts the last N lanes of `host_usage` for that profile, role, project, agent type and kind. Without one, it reads `library` exactly as before, so `almnc serve` is unchanged.
 4. **Cache keys.** The per-day snapshots (`_daily`) include profile and role when they are set, so one profile's pins never show in another profile's listing.
-5. **Project key.** Both almux and almnc key usage on the request's working directory. almnc uses `ctx.project or ctx.cwd`. For a host call `ctx.project` is empty, so the two match.
+5. **Project key.** With a profile, usage and the per-day snapshots are keyed on the request's working directory, as almux keys them, not on almnc's project key. So two worktrees of one repo stay separate, as they do in almux.
 
 ## Not decided here
 

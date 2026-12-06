@@ -393,7 +393,7 @@ def record_host_usage(store, scope, project, agent, lane, messages) -> None:
                 uses.add((kind, value))
     now = time.time()
     for kind, name in uses:
-        store.run("insert into host_usage values (?, ?, ?, ?, ?, ?, ?, ?) on conflict do update set updated = excluded.updated",
+        store.run("insert or ignore into host_usage values (?, ?, ?, ?, ?, ?, ?, ?)",
                   (*scope, project, agent, kind, lane, name, now))
 
 

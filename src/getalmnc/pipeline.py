@@ -225,10 +225,10 @@ class Pipeline:
             sent, orig = self.rewrite(raw, ctx) if ctx else (raw, None)
         except Exception:  # fail open, whatever went wrong
             sent, orig = raw, None
-        if ctx and ctx.profile and orig and self.memory_store is not None and ctx.kind == "messages":
+        if ctx and ctx.profile and ctx.thread and orig and self.memory_store is not None and ctx.kind == "messages":
             try:  # never allowed to fail the request
                 from . import library
-                library.record_host_usage(self.memory_store, (ctx.profile, ctx.role), ctx.project or ctx.cwd,
+                library.record_host_usage(self.memory_store, (ctx.profile, ctx.role), ctx.cwd,  # keyed as almux keys it
                                           ctx.agent_type if ctx.thread == "sub" else "", ctx.lane, orig["messages"])
             except Exception as error:
                 ctx.stats["host_usage_error"] = repr(error)
