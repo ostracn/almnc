@@ -441,15 +441,44 @@ def run_shell(command, cwd):
 TEST_FILE = re.compile(r"(^|/)(tests?|spec|__tests__)/|(^|/)(test_[^/]*|[^/]*_test\.[^/]+|[^/]*\.(test|spec)\.[^/]+)$", re.I)
 
 
+def main_ref(cwd, new=None):
+    """The main branch, unless the fix itself sits on it (then nothing of it is main's alone)."""
+    for ref in ("origin/HEAD", "origin/main", "main", "master"):
+        if not git_out(cwd, "rev-parse", "--verify", "--quiet", ref + "^{commit}").returncode:
+            if new and not git_out(cwd, "merge-base", "--is-ancestor", new, ref).returncode:
+                return None
+            return ref
+    return None
+
+
+def blob_lines(cwd, rev, path):
+    out = git_out(cwd, "show", f"{rev}:{path}")
+    return None if out.returncode else {l.strip() for l in out.stdout.splitlines() if l.strip()}
+
+
 def removed_test_lines(cwd, start, new):
-    """Lines the fix removed from test files between START and NEW. Only files that the fix's own commits touched
-    count, so test changes that a merge brings in from main are not the fix's; commits on a branch merged in are."""
-    own = set(git_out(cwd, "log", "--no-merges", "--format=", "--name-only", f"{start}..{new}").stdout.split())
-    paths = sorted(p for p in own if TEST_FILE.search(p))
-    if not paths:
-        return []
-    diff = git_out(cwd, "diff", "--no-renames", "-U0", start, new, "--", *paths).stdout.splitlines()
-    return [l[1:].strip() for l in diff if l.startswith("-") and not l.startswith("---") and l[1:].strip()]
+    """Test lines present at START and gone at NEW, in test files the fix's own commits touched. A line or file that
+    main itself also dropped is main's change, not the fix's; commits on any other branch merged in are the fix's."""
+    main = main_ref(cwd, new)
+    own = git_out(cwd, "log", "--no-merges", "--format=", "--name-only", f"{start}..{new}",
+                  *([f"^{main}"] if main else [])).stdout.split()
+    removed = []
+    for path in sorted({p for p in own if TEST_FILE.search(p)}):
+        before = blob_lines(cwd, start, path)
+        if not before:
+            continue
+        after = blob_lines(cwd, new, path) or set()
+        on_main = blob_lines(cwd, main, path) if main else None
+        if on_main is None and main:
+            continue
+        removed += [f"{path}: {l}" for l in sorted(before - after) if on_main is None or l in on_main]
+    return removed
+
+
+def deleted_test_files(cwd, start, new):
+    main = main_ref(cwd, new)
+    gone = git_out(cwd, "diff", "--name-only", "--no-renames", "--diff-filter=D", start, new).stdout.splitlines()
+    return [p for p in gone if TEST_FILE.search(p) and (not main or blob_lines(cwd, main, p) is not None)]
 
 
 def verify_fix(target, base, old, new, cwd):
@@ -478,8 +507,7 @@ def verify_fix(target, base, old, new, cwd):
         shown = git_out(cwd, "show", f"{new}:{path}")
         if shown.returncode or normalized(test["content"]) not in normalized(shown.stdout):
             raise ValueError(f"{test['path']} at {new[:12]} does not contain the inspector's test unchanged.")
-    deleted = [p for p in git_out(cwd, "diff", "--name-only", "--no-renames", "--diff-filter=D", start, new).stdout.splitlines()
-               if TEST_FILE.search(p)]
+    deleted = deleted_test_files(cwd, start, new)
     if deleted:
         raise ValueError("Test files were deleted after the inspection: " + ", ".join(deleted))
     removed = removed_test_lines(cwd, start, new)
