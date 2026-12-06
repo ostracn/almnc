@@ -30,7 +30,9 @@ Python 3.13 or newer and Claude Code are the only requirements.
 pip install almnc
 ```
 
-`pip install -U almnc` is the update. Nothing else is set up: `almnc` starts
+If you installed the earlier `getalmnc` (a clone or a release wheel), run
+`pip uninstall getalmnc` first: both own the same files, so removing it
+afterwards deletes what `almnc` runs from. `pip install -U almnc` is the update. Nothing else is set up: `almnc` starts
 Claude Code with its memory tools and plugin for that session only, so plain
 `claude` is left as it was. Then check the setup:
 

@@ -1,6 +1,6 @@
 """Search by meaning: a small embedding model that runs on this machine.
 
-Optional. `pip install "getalmnc[semantic]"` adds the packages, and `almnc semantic install`
+Optional. `pip install "almnc[semantic]"` adds the packages, and `almnc semantic install`
 downloads the model once (all-MiniLM-L6-v2, about 90 MB, CPU only). That download is the only time
 Almnc contacts a host other than the upstream, and it sends no conversation text. The model is never
 downloaded or loaded unless it is already there: without the packages or the model, or with
