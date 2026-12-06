@@ -684,6 +684,9 @@ def backfill(memory, cfg, project=None, limit=None, dry_run=False, say=print) ->
         if paused_until(state):  # the login or the allowance, not this conversation
             report["stopped"] = f"the API refused a call; paused for {PAUSE_SECONDS // 60} minutes (try again later)"
             break
+        if _login(job) is None:  # every login is out of usage
+            report["stopped"] = "this login is out of usage for now"
+            break
     memory.embed_all()
     if report["stopped"]:
         say("stopped: " + report["stopped"])

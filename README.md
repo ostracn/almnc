@@ -986,9 +986,10 @@ the request log records `account` with the folder name (never a token).
 
 Things to know:
 
-- Almnc only uses a login that is already valid. It never refreshes a token
-  and never writes a credentials file. If the other login's token has expired,
-  start Claude Code once with that account to renew it.
+- Almnc renews a fallback login itself: every 15 minutes, and when it switches,
+  it runs `claude -p ok --model haiku` in that login's folder if its token
+  expires within 30 minutes. That call is billed to the other account, and
+  Claude Code rewrites that folder's credentials file.
 - The prompt cache is per account, so the first request after a switch is a full
   cache write.
 - A switch means the other account's plan is used.
