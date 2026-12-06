@@ -435,6 +435,11 @@ def run_shell(command, cwd):
     return {"command": command, "exit": done.returncode, "output": (done.stdout + done.stderr)[-2000:]}
 
 
+TEST_FILE = re.compile(r"test|spec", re.I)
+# A test switched off after the inspection proves nothing: refuse added skip, xfail, focus or todo markers.
+SKIP = re.compile(r"\b(skip\w*|xfail|xit|xdescribe|xtest|todo|pending)\b|\.only\s*\(|#\[ignore", re.I)
+
+
 def verify_fix(target, base, old, new, cwd):
     """Accept a fix without a second inspection: the failing verdict's tests are in NEW unchanged and pass, the whole
     suite passes, and no test file was deleted since the inspected head."""
@@ -452,9 +457,17 @@ def verify_fix(target, base, old, new, cwd):
     if git_out(cwd, "merge-base", "--is-ancestor", old, new).returncode:
         raise ValueError(new[:12] + " does not build on the inspected head " + old[:12] + ".")
     deleted = [p for p in git_out(cwd, "diff", "--name-only", "--no-renames", "--diff-filter=D", old, new).stdout.splitlines()
-               if re.search(r"(^|/)(tests?|spec|__tests__)/|test", p, re.I)]
+               if TEST_FILE.search(p)]
     if deleted:
         raise ValueError("Test files were deleted after the inspection: " + ", ".join(deleted))
+    paths = [p for p in git_out(cwd, "diff", "--name-only", old, new).stdout.splitlines() if TEST_FILE.search(p)]
+    paths += [slashed(f["test"]["path"]) for f in report["findings"]]
+    if paths:
+        added = [l[1:] for l in git_out(cwd, "diff", "-U0", old, new, "--", *sorted(set(paths))).stdout.splitlines()
+                 if l.startswith("+") and not l.startswith("+++")]
+        marked = [l.strip() for l in added if SKIP.search(l)]
+        if marked:
+            raise ValueError("Tests were skipped or narrowed after the inspection: " + "; ".join(marked[:5]))
     for finding in report["findings"]:
         test = finding["test"]
         shown = git_out(cwd, "show", f"{new}:{slashed(test['path'])}")

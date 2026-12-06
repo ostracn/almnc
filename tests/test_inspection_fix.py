@@ -123,6 +123,28 @@ class InspectFix(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Check out"):
             self.fix(fixed)
 
+    def test_fix_refused_when_the_inspector_test_is_skipped(self):
+        method = "    def test_add(self):\n        from calc import add\n        self.assertEqual(add(2, 2), 4)\n"
+        test = {"path": "tests/test_add.py", "content": method, "command": f'"{sys.executable}" -m unittest tests.test_add'}
+        self.save(self.report(test=test))
+        self.write("tests/__init__.py", "")
+        self.write("tests/test_add.py", "import sys, unittest\nsys.path.insert(0, '.')\n\n\nclass T(unittest.TestCase):\n"
+                   "    @unittest.skip('later')\n" + method)
+        skipped = self.commit("add the inspector test, skipped; calc still broken")
+        with self.assertRaises(ValueError):
+            self.fix(skipped)
+
+    def test_fix_refused_when_a_spec_file_was_deleted(self):
+        self.write("src/app.spec.js", "it('works', () => {})\n")
+        self.head = self.commit("pr adds a spec")
+        self.save(self.report())
+        self.write("tests/test_add.py", TEST)
+        self.write("calc.py", "def add(a, b):\n    return a + b\n")
+        os.remove(Path(self.repo) / "src/app.spec.js")
+        dropped = self.commit("fix, and drop the spec")
+        with self.assertRaisesRegex(ValueError, "deleted"):
+            self.fix(dropped)
+
     def test_fix_needs_a_failing_verdict_for_the_inspected_head(self):
         with self.assertRaises(OSError):
             self.fix(self.head)
