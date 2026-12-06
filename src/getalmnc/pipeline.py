@@ -248,7 +248,7 @@ class Pipeline:
             except Exception as error:
                 ctx.stats["host_usage_error"] = repr(error)
         try:
-            tokens = self.too_long(ctx, orig)
+            tokens = 0 if ctx.startup_only else self.too_long(ctx, orig)  # compaction does not run for a startup-only host
         except Exception:  # fail open
             tokens = 0
         if not tokens:
