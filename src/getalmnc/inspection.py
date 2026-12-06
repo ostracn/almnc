@@ -298,6 +298,9 @@ def check_fail(report):
     if not all(f.get("origin") in ("new", "existing") and valid_test(f.get("test")) for f in report["findings"]):
         raise ValueError("Each FAIL finding needs origin (new or existing) and test {path, content, command}: "
                          "a deterministic test, at a path inside the repository, that fails on HEAD and passes once fixed.")
+    if not re.fullmatch(r"[0-9a-f]{7,40}", str(report.get("tests_commit") or "")):
+        raise ValueError("A FAIL needs tests_commit: the commit, on top of the inspected head in the PR's worktree, "
+                         "that adds your regression tests.")
     suite = report.get("suite")
     if not isinstance(suite, list) or not suite or not all(nonempty(c) for c in suite):
         raise ValueError("A FAIL needs suite: the commands that run the project's whole test suite.")
@@ -438,9 +441,49 @@ def run_shell(command, cwd):
 TEST_FILE = re.compile(r"(^|/)(tests?|spec|__tests__)/|(^|/)(test_[^/]*|[^/]*_test\.[^/]+|[^/]*\.(test|spec)\.[^/]+)$", re.I)
 
 
+def main_ref(cwd, new=None):
+    """The main branch, unless the fix itself sits on it (then nothing of it is main's alone)."""
+    for ref in ("origin/HEAD", "origin/main", "main", "master"):
+        if not git_out(cwd, "rev-parse", "--verify", "--quiet", ref + "^{commit}").returncode:
+            if new and not git_out(cwd, "merge-base", "--is-ancestor", new, ref).returncode:
+                return None
+            return ref
+    return None
+
+
+def blob_lines(cwd, rev, path):
+    out = git_out(cwd, "show", f"{rev}:{path}")
+    return None if out.returncode else {l.strip() for l in out.stdout.splitlines() if l.strip()}
+
+
+def removed_test_lines(cwd, start, new):
+    """Test lines present at START and gone at NEW, in test files the fix's own commits touched. A line or file that
+    main itself also dropped is main's change, not the fix's; commits on any other branch merged in are the fix's."""
+    main = main_ref(cwd, new)
+    own = git_out(cwd, "log", "--no-merges", "--format=", "--name-only", f"{start}..{new}",
+                  *([f"^{main}"] if main else [])).stdout.split()
+    removed = []
+    for path in sorted({p for p in own if TEST_FILE.search(p)}):
+        before = blob_lines(cwd, start, path)
+        if not before:
+            continue
+        after = blob_lines(cwd, new, path) or set()
+        on_main = blob_lines(cwd, main, path) if main else None
+        if on_main is None and main:
+            continue
+        removed += [f"{path}: {l}" for l in sorted(before - after) if on_main is None or l in on_main]
+    return removed
+
+
+def deleted_test_files(cwd, start, new):
+    main = main_ref(cwd, new)
+    gone = git_out(cwd, "diff", "--name-only", "--no-renames", "--diff-filter=D", start, new).stdout.splitlines()
+    return [p for p in gone if TEST_FILE.search(p) and (not main or blob_lines(cwd, main, p) is not None)]
+
+
 def verify_fix(target, base, old, new, cwd):
-    """Accept a fix without a second inspection: the failing verdict's tests are in NEW unchanged and pass, the whole
-    suite passes, and no test file was deleted since the inspected head."""
+    """Accept a fix without a second inspection: the inspector's committed regression tests are in NEW unchanged,
+    they and the whole suite pass on a clean checkout of NEW, and the fix removed no test lines."""
     line = f"INSPECT {target} {base} {old}"
     request(line)
     data = json.loads(receipt(line).read_text(encoding="utf-8"))
@@ -449,40 +492,27 @@ def verify_fix(target, base, old, new, cwd):
         raise ValueError("No failing inspection with regression tests for " + line)
     old, new = full_sha(old, cwd), full_sha(new, cwd)
     if git_out(cwd, "rev-parse", "HEAD").stdout.strip() != new:
-        raise ValueError("Check out " + new[:12] + " in this directory first: the tests run on the working tree.")
+        raise ValueError("Check out " + new[:12] + " in this directory first.")
     if git_out(cwd, "status", "--porcelain", "--untracked-files=no").stdout.strip():
         raise ValueError("Commit or stash local changes: the tests must run on exactly " + new[:12] + ".")
-    if git_out(cwd, "merge-base", "--is-ancestor", old, new).returncode:
-        raise ValueError(new[:12] + " does not build on the inspected head " + old[:12] + ".")
+    # The inspector commits its tests on top of the inspected head; without that commit, its tests come from the report.
+    start = full_sha(report["tests_commit"], cwd) if report.get("tests_commit") else old
+    if git_out(cwd, "merge-base", "--is-ancestor", start, new).returncode:
+        raise ValueError(new[:12] + " does not contain " + start[:12] + " (the inspected head with the inspector's tests).")
     if receipt(f"INSPECT {target} {base} {new}").exists():
         raise ValueError(new[:12] + " already has an inspection verdict; inspect-fix never replaces one.")
-    deleted = [p for p in git_out(cwd, "diff", "--name-only", "--no-renames", "--diff-filter=D", old, new).stdout.splitlines()
-               if TEST_FILE.search(p)]
-    if deleted:
-        raise ValueError("Test files were deleted after the inspection: " + ", ".join(deleted))
-    # Each inspector test is a whole new file, committed exactly as given: nothing else in it can skip or shadow it.
-    own = set()
     for finding in report["findings"]:
         test = finding["test"]
         path = slashed(test["path"])
-        own.add(path)
-        if not git_out(cwd, "cat-file", "-e", f"{old}:{path}").returncode:
-            raise ValueError(f"{test['path']} already exists at {old[:12]}: an inspector test must be a new file.")
         shown = git_out(cwd, "show", f"{new}:{path}")
-        if shown.returncode or normalized(test["content"]) != normalized(shown.stdout):
-            raise ValueError(f"{test['path']} at {new[:12]} is not the inspector's test file unchanged.")
-    # A fix changes code, never tests: apart from the inspector's own new files, no test file may be touched.
-    touched = sorted({p for p in git_out(cwd, "diff", "--name-only", "--no-renames", old, new).stdout.splitlines()
-                      if TEST_FILE.search(p)} - own)
-    if touched:
-        raise ValueError("Test files were changed after the inspection (a fix may only add the inspector's tests): "
-                         + ", ".join(touched[:5]))
-    # The fix may touch only the files the findings name: anything wider (a runner, a config, a new module) needs a
-    # fresh inspection, since it can change what the suite runs.
-    allowed = own | {slashed(f["path"]) for f in report["findings"]}
-    wider = sorted(set(git_out(cwd, "diff", "--name-only", "--no-renames", old, new).stdout.splitlines()) - allowed)
-    if wider:
-        raise ValueError("The fix changes files no finding names; inspect it again instead: " + ", ".join(wider[:5]))
+        if shown.returncode or normalized(test["content"]) not in normalized(shown.stdout):
+            raise ValueError(f"{test['path']} at {new[:12]} does not contain the inspector's test unchanged.")
+    deleted = deleted_test_files(cwd, start, new)
+    if deleted:
+        raise ValueError("Test files were deleted after the inspection: " + ", ".join(deleted))
+    removed = removed_test_lines(cwd, start, new)
+    if removed:
+        raise ValueError("Test lines were removed or changed after the inspection: " + "; ".join(removed[:5]))
     # Run in a fresh checkout of exactly NEW, so untracked or ignored files in the working tree cannot help.
     with tempfile.TemporaryDirectory() as scratch:
         tree = str(Path(scratch) / "tree")

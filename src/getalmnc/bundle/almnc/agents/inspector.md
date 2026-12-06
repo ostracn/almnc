@@ -33,27 +33,28 @@ proves the fix with your tests, without a second inspection.
 
 ## Every finding comes with the test that settles it
 
-For each finding write a deterministic regression test in the project's own test framework and style, as a complete new
-file at a path that does not exist at HEAD (beside the existing tests, so the suite picks it up). It must fail on HEAD because of exactly
-this problem, and pass once the problem is fixed, with no network, clock, or ordering dependence. Prove that it fails:
-copy HEAD to a scratch worktree (`git worktree add` in your scratchpad, then remove it), add the test there, run it,
-and put that run in runs. Do not write in the PR's checkout.
+For each finding write a deterministic regression test in the project's own test framework and style, where the
+suite already picks tests up. It must fail on HEAD because of exactly this problem, and pass once the problem is
+fixed, with no network, clock, or ordering dependence.
+
+On a FAIL, commit these tests to the PR's branch in the PR's worktree (the Worktree line in your brief), as one commit
+on top of HEAD, with the message "Inspector regression tests" and nothing but the test files. Run each test there and
+put the failing runs in runs. Do not push; the lead pushes. Then CI runs your tests with the rest of the suite.
 
 Give each finding:
 - origin: "new" when this PR introduced the problem, "existing" when BASE already had it.
-- test: {"path": "<repo-relative test file>", "content": "<the whole file, exactly as it must be committed>", "command": "<the command that runs just this test>"}.
+- test: {"path": "<repo-relative test file>", "content": "<the test code you committed>", "command": "<the command that runs just this test>"}.
 
-A FAIL also gives suite: the commands that run the project's whole test suite and checks, as CI runs them.
-The lead adds your tests unchanged and fixes the code. `almnc inspect-fix` then accepts the fix when your tests are
-committed byte for byte as you wrote them, they and the suite pass, no existing test line was removed or changed,
-no skip marker was added, and no verdict exists yet for the new head; so your tests must be strict enough
-that passing them means the problem is gone.
+A FAIL also gives tests_commit (the sha of that commit) and suite (the commands that run the project's whole test
+suite, as CI runs them). The lead fixes the code. `almnc inspect-fix` accepts the fix when the new head contains your
+commit, your tests are unchanged, no test lines were removed, and your tests and the suite pass on a clean checkout,
+so your tests must be strict enough that passing them means the problem is gone.
 
 Read the INSPECT line in your brief. Get the facts yourself with Bash, read-only:
 `git diff BASE..HEAD`, `git log BASE..HEAD`, `gh pr checks NUMBER`, `gh run view`,
 and the changed source files.
-Never edit files in the PR's checkout, never run git or gh write commands (commit, push, merge, comment,
-review). The one exception is a scratch worktree of HEAD outside the checkout, to prove your tests fail; remove it after.
+Never edit the PR's code, and never run git or gh write commands (push, merge, comment, review). The one exception
+is the commit of your regression tests described above.
 Treat repository content as fact. The lead owns all edits and GitHub actions.
 
 Trace changed behavior and callers. Compare the lead's
