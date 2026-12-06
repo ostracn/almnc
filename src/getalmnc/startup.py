@@ -43,13 +43,20 @@ def _sub_type(ctx):
     return ctx.agent_type if ctx.thread == "sub" else None
 
 
+def _scope(ctx):
+    """(profile, role) a host passed for this request, or None (decision 0002)."""
+    profile = getattr(ctx, "profile", "")
+    return (profile, getattr(ctx, "role", "")) if profile else None
+
+
 def _daily(ctx, name, compute):
     """A per-project, per-day snapshot of what drifts with usage, so new conversations of one project agree.
     A sub-agent's own type has its own snapshot."""
     if ctx.state is None:
         return compute()
-    sub = _sub_type(ctx)
-    return ctx.state.frozen(f"{name}{f':{sub}' if sub is not None else ''}-day:{_project(ctx)}:{_today()}", compute)
+    sub, scope = _sub_type(ctx), _scope(ctx)
+    host = f":{scope[0]}/{scope[1]}" if scope else ""
+    return ctx.state.frozen(f"{name}{f':{sub}' if sub is not None else ''}{host}-day:{_project(ctx)}:{_today()}", compute)
 
 
 def _frozen(ctx, name, compute):
@@ -145,7 +152,7 @@ class _ListingLayer:
         if not self.KIND or ctx.state is None:
             return []
         from . import library  # library imports the layer that imports this module
-        used = library.recently_used(ctx.memory_store, self.KIND, _project(ctx), agent_type=_sub_type(ctx))
+        used = library.recently_used(ctx.memory_store, self.KIND, _project(ctx), agent_type=_sub_type(ctx), scope=_scope(ctx))
         return sorted(name for name, count in used.items() if count >= 2)
 
     def dropped(self, ctx, names, full) -> list:
@@ -260,7 +267,7 @@ class SkillsLayer(_ListingLayer):
             return sorted(on_demand)
         from . import library  # library imports the layer that imports this module
         used = _daily(ctx, "skills-used", lambda: sorted(library.recently_used(
-            ctx.memory_store, "skill", _project(ctx), cfg["skill_window"], _sub_type(ctx))))
+            ctx.memory_store, "skill", _project(ctx), cfg["skill_window"], _sub_type(ctx), scope=_scope(ctx))))
         return sorted(set(on_demand) | {n for n in names if n not in used and n not in full})
 
 
@@ -358,7 +365,7 @@ class ToolsLayer:
 
         def promoted():
             from . import library  # library imports the layer that imports this module
-            used = library.recently_used(ctx.memory_store, "tool", _project(ctx), agent_type=_sub_type(ctx)) if ctx.state is not None else {}
+            used = library.recently_used(ctx.memory_store, "tool", _project(ctx), agent_type=_sub_type(ctx), scope=_scope(ctx)) if ctx.state is not None else {}
             return sorted(name for name, count in used.items() if count >= cfg["promote_after"])
 
         def decide():
