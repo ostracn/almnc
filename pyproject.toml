@@ -26,8 +26,8 @@ classifiers = [
 semantic = ["onnxruntime", "tokenizers", "numpy", "huggingface_hub"]
 
 [project.urls]
-Homepage = "https://github.com/ostrakn/almnc"
-Issues = "https://github.com/ostrakn/almnc/issues"
+Homepage = "https://github.com/ostracn/almnc"
+Issues = "https://github.com/ostracn/almnc/issues"
 
 [project.scripts]
 almnc = "getalmnc.cli:main"
