@@ -59,7 +59,7 @@ class InspectFix(unittest.TestCase):
     def save(self, report):
         path = self.insp.receipt(report["request"])
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"agent": "a1", "report": report}), encoding="utf-8")
+        path.write_text(json.dumps({"agent": "a1", "session": "sess-9", "report": report}), encoding="utf-8")
 
     def fix(self, new):
         return self.insp.verify_fix(TARGET, self.base, self.head, new, cwd=self.repo)
@@ -87,7 +87,15 @@ class InspectFix(unittest.TestCase):
             self.fix(loosened)
         self.write("tests/test_add.py", "# regression\n" + TEST)
         fixed = self.commit("restore the test")
-        passed = self.fix(fixed)
+        filed = []
+        original = self.insp.file_layers
+        self.insp.file_layers = lambda *a: filed.append(a)
+        try:
+            passed = self.fix(fixed)
+        finally:
+            self.insp.file_layers = original
+        # The accepted fix files a PASS in the memory layers for the new head, under the inspected session.
+        self.assertEqual([(e["session_id"], r["verdict"], sha) for e, r, sha, *_ in filed], [("sess-9", "PASS", fixed)])
         self.assertEqual((passed["verdict"], passed["basis"]), ("PASS", "regression-tests"))
         self.assertEqual(self.insp.saved(f"INSPECT {TARGET} {self.base} {fixed}")["report"]["fixes"],
                          f"INSPECT {TARGET} {self.base} {self.head}")
@@ -106,6 +114,12 @@ class InspectFix(unittest.TestCase):
         dropped = self.commit("drop a test")
         with self.assertRaisesRegex(ValueError, "deleted"):
             self.fix(dropped)
+        git(self.repo, "reset", "-q", "--hard", fixed)
+        os.makedirs(Path(self.repo) / "notes")
+        git(self.repo, "mv", "tests/test_old.py", "notes/old.txt")
+        moved = self.commit("move a test out of the suite")
+        with self.assertRaisesRegex(ValueError, "deleted"):
+            self.fix(moved)
         with self.assertRaisesRegex(ValueError, "Check out"):
             self.fix(fixed)
 

@@ -384,7 +384,7 @@ def record(event, line, text):
         if not any(same_file(source, path, roots) for source in report["sources"] for path in changed):
             raise ValueError("No source read in this review matches the changed files of the PR.")
     files = sorted({repo_relative(finding["path"], root) or slashed(finding["path"]) for finding in findings})
-    data = {"agent": event["agent_id"], "report": report}
+    data = {"agent": event["agent_id"], "session": event.get("session_id") or "", "report": report}
     path = receipt(line)
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, delete=False) as f:
@@ -451,7 +451,7 @@ def verify_fix(target, base, old, new, cwd):
         raise ValueError("Commit or stash local changes: the tests must run on exactly " + new[:12] + ".")
     if git_out(cwd, "merge-base", "--is-ancestor", old, new).returncode:
         raise ValueError(new[:12] + " does not build on the inspected head " + old[:12] + ".")
-    deleted = [p for p in git_out(cwd, "diff", "--name-only", "--diff-filter=D", old, new).stdout.splitlines()
+    deleted = [p for p in git_out(cwd, "diff", "--name-only", "--no-renames", "--diff-filter=D", old, new).stdout.splitlines()
                if re.search(r"(^|/)(tests?|spec|__tests__)/|test", p, re.I)]
     if deleted:
         raise ValueError("Test files were deleted after the inspection: " + ", ".join(deleted))
@@ -475,6 +475,11 @@ def verify_fix(target, base, old, new, cwd):
     folder.mkdir(parents=True, exist_ok=True)
     (folder / new).write_text(json.dumps({"count": 1, "verdict": "PASS", "findings_files": [], "agent": data.get("agent")}),
                               encoding="utf-8")
+    # Like an inspector PASS, this moves the builders' work for the new head out of the build layer into memory.
+    try:
+        file_layers({"session_id": data.get("session") or ""}, passed, new, base, cwd)
+    except Exception as exc:
+        print(f"verdict not filed in memory: {exc}", file=sys.stderr)
     return passed
 
 
