@@ -1532,7 +1532,7 @@ class MemoryLayer:
 
     @staticmethod
     def _model(ctx, orig) -> str:
-        """The model that really answered, after routing."""
+        """The model that really answered, after any rewrite."""
         return str((getattr(ctx, "after", None) or orig).get("model") or "").lower()
 
     def _review(self, ctx, orig, reply):

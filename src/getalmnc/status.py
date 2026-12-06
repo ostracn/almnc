@@ -12,6 +12,7 @@ status). A small model may refine a status when it writes the summary (see
 summarize.py): its value replaces the rule's, except that a rule-made `decision`
 or `superseded` is never downgraded.
 """
+import hashlib
 import re
 import time
 
@@ -53,17 +54,52 @@ def _ends_on_question(group) -> bool:
     return False
 
 
+# Text that Claude Code puts in a user message and the person did not type.
+NOT_TYPED = ("[Request interrupted", "<command-", "<local-command-", "<bash-", "Caveat: The messages below")
+FAILED = re.compile(
+    r"\b(still (fails?|failing|broken|wrong|not working|doesn'?t work|getting)|(didn'?t|did not) work"
+    r"|that'?s (wrong|incorrect|not (right|it))|try again|same (error|problem|failure)|you broke|broke it|failed again)\b")
+QUESTION = re.compile(r"^\W*(what|why|how|where|which|who|when|does|do|is|are|can|could|explain|summari[sz]e|list|show|tell me|"
+                      r"describe|define|git (status|log|diff)|run|print|rename|format|convert|translate|read|look up|find|open)\b")
+CONTINUE = re.compile(r"^\W*((yes|yep|ok(ay)?|sure|please|thanks?)\W+)*(yes|yep|ok(ay)?|sure|go (on|ahead)|continue|proceed|do it|sounds good|thanks?|thank you|lgtm|keep going)\W*$")
+FENCED = re.compile(r"```.*?(```|$)", re.S)
+PASTED = re.compile(r'(?m)^[ \t]*(File "|at |\d{4}-\d\d-\d\d|\[?(INFO|WARN|ERROR|DEBUG)).*$')
+
+
+def handwritten(text: str) -> str:
+    """The part of a request the person wrote by hand: no fenced blocks, no pasted traces or logs, cut short."""
+    return PASTED.sub("", FENCED.sub("", text))[:600].lower().strip()
+
+
+def failed(text: str) -> bool:
+    """True when the person says an earlier attempt went wrong. A question that mentions a failure does not count."""
+    mine = handwritten(text)
+    return bool(FAILED.search(mine)) and not QUESTION.match(mine)
+
+
+def person_text(msg) -> str:
+    """What the person typed in a user message: like `human_text`, and without text Claude Code made up."""
+    return "\n".join(p for p in rq.typed_parts(msg) if p.strip() and not p.lstrip().startswith(NOT_TYPED)).strip()
+
+
+def person_turns(messages) -> list:
+    return [i for i, m in enumerate(messages) if isinstance(m, dict) and person_text(m)]
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:8]
+
+
+
 def rule(group, following=None, newest=False) -> str:
     """The status the rules give one exchange. `following` is the next human message's text, if there is one."""
-    from . import routing  # routing imports memory, which imports this module
-
-    typed = routing.person_text(group[0])
-    mine = routing.handwritten(typed)
-    if DECISION.search(mine) and not routing.QUESTION.match(mine):  # "why does it always fail?" sets no rule
+    typed = person_text(group[0])
+    mine = handwritten(typed)
+    if DECISION.search(mine) and not QUESTION.match(mine):  # "why does it always fail?" sets no rule
         return "decision"
-    if following and routing.failed(following):
+    if following and failed(following):
         return "superseded"
-    if not typed or ((routing.CONTINUE.match(mine) or mine == "/context") and not _tools(group)):
+    if not typed or ((CONTINUE.match(mine) or mine == "/context") and not _tools(group)):
         return "noise"
     if newest and group[-1].get("role") == "assistant":
         blocks = [b for b in rq.blocks(group[-1]) if b.get("type") not in ("thinking", "redacted_thinking")]

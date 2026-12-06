@@ -94,7 +94,7 @@ class Keepalive:
             if not ttls:
                 return self.drop(ctx.lane)
             entry = Entry(ctx.lane, sent, dict(headers), path, ttls, self.clock())
-            entry.session, entry.model = ctx.session, parsed.get("model") or ctx.model  # the model routing sent, which the ping reads
+            entry.session, entry.model = ctx.session, parsed.get("model") or ctx.model  # the model the request went out with, which the ping reads
             with self.lock:
                 self.drop(ctx.lane)
                 while len(self.lanes) >= limit:

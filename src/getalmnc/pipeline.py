@@ -61,7 +61,7 @@ class Ctx:
         self.stats = {}
         self.beta = ""  # an anthropic-beta value a layer needs on the request, added to the client's own
         self.cold = False  # the cache this request would have read has expired (see Proxy.rewrite)
-        self.recompact = ""  # "ask": routing will rewrite the cached prefix, so compact as on a cold return; "on": doing so
+        self.recompact = ""  # "on": compact as on a cold return
         self.after = None  # the rewritten body, when a layer changed it
         self.orig = None  # the body as Claude Code sent it, for layers that decide from the whole history
 
@@ -203,10 +203,6 @@ class Pipeline:
         try:
             for layer in layers:
                 layer.transform(work, ctx)
-            if ctx.recompact == "ask":  # compaction runs before routing: run them all again, compacting this time
-                ctx.recompact, work = "on", json.loads(raw)
-                for layer in layers:
-                    layer.transform(work, ctx)
             if work == orig:
                 return raw, orig
             sent = rq.dumps(work)

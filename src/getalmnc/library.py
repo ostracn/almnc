@@ -22,8 +22,7 @@ from . import config
 from . import request as rq
 from .match import STOP, tokens
 from .memory import QUOTED, _first_line, clean, exchange, redact
-from .routing import handwritten
-from .status import _ends_on_question
+from .status import _ends_on_question, handwritten
 
 SCHEMA = """
 create table if not exists library (

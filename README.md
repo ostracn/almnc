@@ -464,144 +464,7 @@ On top of that, Almnc trims old tool results so a long turn stays small:
 
 Only tool results are changed; tool calls, thinking and your messages are not.
 
-### 4. Choosing the model for you
-
-You should not have to pick a model by hand. With routing on, Almnc picks one
-for each prompt and sets a fitting effort level:
-
-| Prompt | Model (setting) | Effort |
-|---|---|---|
-| Simple, basic: a lookup, a summary, a rename, a one-step command | `small`, Haiku | medium |
-| Coding: write, change or fix code | `medium`, Sonnet | medium |
-| Too complex, or it failed: design, an audit, a hard bug, work across many files, "that is still broken" | `large`, Opus | low |
-
-Effort is set only on requests where Claude Code already sends one. Set a tier's
-effort to `""` (`routing.effort`) to keep whatever Claude Code sends for it.
-
-It is off until you turn it on:
-
-```bash
-almnc config set routing.mode all        # or: subagents
-```
-
-- `off` changes nothing. Not one byte of any request.
-- `subagents` routes only the sub-agents Claude Code starts. Your own model stays as you set it.
-- `all` routes the main conversation too.
-
-The rules are a short table in `routing.py`. A thread's model is chosen once, on
-the first request Almnc sees of it, and never changes after that: not for a later
-turn the rules call hard or simple, and not after a failure. The first request is
-judged from its length, its wording and the files it names, read from what you typed
-(pasted logs, stack traces and code blocks are not taken as a sign of a hard job or a
-failure). A request with no sign of being easy or hard, such as a "why" question, a
-short follow-up or text that is not English, keeps the model you were on, and so does
-one that says the last answer was wrong. Fast-mode requests (`speed`) are never routed. With `routing.classifier` set to
-`"model"`, the turns the rules are unsure about are settled by one small-model
-call. It adds a short wait (each network step gives up after 2 seconds) to that turn and uses a little of
-your allowance. It shares the daily cap on small-model calls with the summaries
-(`memory.daily_calls`) and is not turned off by `memory.summary_model`.
-If the call fails, the rules decide.
-
-**Sub-agents.** A sub-agent prompt may start with `Difficulty: simple`, `standard`
-or `hard`; Almnc reads that line, or classifies the task by its rules when there
-is none, and picks the sub-agent's model. It no longer asks the model to write the
-line, since an agent's own file usually sets its model. An agent file may also set
-`effort:`, which is the sub-agent's starting effort.
-A sub-agent keeps that model to the end. A sub-agent whose own definition names a model other than its parent's
-keeps exactly that model: neither the `Difficulty:` line nor its task moves it up or
-down (only a request too large for that model's window moves up). Routing never takes
-any other sub-agent below the model it inherited from its parent: a sub-agent that
-starts on Opus stays on Opus for a simple task. Set `routing.route_inherited` to
-`true` to let a sub-agent that only inherited its parent's model (same model as the
-parent) be routed down by difficulty. Almnc cannot tell an agent defined on the
-same model as its parent from one that inherited it, so it counts both as inherited.
-`almnc route pin` beats all of this. Forks always stay on their
-parent's model. Without that line, a task that
-asks for no coding and no hard job keeps the model Claude Code chose for it,
-whatever the agent's type, except that a sub-agent which only inherited an Opus
-parent starts on Sonnet instead.
-
-**Why the model never moves.** Anthropic's prompt cache belongs to one model. If a
-conversation moved to another model, the whole history would be written into that
-model's cache again, at the cache-write price, and the old cache would go cold. So
-each thread's choice is stored on its first request and reused for every request
-after it, except after a refused request, when the thread uses your own model. When
-a tier cannot be used (refused, or the request does not fit its window), the thread
-stays on the model Claude Code sent, with that model's own effort. Compaction
-(above) keeps the history small.
-
-**Your own choice wins.** If a request names a model other than the three in
-`routing.models`, Almnc leaves it alone, and `almnc route status` names
-that model. If it is the model you normally use, routing does nothing until it
-is in the table: `almnc config set routing.models.large <model id>`, and give
-`routing.windows` its context window. To keep a project on one tier:
-
-```bash
-almnc route pin large      # until `almnc route pin off`
-almnc route status         # mode, project, pin, and the last 10 decisions
-```
-
-A pin belongs to a project. Both commands print the project key they used. The
-proxy works out a conversation's project from the files it touches, so if that
-differs from the folder you pinned in, the pin does not apply.
-
-**If the upstream refuses a routed request** (an unknown or unavailable model,
-an unsupported field), Almnc sends the request again without the model
-change. If that one is accepted, it marks the tier unavailable for an hour and
-shows it in `almnc route status`; if it fails too, or is only overloaded,
-nothing is marked. The rest of that turn goes out as Claude Code sent it, which
-can change the effort on the same model and so rewrites that turn's cache. The
-request is never dropped.
-
-**Audit it.** `almnc route status` lists each decision with its reason, the
-estimated cost of staying and of switching, and whether it was applied.
-`almnc status` also shows usage for the last 5 and 24 hours (requests, input,
-cache write, cache read and output tokens, as raw counts: there is no price
-weighting, since a plan counts usage its own way), the cold returns of each
-period (a request that came back after a pause longer than the shortest cache
-life it asked for) with the cache tokens they wrote, that as a share of the
-period's cache writes plus input, how many Almnc compacted
-(`compaction`) and the estimated tokens that saved, and a cache line:
-the share of input read from cache and the cache lives Claude Code asked for. `almnc report --json`
-carries the same under `meter`. The log records `cache` and `idle` per request.
-
-`almnc report` has one line on the prompt library for the last 24 hours:
-entries written and notes shown to the model (the log records a `library`
-record per entry written, and `library` on a request that got a note).
-
-`almnc report` also says, for the last 24 hours, how many new conversations
-started in a project that had an earlier one, where their prompts first differed
-from the previous one's (the tool, system block or message block, top three), and
-how many were simply cold (over an hour apart, or another login). The log records
-this as `prefix` on each conversation's first request: `diverge_at`, `index`,
-`tokens_before`, `tokens_after`, `since_project` and `same_account`. Only hashes
-of the blocks and a 12-character hash of the login are kept, and nothing is changed
-in the request.
-
-`almnc report` and `almnc status` add requests per tier, moves made, and
-tokens per model, read from the replies'
-own `usage`. The request log also records the model that really answered.
-
-`almnc report` also lists the sub-agents of the latest conversation, so you
-can see which model did which task. It prints one line per sub-agent thread:
-its type, the model, requests, input plus cache tokens, output tokens, and the
-first 80 characters of its task:
-
-```
-Agents in the latest session:
-  Explore                  claude-haiku-5-5           4 req, in    52,310, out   1,204  Find where the retry helper is defined
-  general-purpose          claude-opus-4-7           12 req, in   410,880, out  18,433  Implement the retry change in sync.py
-Warning: Opus used for building: general-purpose
-```
-
-A warning follows when more than four sub-agent threads were active at the
-same time, or when an Opus sub-agent whose type is not an audit, plan or
-review one was given a task that says "build", "implement" or "write the
-code". For this the log records `agent_type` on each sub-agent request and
-`task` on the first request of a sub-agent thread: its first 80 characters
-with secrets taken out, never more.
-
-### 5. Working rules for each model
+### 4. Working rules for each model
 
 **Lean changes.** Every thread, on any model, first gets Almnc's own rules for a minimal
 change (`startup.lean_rules`, on by default): scope the job first, take the first option that fully
@@ -615,7 +478,7 @@ per session and nothing after.
 
 Every conversation thread gets a short set of working rules added to the end
 of its system prompt. The text depends on the model the request is sent with,
-after routing. The main thread and its forks get one shared sheet, `lead.md`
+after any rewrite. The main thread and its forks get one shared sheet, `lead.md`
 (about 500 words), plus the skills rules, whatever the model (a fork shares
 its parent's cached prefix, so it gets the same text). A sub-agent does one job and never hands
 over, merges or briefs anyone, so it gets only `agent.md` (about 200 words),
@@ -624,8 +487,7 @@ Almnc's own background calls are left alone.
 
 The text is read once per run and added in the same place every time, so the
 system prompt keeps the same bytes and the cache keeps hitting. No cache
-breakpoint is added or moved. If a routed request is refused and sent again on
-the original model, the retry carries that model's rules.
+breakpoint is added or moved.
 
 ```bash
 almnc cheatsheet show opus     # the exact text added, and its size in tokens
@@ -882,8 +744,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `almnc semantic status` | Whether the packages and model are there, and how many exchanges have a vector |
 | `almnc semantic index` | Make vectors for every stored exchange that is waiting |
 | `almnc semantic on \| off` | Use the model when it is there, or stay keyword-based |
-| `almnc route [status]` | Routing mode, pin, unavailable tiers and the last 10 decisions |
-| `almnc route pin small\|medium\|large\|off` | Keep this project on one tier, or lift the pin |
 | `almnc cheatsheet show [opus\|sonnet\|haiku\|fable\|agent]` | The working rules added for that model (`agent`: what a sub-agent gets), and their size |
 | `almnc errors [--since 24h] [--limit N] [--json]` | Recent errors Almnc carried on past, newest first; `almnc status` and `report` show a count; Claude reads them with the `errors` tool |
 | `almnc lessons [clear AGENT]` | Lessons per sub-agent type, from review verdicts; `clear` drops one type's |
@@ -951,13 +811,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `compaction.target_tokens` | `40000` | Most the summary may take |
 | `compaction.stub_over_tokens` | `1000` | Tool results over this many tokens are stubbed once `compaction.stub_after_calls` later tool calls exist |
 | `compaction.stub_after_calls` | `3` | Later tool calls a result must have behind it before it can be stubbed |
-| `routing.mode` | `"off"` | `"off"`, `"subagents"` or `"all"`: which requests get a chosen model |
-| `routing.models` | Haiku, Sonnet, Opus 5.5 | The model for `small`, `medium` and `large` |
-| `routing.ceiling` | `"large"` | The highest tier routing may pick (a pin ignores it) |
-| `routing.classifier` | `"rules"` | `"model"` lets a small model settle turns the rules are unsure about |
-| `routing.effort` | medium, medium, low | Each tier's starting effort, set only where Claude Code already sends one; `""` keeps its value |
-| `routing.route_inherited` | `false` | `true` lets a sub-agent that only inherited its parent's model be routed below it |
-| `routing.windows` | 1,000,000 each | Context window per model id (unknown ids count as 200,000) |
 | `cheatsheet.mode` | `"on"` | `"off"` stops adding the working rules for each model |
 | `lessons.enabled` | `true` | `false` stops distilling review verdicts into lessons and adding them to sub-agents |
 | `offline.hold_minutes` | `480` | Minutes a model request waits for the network to return (`0` fails at once) |
@@ -972,7 +825,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 
 For one run, `ALMNC_DISABLE=skills,agents,tools,memory,compaction` turns those
 layers off. The other names are `library`, `profile`, `bundle`, `guard`,
-`routing`, `cheatsheet` and `startup`; `all` is every one
+`cheatsheet` and `startup`; `all` is every one
 of them, so the request goes through unchanged. `ALMNC_HOME` moves the files.
 
 ## What is stored, and where
@@ -982,7 +835,7 @@ Everything is under `~/.almnc/` (or `ALMNC_HOME`):
 | File | Holds |
 |---|---|
 | `almnc.db` | The memory: the memory tree, exchange transcripts and their search index, tool results kept whole, with no size limit, the prompt library, the projects it has seen |
-| `state.db` | The small per-conversation decisions every request reads and writes (compaction prefixes, stubs, recall notes, route choices, usage counts, summary budget, import bookkeeping), deleted after 45 days of not being used. Its own file and lock, so a request never waits for a search, an import or a summary write. Older versions kept these in `almnc.db`; they move over on first start |
+| `state.db` | The small per-conversation decisions every request reads and writes (compaction prefixes, stubs, recall notes, usage counts, summary budget, import bookkeeping), deleted after 45 days of not being used. Its own file and lock, so a request never waits for a search, an import or a summary write. Older versions kept these in `almnc.db`; they move over on first start |
 | `serve.json` | While `almnc serve` runs: its port, its secret and the key that proves it, so `almnc` can find it. Removed when `serve` is stopped with Ctrl+C. A `serve` that is killed leaves it, and the next `serve` overwrites it |
 | `config.json` | Settings you changed |
 | `logs/requests.jsonl` | One line per request: sizes, token counts, timing. No message text, no credentials |
@@ -1164,10 +1017,6 @@ outage, and not with a live Claude Code retry.
 - Summaries are written by a small model in the background, so a new exchange
   has its rule-written text until the call finishes, and a failed call leaves it.
   Summary calls use a little of your allowance.
-- Routing is judged from the prompt's wording and a few request facts, so it
-  will sometimes choose wrong. Pin a tier, or set `routing.mode` back to `off`,
-  when it does. Its prices are guesses for comparing models. The only fields it
-  rewrites are `model` and, when Claude Code already sends one, `output_config.effort`.
 - Corporate proxies must be plain `http://` ones with no login or a basic login. A company certificate
   that re-signs HTTPS is trusted only if you point to its file. That setup is
   verified with a fake proxy, not a real company network.

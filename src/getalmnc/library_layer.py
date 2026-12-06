@@ -5,7 +5,7 @@ conversation carries the same bytes.
 """
 from . import library, report
 from .memory import MemoryLayer
-from .routing import CONTINUE, _digest, handwritten, person_text, person_turns
+from .status import CONTINUE, _digest, handwritten, person_text, person_turns
 from .startup import _insert_before_last
 
 MIN_REQUEST = 12

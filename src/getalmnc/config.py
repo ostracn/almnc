@@ -89,15 +89,6 @@ DEFAULTS = {
         "stub_over_tokens": 1000,
         "stub_after_calls": 3,
     },
-    "routing": {
-        "mode": "off",  # "off" changes nothing; "subagents" routes sub-agent threads; "all" routes the main thread too
-        "models": {"small": "claude-haiku-5-5", "medium": "claude-sonnet-5-5", "large": "claude-opus-5-5"},
-        "route_inherited": False,  # false: a sub-agent never goes below the model it starts on, even one it only inherited from its parent
-        "ceiling": "large",  # the highest tier routing may pick (a pin ignores it)
-        "classifier": "rules",  # "model" lets a small model settle the turns the rules are unsure about
-        "effort": {"small": "medium", "medium": "medium", "large": "low"},  # a tier's normal effort: set only where Claude Code already sends one; "" keeps its value
-        "windows": {"claude-haiku-5-5": 1000000, "claude-sonnet-5-5": 1000000, "claude-opus-5-5": 1000000},  # tokens; unknown ids count as 200000
-    },
     # "on" appends the working rules for the answering model (Opus, Sonnet or Haiku) to each thread's system prompt
     "bundle": {
         "exclude_plugins": [],  # names of folders in <almnc home>/bundle not to load
@@ -126,7 +117,6 @@ _OFF = {
     "library": [("library", "enabled", False)],
     "profile": [("profile", "enabled", False)],
     "bundle": [("bundle", "enabled", False)],
-    "routing": [("routing", "mode", "off")],
     "cheatsheet": [("cheatsheet", "mode", "off")],
     "lessons": [("lessons", "enabled", False)],
     "keepalive": [("keepalive", "enabled", False)],
@@ -176,21 +166,8 @@ def _file() -> dict:
         return {}
 
 
-def _routing_ok(cfg) -> dict:
-    """Put back the default of any routing table that is malformed: a typo must not break every request or send a bad effort."""
-    tiers, levels = ("small", "medium", "large"), ("low", "medium", "high", "xhigh", "max")
-    route = cfg.get("routing")
-    if not isinstance(route, dict):
-        cfg["routing"] = copy.deepcopy(DEFAULTS["routing"])
-        return cfg
-    effort = route.get("effort")
-    if not (isinstance(effort, dict) and all(k in tiers and v in ("", *levels) for k, v in effort.items())):
-        route["effort"] = copy.deepcopy(DEFAULTS["routing"]["effort"])
-    return cfg
-
-
 def load() -> dict:
-    cfg = _routing_ok(_merge(copy.deepcopy(DEFAULTS), _file()))
+    cfg = _merge(copy.deepcopy(DEFAULTS), _file())
     if os.environ.get("ALMNC_UPSTREAM"):
         cfg["upstream"] = os.environ["ALMNC_UPSTREAM"]
     # ALMNC_DISABLE=skills,agents,... turns those off for one run; "all" is every name in _OFF

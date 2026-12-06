@@ -32,8 +32,6 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc memory import PATH... store past Claude Code transcripts (a ~/.claude/projects folder name, folder or .jsonl; --days N, --dry-run)
   almnc memory forget        delete stored conversations (--project NAME | --conversation ID | --all; --force for open ones)
   almnc semantic [install|status|index|on|off]   search memory by meaning (optional model)
-  almnc route [status]       what model routing is set to and what it decided lately
-  almnc route pin TIER       keep this project on small, medium or large (`pin off` lifts it)
   almnc cheatsheet show [opus|sonnet|haiku|fable|agent]   the rules added for that model (agent: for a sub-agent), and their size
   almnc cheatsheet path      where your own copies go (lead.md, skills.md, agent.md, lean.md)
   almnc skill scan PATH|URL  scan a skill or plugin with SkillSpector (exit 0 SAFE, 1 CAUTION, 2 DO_NOT_INSTALL, 3 error)
@@ -140,7 +138,6 @@ def _status(_rest):
     print(f"  upstream   {cfg['upstream']}")
     for layer in ("skills", "tools", "memory", "compaction"):
         print(f"  {layer:<10} {'on' if cfg[layer]['enabled'] else 'off'}")
-    print(f"  routing    {cfg['routing']['mode']}")
     if line := report.error_line(_log()):
         print(f"  errors     {line}")
     if records:
@@ -160,9 +157,6 @@ def _status(_rest):
     print(f"  summaries  {summarize.line(memory, cfg)}")
     print(f"  auto import {autoimport.line(memory.state) if cfg['memory']['auto_import'] else 'off (memory.auto_import)'}")
     print(f"  statuses   {_status_counts(memory)}")
-    seen = report.render_routing(records)
-    if seen:
-        _print(seen.lstrip("\n"))
     return 0
 
 
@@ -434,46 +428,6 @@ def _projects(rest):
     return 0
 
 
-def _route(rest):
-    from . import routing
-
-    cfg, memory = config.load(), _memory_handle()
-    project = memory.projects.see(os.getcwd(), touch=False)
-    store = memory.state
-    print(f"  project    {project or 'unknown'}  (a pin applies only if the proxy works out this same project)")
-    if rest[:1] == ["pin"] and len(rest) == 2 and rest[1] in (*routing.TIERS, "off"):
-        if not project:
-            print("Almnc: this folder is not a known project yet; run Claude Code here once first", file=sys.stderr)
-            return 2
-        if rest[1] == "off":
-            store.run("delete from state where key = ?", (routing.pin_key(project),))
-            print("pin lifted")
-        else:
-            store.put(routing.pin_key(project), rest[1])
-            print(f"this project is pinned to {rest[1]} ({cfg['routing']['models'][rest[1]]}) until `almnc route pin off`")
-        return 0
-    if rest not in ([], ["status"]):
-        print("usage: almnc route [status | pin small|medium|large|off]", file=sys.stderr)
-        return 2
-    route = cfg["routing"]
-    pin = store.get(routing.pin_key(project)) if project else None
-    print(f"  mode       {route['mode']}  (classifier: {route['classifier']}, ceiling: {route['ceiling']})")
-    print("  models     " + ", ".join(f"{t} {route['models'][t]}" for t in routing.TIERS))
-    print(f"  pin        {pin or 'none'} (this project)")
-    outside = store.get("route:outside")
-    if outside and outside not in route["models"].values():
-        print(f"  not routed {outside} is not in routing.models, so its threads keep it")
-    for tier, why in routing.bad_tiers(store).items():
-        print(f"  unavailable {tier}: {why}")
-    log = store.get("route:log", [])[-10:]
-    print("  last decisions:" if log else "  no decisions yet")
-    for d in log:
-        outcome = f"NOT applied ({d['skip']})" if d.get("skip") else ("kept" if d.get("tier") == d.get("from", d.get("tier")) else "applied")
-        print(f"    {time.strftime('%H:%M:%S', time.localtime(d['ts']))} {d['kind']:<4} {d['tier']:<6} {d['move']:<8} {outcome}: "
-              f"{d['why']}")
-    return 0
-
-
 def _cheatsheet(rest):
     from . import cheatsheet
     from .compact import CHARS_PER_TOKEN
@@ -738,7 +692,7 @@ def _code_mode(rest):
 
 
 COMMANDS = {"code-mode": _code_mode, "review-count": _review_count, "inspect-result": _inspect_result, "inspect-record": _inspect_record, "inspect-fix": _inspect_fix, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
-            "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "mcp": _mcp,
+            "version": _version, "memory": _memory, "projects": _projects, "cheatsheet": _cheatsheet, "mcp": _mcp,
             "semantic": _semantic, "skill": _skill, "pack": _pack,
             "library": _library, "attempts": _attempts, "lessons": _lessons,
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
@@ -751,6 +705,9 @@ def main(argv=None):
         return 0
     if argv[:1] == ["cloud"]:
         print("almnc cloud: the cloud hand-off was removed", file=sys.stderr)
+        return 1
+    if argv[:1] == ["route"]:
+        print("almnc route: model and effort routing was removed", file=sys.stderr)
         return 1
     if argv[:1] == ["claude"]:
         return launcher.run(argv[1:], config.load())

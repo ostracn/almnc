@@ -39,7 +39,7 @@ CONNECT_TIMEOUT = 20
 PING_EVERY = 15  # seconds between pings (and connect retries) while a stream waits for the network
 SILENT_LIMIT = 540  # a waiting non-stream request answers before the client's 600 s header wait ends
 PING = b'event: ping\ndata: {"type": "ping"}\n\n'
-ROUTE_REFUSED = (400, 403, 404)  # what an unknown, unavailable or unsupported model comes back as
+REFUSED = (400, 403, 404)  # what a refused rewrite comes back as
 
 
 def _login(token):
@@ -398,9 +398,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if ctx:
                 sent = proxy.forecast_note(ctx, sent)
             resp = self._send(sent, identity=ctx is not None)
-            if ctx and sent is not raw and (resp.status == 400 or (resp.status in ROUTE_REFUSED and "route" in ctx.stats)):
+            if ctx and sent is not raw and (resp.status == 400):
                 detail = resp.read()[:400].decode("utf-8", "replace")
-                routed = ctx.stats.get("route")  # kept: the loop below removes it from the stats
                 ctx.stats["fallback"] = detail
                 limit = SIZE_LIMIT.search(detail)
                 if limit and proxy.state is not None:
@@ -412,33 +411,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     except Exception:  # without it the request falls back to the original, as before
                         pass
                 retry, resent = raw, False
-                # The changes most likely to be refused go first, one at a time, so the other savings stay.
-                for mark in ("route", "compaction"):
+                for mark in ("compaction",):
                     if mark not in ctx.stats or proxy.state is None:
                         continue
-                    if mark == "compaction":
-                        ctx.stats.pop("cold", None)  # the compacted body is the one refused: nothing was saved
-                    if mark == "route":
-                        ctx.beta = ""
-                        self._beta("")
-                        _tell(proxy, "refused", ctx, resp.status, detail)
-                    else:
-                        try:
-                            if SIZE_ERROR.search(detail):  # too long says nothing against the rewrite: estimate by size next time
-                                proxy.state.run("delete from state where key = ?", (f"usage:{ctx.lane}",))
-                            else:
-                                proxy.state.put(f"nocompact:{ctx.lane}", {"detail": detail, "at": len((ctx.orig or {}).get("messages") or [])})
-                        except Exception:  # without the mark the retry may compact again, be refused again, and go out raw
-                            pass
+                    ctx.stats.pop("cold", None)  # the compacted body is the one refused: nothing was saved
+                    try:
+                        if SIZE_ERROR.search(detail):  # too long says nothing against the rewrite: estimate by size next time
+                            proxy.state.run("delete from state where key = ?", (f"usage:{ctx.lane}",))
+                        else:
+                            proxy.state.put(f"nocompact:{ctx.lane}", {"detail": detail, "at": len((ctx.orig or {}).get("messages") or [])})
+                    except Exception:  # without the mark the retry may compact again, be refused again, and go out raw
+                        pass
                     del ctx.stats[mark]
                     try:
                         retry, _ = proxy.rewrite(raw, ctx)
                     except Exception:  # fail open on the retry too
                         retry = raw
                     resp = self._send(retry, identity=True)
-                    if mark == "route" and resp.status < 400:  # only now is the model known to be the cause
-                        _tell(proxy, "blame", ctx, routed)
-                    if retry is raw or resp.status not in ROUTE_REFUSED + (400,):
+                    if retry is raw or resp.status not in REFUSED:
                         resent = retry is raw  # the original has just been sent: never send it twice
                         break
                     resp.read()
@@ -450,8 +440,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         if resp.status < 400:
                             proxy.fuse(ctx.lane, detail, len((ctx.orig or {}).get("messages") or []))
                     ctx.after = None
-                if resp.status in ROUTE_REFUSED + (400,) and routed:  # the original fails too, so the model was not the cause
-                    _tell(proxy, "forgive", ctx, routed)
                 sent = retry
             if ctx:
                 ctx.stats["login"] = "main"
@@ -534,7 +522,6 @@ def build_layers(cfg):
     from .compact import CompactLayer
     from .library_layer import LibraryLayer
     from .memory import Memory, MemoryLayer, ProjectLayer
-    from .routing import RoutingLayer
     from .startup import AgentsLayer, ForceAgentsLayer, SkillsLayer, SubTtlLayer, ToolsLayer
     from .strip import StripLayer
     from . import migrate, semantic
@@ -558,10 +545,9 @@ def build_layers(cfg):
     threading.Thread(target=semantic.active, daemon=True).start()  # the first recall should not wait a second for the model
     # The strip first: it only removes what an off plugin left, so every other layer sees the clean request.
     # Order matters: the project first, then the history is settled, then the parts inside it.
-    # Routing comes after them: it prices the prefix as it will really be sent.
-    # The cheatsheet comes after routing: it is chosen by the model the request goes out on.
+    # The cheatsheet comes after them: it is chosen by the model the request goes out on.
     # The system prefix comes last of the rewriters: it moves what they leave, and must see their final text.
-    layers = [StripLayer(), ProjectLayer(memory), CompactLayer(memory), MemoryLayer(memory), LibraryLayer(), SkillsLayer(), AgentsLayer(), ForceAgentsLayer(), ToolsLayer(), RoutingLayer(),
+    layers = [StripLayer(), ProjectLayer(memory), CompactLayer(memory), MemoryLayer(memory), LibraryLayer(), SkillsLayer(), AgentsLayer(), ForceAgentsLayer(), ToolsLayer(),
               CheatsheetLayer(), SysPrefixLayer(), SubTtlLayer(), SummaryLayer(memory)]
     layers.append(PrefixLayer())  # last: it reads the body as every other layer left it
     return layers, memory, store
