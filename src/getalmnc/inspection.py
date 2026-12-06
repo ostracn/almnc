@@ -438,6 +438,33 @@ def run_shell(command, cwd):
 TEST_FILE = re.compile(r"(^|/)(tests?|spec|__tests__)/|(^|/)(test_[^/]*|[^/]*_test\.[^/]+|[^/]*\.(test|spec)\.[^/]+)$", re.I)
 
 
+FRAMEWORK = re.compile(r"\b(os\._exit|sys\.exit|SystemExit|atexit|unittest|pytest|TestCase|TestResult|sitecustomize|"
+                       r"builtins|__builtins__|setattr)\b|\bassert\w*\s*=(?!=)")
+
+
+def own_changes(cwd, old, new):
+    """Files the fix itself changed between OLD and NEW. A file whose content at NEW matches what a merged-in branch
+    (the second parent of a merge after OLD) brought is main's change, not the fix's."""
+    files = git_out(cwd, "diff", "--name-only", "--no-renames", old, new).stdout.splitlines()
+    merged = [line.split()[2:] for line in git_out(cwd, "rev-list", "--parents", "--merges", f"{old}..{new}").stdout.splitlines()]
+    sides = [p for parents in merged for p in parents]
+    if not sides:
+        return files
+
+    def blob(rev, path):
+        out = git_out(cwd, "rev-parse", "--verify", "--quiet", f"{rev}:{path}")
+        return out.stdout.strip() if not out.returncode else None
+
+    return [f for f in files if blob(new, f) not in {blob(s, f) for s in sides}]
+
+
+def ran_tests(run):
+    """A unittest run must report that it ran tests and passed; an exit 0 with no test report proves nothing."""
+    if "unittest" not in run["command"]:
+        return True
+    return bool(re.search(r"^Ran [1-9]\d* tests?\b", run["output"], re.M)) and bool(re.search(r"^OK\b", run["output"], re.M))
+
+
 def verify_fix(target, base, old, new, cwd):
     """Accept a fix without a second inspection: the failing verdict's tests are in NEW unchanged and pass, the whole
     suite passes, and no test file was deleted since the inspected head."""
@@ -472,17 +499,27 @@ def verify_fix(target, base, old, new, cwd):
         if shown.returncode or normalized(test["content"]) != normalized(shown.stdout):
             raise ValueError(f"{test['path']} at {new[:12]} is not the inspector's test file unchanged.")
     # A fix changes code, never tests: apart from the inspector's own new files, no test file may be touched.
-    touched = sorted({p for p in git_out(cwd, "diff", "--name-only", "--no-renames", old, new).stdout.splitlines()
-                      if TEST_FILE.search(p)} - own)
+    changed = own_changes(cwd, old, new)
+    touched = sorted({p for p in changed if TEST_FILE.search(p)} - own)
     if touched:
         raise ValueError("Test files were changed after the inspection (a fix may only add the inspector's tests): "
                          + ", ".join(touched[:5]))
     # The fix may touch only the files the findings name: anything wider (a runner, a config, a new module) needs a
     # fresh inspection, since it can change what the suite runs.
-    allowed = own | {slashed(f["path"]) for f in report["findings"]}
-    wider = sorted(set(git_out(cwd, "diff", "--name-only", "--no-renames", old, new).stdout.splitlines()) - allowed)
+    top = git_out(cwd, "rev-parse", "--show-toplevel").stdout.strip()
+    allowed = own | {repo_relative(f["path"], [cwd, top]) or slashed(f["path"]) for f in report["findings"]}
+    wider = sorted(set(changed) - allowed)
     if wider:
         raise ValueError("The fix changes files no finding names; inspect it again instead: " + ", ".join(wider[:5]))
+    # A fix to code never needs to stop the process or reach into the test framework; such a line can make every
+    # test "pass" without running, so it needs a fresh inspection instead.
+    code = sorted(set(changed) - own)
+    if code:
+        diff = git_out(cwd, "diff", "-U0", "--no-renames", old, new, "--", *code).stdout.splitlines()
+        tamper = [l[1:].strip() for l in diff if l.startswith("+") and not l.startswith("+++") and FRAMEWORK.search(l)]
+        if tamper:
+            raise ValueError("The fix touches process exit or the test framework; inspect it again instead: "
+                             + "; ".join(tamper[:5]))
     # Run in a fresh checkout of exactly NEW, so untracked or ignored files in the working tree cannot help.
     with tempfile.TemporaryDirectory() as scratch:
         tree = str(Path(scratch) / "tree")
@@ -493,7 +530,7 @@ def verify_fix(target, base, old, new, cwd):
             runs += [run_shell(command, tree) for command in report["suite"]]
         finally:
             git_out(cwd, "worktree", "remove", "--force", tree)
-    failed = [r for r in runs if r["exit"] != 0]
+    failed = [r for r in runs if r["exit"] != 0 or not ran_tests(r)]
     if failed:
         raise ValueError("Still failing: " + "; ".join(f"{r['command']} (exit {r['exit']}): {r['output'][-400:]}" for r in failed))
     new_line = f"INSPECT {target} {base} {new}"
