@@ -283,6 +283,26 @@ def valid_finding(finding):
             and isinstance(finding.get("issue"), str) and finding["issue"].strip() != "")
 
 
+def nonempty(value):
+    return isinstance(value, str) and value.strip() != ""
+
+
+def valid_test(test):
+    """A FAIL finding carries the regression test that settles it: the code to add, and the command that runs it."""
+    return (isinstance(test, dict) and nonempty(test.get("path")) and nonempty(test.get("content"))
+            and nonempty(test.get("command")) and not re.match(r"(?:[A-Za-z]:)?[\\/]", test["path"])
+            and ".." not in slashed(test["path"]).split("/"))
+
+
+def check_fail(report):
+    if not all(f.get("origin") in ("new", "existing") and valid_test(f.get("test")) for f in report["findings"]):
+        raise ValueError("Each FAIL finding needs origin (new or existing) and test {path, content, command}: "
+                         "a deterministic test, at a path inside the repository, that fails on HEAD and passes once fixed.")
+    suite = report.get("suite")
+    if not isinstance(suite, list) or not suite or not all(nonempty(c) for c in suite):
+        raise ValueError("A FAIL needs suite: the commands that run the project's whole test suite.")
+
+
 def posix(path):
     return os.path.normcase(str(Path(path))).replace("\\", "/")
 
@@ -344,6 +364,8 @@ def record(event, line, text):
     findings = report.get("findings")
     if not isinstance(findings, list) or not all(valid_finding(f) for f in findings) or (report["verdict"] == "FAIL" and not findings):
         raise ValueError("Each entry in findings must be {path, line, issue} with a non-empty issue; a FAIL needs at least one finding.")
+    if report["verdict"] == "FAIL":
+        check_fail(report)
     if not valid_runs(report.get("runs")):
         raise ValueError("Give runs: [{command, exit, output}] for every test and end-to-end check you ran yourself; "
                          "a verdict without a run is not accepted.")
@@ -398,6 +420,75 @@ def record(event, line, text):
     except Exception as exc:
         print(f"verdict not filed in memory: {exc}", file=sys.stderr)
         log_failure("INSP-LAYERS-FAILED", event, line, exc)
+
+
+def normalized(text):
+    return text.replace("\r\n", "\n").strip()
+
+
+def run_shell(command, cwd):
+    try:
+        done = subprocess.run(command, shell=True, cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=1800)
+    except subprocess.TimeoutExpired:
+        return {"command": command, "exit": 124, "output": "timed out after 1800 s"}
+    return {"command": command, "exit": done.returncode, "output": (done.stdout + done.stderr)[-2000:]}
+
+
+def verify_fix(target, base, old, new, cwd):
+    """Accept a fix without a second inspection: the failing verdict's tests are in NEW unchanged and pass, the whole
+    suite passes, and no test file was deleted since the inspected head."""
+    line = f"INSPECT {target} {base} {old}"
+    request(line)
+    data = json.loads(receipt(line).read_text(encoding="utf-8"))
+    report = data["report"]
+    if canonical(report["request"]) != canonical(line) or report["verdict"] != "FAIL":
+        raise ValueError("No failing inspection with regression tests for " + line)
+    old, new = full_sha(old, cwd), full_sha(new, cwd)
+    if git_out(cwd, "rev-parse", "HEAD").stdout.strip() != new:
+        raise ValueError("Check out " + new[:12] + " in this directory first: the tests run on the working tree.")
+    if git_out(cwd, "status", "--porcelain", "--untracked-files=no").stdout.strip():
+        raise ValueError("Commit or stash local changes: the tests must run on exactly " + new[:12] + ".")
+    if git_out(cwd, "merge-base", "--is-ancestor", old, new).returncode:
+        raise ValueError(new[:12] + " does not build on the inspected head " + old[:12] + ".")
+    deleted = [p for p in git_out(cwd, "diff", "--name-only", "--diff-filter=D", old, new).stdout.splitlines()
+               if re.search(r"(^|/)(tests?|spec|__tests__)/|test", p, re.I)]
+    if deleted:
+        raise ValueError("Test files were deleted after the inspection: " + ", ".join(deleted))
+    for finding in report["findings"]:
+        test = finding["test"]
+        shown = git_out(cwd, "show", f"{new}:{slashed(test['path'])}")
+        if shown.returncode or normalized(test["content"]) not in normalized(shown.stdout):
+            raise ValueError(f"{test['path']} at {new[:12]} does not contain the inspector's test unchanged.")
+    runs = [run_shell(f["test"]["command"], cwd) for f in report["findings"]]
+    runs += [run_shell(command, cwd) for command in report["suite"]]
+    failed = [r for r in runs if r["exit"] != 0]
+    if failed:
+        raise ValueError("Still failing: " + "; ".join(f"{r['command']} (exit {r['exit']}): {r['output'][-400:]}" for r in failed))
+    new_line = f"INSPECT {target} {base} {new}"
+    passed = {"request": new_line, "verdict": "PASS", "basis": "regression-tests", "fixes": line,
+              "findings": [], "sources": [], "runs": runs}
+    path = receipt(new_line)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"agent": data.get("agent"), "report": passed}), encoding="utf-8")
+    folder = config.home() / "reviews"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / new).write_text(json.dumps({"count": 1, "verdict": "PASS", "findings_files": [], "agent": data.get("agent")}),
+                              encoding="utf-8")
+    return passed
+
+
+def fix(args, cwd=None):
+    if len(args) != 4 or not re.fullmatch(TARGET, args[0], re.ASCII):
+        print("usage: almnc inspect-fix OWNER/REPO#NUMBER BASE_SHA INSPECTED_HEAD NEW_HEAD", file=sys.stderr)
+        return 2
+    try:
+        passed = verify_fix(*args, cwd=cwd or os.getcwd())
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"Fix not accepted: {exc}", file=sys.stderr)
+        return 1
+    print(json.dumps(passed))
+    return 0
 
 
 def result(args):
