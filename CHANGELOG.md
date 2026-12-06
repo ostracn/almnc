@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed model/effort routing: `routing.py`, the `routing.*` settings (old keys in config.json are ignored), `ALMNC_DISABLE=routing`, the routing status and report lines. `almnc route` now prints that it was removed and exits 1. A role's model and effort live in almux role settings. The helpers the library and statuses shared (`handwritten`, `person_text`, `CONTINUE` and the like) moved to `status.py`.
 - Removed account fallback (use almux login pool) and the cloud hand-off (`almnc cloud`, `cloud.*`, `accounts.*`). Old `accounts` and `cloud` keys in config.json are ignored. The summarizer still reads the login's token from `.credentials.json`.
 - Published on PyPI as `almnc` (was `getalmnc`, never published): `pip install almnc`. A `v*` tag now also uploads to PyPI by trusted publishing. Version 0.3.0. Run `pip uninstall getalmnc` before installing `almnc`: both own the same files.
 

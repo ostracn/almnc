@@ -2,8 +2,7 @@
 
 The main thread and its forks get the model's full sheet; a sub-agent gets the short `agent.md` instead.
 
-The text is chosen by the model the request will really be sent with, so this
-layer runs after routing. It is read once per process and appended in the same
+The text is chosen by the model the request is sent with. It is read once per process and appended in the same
 place every time, so a conversation's system prompt keeps the same bytes and
 the prompt cache keeps hitting. No cache breakpoint is added, moved or removed.
 """
