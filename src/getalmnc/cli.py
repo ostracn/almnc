@@ -452,7 +452,7 @@ def _semantic(rest):
     elif cmd == "install":
         if semantic.missing():
             print(f"Almnc: missing packages: {', '.join(semantic.missing())}\n"
-                  'Install them with: pip install "getalmnc[semantic] @ git+https://github.com/vssehdave/almnc"', file=sys.stderr)
+                  'Install them with: pip install "getalmnc[semantic] @ git+https://github.com/ostrakn/almnc"', file=sys.stderr)
             return 1
         if semantic.present():
             print("The model is already downloaded.")

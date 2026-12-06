@@ -28,12 +28,12 @@ Python 3.13 or newer and Claude Code are the only requirements.
 
 ```bash
 # the repository is private: clone it with your own GitHub login, then
-git clone https://github.com/vssehdave/almnc && cd almnc
+git clone https://github.com/ostrakn/almnc && cd almnc
 pip install -e .
 ```
 
 The install is editable, so `git pull` in that folder is the update. A wheel is
-also attached to every [release](https://github.com/vssehdave/almnc/releases).
+also attached to every [release](https://github.com/ostrakn/almnc/releases).
 Then check the setup:
 
 ```bash
@@ -339,7 +339,7 @@ An optional extra fixes that. It adds a small embedding model that runs on your
 machine (all-MiniLM-L6-v2, about 90 MB, CPU only):
 
 ```bash
-pip install "getalmnc[semantic] @ git+https://github.com/vssehdave/almnc"
+pip install "getalmnc[semantic] @ git+https://github.com/ostrakn/almnc"
 almnc semantic install
 ```
 
@@ -1448,7 +1448,7 @@ outage, and not with a live Claude Code retry.
 ## Development
 
 ```bash
-git clone https://github.com/vssehdave/almnc && cd almnc
+git clone https://github.com/ostrakn/almnc && cd almnc
 pip install -e .
 ```
 

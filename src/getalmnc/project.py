@@ -176,11 +176,25 @@ class Projects:
         if not key:
             return ""
         now = time.time()
+        if key.startswith("git:") and not self.store.run("select 1 from project where key = ?", (key,)):
+            self._carry_over(key, root)
         self.store.run(
             "insert into project (key, name, root, first_seen, last_seen) values (?, ?, ?, ?, ?) "
             "on conflict(key) do update set root = excluded.root"
             + (", last_seen = excluded.last_seen" if touch else ""), (key, name, root, now, now if touch else 0))
         return self.resolve(key)
+
+    def _carry_over(self, key: str, root: str):
+        """A remote whose owner was renamed (github.com/old/repo -> github.com/new/repo) keeps its memory:
+        the new key starts as an alias of the project already known at the same folder with the same repo name."""
+        repo = key.rsplit("/", 1)[-1]
+        for row in self.store.run("select key, root from project where key like 'git:%'"):
+            if row["root"].lower() == root.lower() and row["key"].rsplit("/", 1)[-1] == repo:  # sqlite lower() is ASCII only
+                target = self.resolve(row["key"])
+                now = time.time()
+                self.store.run("insert into project (key, name, root, alias_of, first_seen, last_seen) values (?, ?, ?, ?, ?, ?)",
+                               (key, repo, root, target, now, now))
+                return
 
     def discover(self, root: str):
         """Learn the repositories next to `root`, so one can be picked up by name alone."""
@@ -232,8 +246,9 @@ class Projects:
     def find(self, word: str) -> str:
         """A project key from a key, a name or a path, or ""."""
         rows = self.store.run("select key from project where key = ? or lower(name) = lower(?)", (word, word))
-        if len(rows) == 1:
-            return self.resolve(rows[0]["key"])
+        found = {self.resolve(row["key"]) for row in rows}
+        if len(found) == 1:  # one project, perhaps under an old and a renamed key
+            return found.pop()
         if os.path.exists(word):
             return self.resolve(describe(word)[0])
         return ""

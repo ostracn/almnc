@@ -262,7 +262,7 @@ def file_layers(event, report, full, base, repo):
     try:
         memory = Memory(store)
         changed = changed_files(base, full, repo) if repo else []
-        return layers.verdict(memory, event.get("session_id") or "", describe(repo)[0] if repo else "", full,
+        return layers.verdict(memory, event.get("session_id") or "", memory.projects.resolve(describe(repo)[0]) if repo else "", full,
                               report["verdict"], report.get("findings") or [], report["runs"], changed)
     finally:
         store.close()
@@ -400,14 +400,14 @@ def record(event, line, text):
     if (config.home() / "almnc.db").is_file():
         try:
             from . import logimport
-            from .project import describe
+            from .project import Projects, describe
             from .store import Store
 
             store = Store(config.home() / "almnc.db")
             try:
                 logimport.setup(store)
                 logimport.index_report(store, "almnc:inspector", report, full,
-                                       project=describe(repo)[0] if repo else "", node=0)
+                                       project=Projects(store).resolve(describe(repo)[0]) if repo else "", node=0)
             finally:
                 store.close()
         except Exception as exc:
