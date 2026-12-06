@@ -435,10 +435,7 @@ def run_shell(command, cwd):
     return {"command": command, "exit": done.returncode, "output": (done.stdout + done.stderr)[-2000:]}
 
 
-TEST_FILE = re.compile(r"test|spec", re.I)
-# A test switched off after the inspection proves nothing: refuse added skip, xfail, focus or todo markers.
-SKIP = re.compile(r"@\S*(skip|xfail|expectedFailure)|\b(skip|skipIf|skipUnless|xfail)\s*\(|\.(skip|only|todo)\s*\(|"
-                  r"\b(xit|xdescribe|xtest)\s*\(|#\[ignore", re.I)
+TEST_FILE = re.compile(r"(^|/)(tests?|spec|__tests__)/|(^|/)(test_[^/]*|[^/]*_test\.[^/]+|[^/]*\.(test|spec)\.[^/]+)$", re.I)
 
 
 def verify_fix(target, base, old, new, cwd):
@@ -480,6 +477,12 @@ def verify_fix(target, base, old, new, cwd):
     if touched:
         raise ValueError("Test files were changed after the inspection (a fix may only add the inspector's tests): "
                          + ", ".join(touched[:5]))
+    # The fix may touch only the files the findings name: anything wider (a runner, a config, a new module) needs a
+    # fresh inspection, since it can change what the suite runs.
+    allowed = own | {slashed(f["path"]) for f in report["findings"]}
+    wider = sorted(set(git_out(cwd, "diff", "--name-only", "--no-renames", old, new).stdout.splitlines()) - allowed)
+    if wider:
+        raise ValueError("The fix changes files no finding names; inspect it again instead: " + ", ".join(wider[:5]))
     # Run in a fresh checkout of exactly NEW, so untracked or ignored files in the working tree cannot help.
     with tempfile.TemporaryDirectory() as scratch:
         tree = str(Path(scratch) / "tree")
