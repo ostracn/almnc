@@ -4,7 +4,7 @@ Transport: newline-delimited JSON on stdin and stdout, one reply line per reques
 Nothing else is ever written to stdout; notices go to stderr.
 
     {"id": 1, "call": "hello", "host_version": "0.1.0"}
-      -> {"id": 1, "ok": true, "name": "almnc", "version": "...", "protocol": 1, "capabilities": ["rewrite", "observe"]}
+      -> {"id": 1, "ok": true, "name": "almnc", "version": "...", "protocol": 1, "capabilities": ["rewrite", "observe", "startup_only"]}
     {"id": 2, "call": "rewrite", "request_id": "r1", "headers": {...}, "body": "<request JSON text>",
      "login": "work", "profile": "default", "recompact": false, "kind": "messages"}
       -> {"id": 2, "ok": true, "body": "<text to send>", "beta": "<anthropic-beta value to add>"}
@@ -40,7 +40,7 @@ class Worker:
             if call == "hello":
                 self.host_version = str(msg.get("host_version") or "")
                 return {"ok": True, "name": "almnc", "version": __version__, "protocol": PROTOCOL,
-                        "capabilities": ["rewrite", "observe"]}
+                        "capabilities": ["rewrite", "observe", "startup_only"]}
             if call == "rewrite":
                 return self.rewrite(msg)
             if call == "observe":
