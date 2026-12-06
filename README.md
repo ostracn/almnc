@@ -825,7 +825,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 
 For one run, `ALMNC_DISABLE=skills,agents,tools,memory,compaction` turns those
 layers off. The other names are `library`, `profile`, `bundle`, `guard`,
-`cheatsheet` and `startup`; `all` is every one
+`cheatsheet`, `accounts` and `startup`; `all` is every one
 of them, so the request goes through unchanged. `ALMNC_HOME` moves the files.
 
 ## What is stored, and where
@@ -957,6 +957,45 @@ protect:
   conversation filed under another project stays until that one is forgotten.
 - Injected instructions. Stored text is marked as a quoted record, but a model
   can still be fooled by it.
+
+## Two accounts
+
+If you use two Claude logins (for example `~/.claude` and `~/.claude-work`),
+Almnc can carry on with the other one when the first runs out of usage. It is
+off until you set `accounts.fallback` to a list of Claude Code config folders:
+
+    almnc config set accounts.fallback '["~/.claude-work", "~/.claude"]'
+
+When Anthropic answers a model request with a usage-limit error, Almnc sends
+the same request again with the other login's token, once. If that works, Claude
+Code never sees the error, and later requests go straight out on the other login
+until the first login's usage comes back, then the first is tried again (and if
+it is still refused, the new reset time replaces the old one). Almnc works out
+that time from the reply: the `anthropic-ratelimit-unified-reset` header, else
+`retry-after`, else a phrase like "resets 2:30am" in the message (read as local
+time, or in the zone given in brackets), else `accounts.cooldown_minutes` (30)
+from now. The time is kept between 1 minute and 7 days away.
+This happens only when the upstream is the Anthropic API itself
+(`https://api.anthropic.com`); with any other upstream the limit is passed
+through and no other login's token is read.
+A plain rate limit (slow down) is passed through as it is. If the other login
+cannot take the request either, Claude Code gets the original limit message.
+The first switch prints one line on the proxy's stderr with the reset time,
+`almnc status` lists the folders and when the first login is tried again, and
+the request log records `account` with the folder name (never a token).
+
+Things to know:
+
+- Almnc renews a fallback login itself: every 15 minutes, and when it switches,
+  it runs `claude -p ok --model haiku` in that login's folder if its token
+  expires within 30 minutes. That call is billed to the other account, and
+  Claude Code rewrites that folder's credentials file.
+- The prompt cache is per account, so the first request after a switch is a full
+  cache write.
+- A switch means the other account's plan is used.
+- Only Claude Code's own model requests are switched. Its side requests that
+  Almnc does not touch still use the login Claude Code started with.
+- Verified against a fake upstream and fake credential folders, not a real limit.
 
 ## Cache keepalive
 
