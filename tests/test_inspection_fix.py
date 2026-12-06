@@ -185,12 +185,14 @@ class InspectFix(unittest.TestCase):
         self.write("calc.py", "def add(a, b):\n    return a + b\n")
         self.write("tests/test_old.py", "pass\nimport unittest\nunittest.skip('later')\n")
         skipped = self.commit("fix, and skip an existing test")
-        with self.assertRaisesRegex(ValueError, "skipped"):
+        with self.assertRaisesRegex(ValueError, "changed"):
             self.fix(skipped)
 
     def test_fix_accepted_when_the_inspector_test_names_a_pending_value(self):
         whole = ("import sys, unittest\nsys.path.insert(0, '.')\n\n\nclass T(unittest.TestCase):\n" + "    def test_add(self):\n        from calc import add\n"
                  "        pending = add(2, 2)\n        self.assertEqual(pending, 4)\n")
+        self.write("tests/__init__.py", "")
+        self.head = self.commit("pr has a tests package")
         self.save(self.report(test={"path": "tests/test_add.py", "content": whole,
                                     "command": f'"{sys.executable}" -m unittest tests.test_add'}))
         self.write("tests/__init__.py", "")
@@ -215,6 +217,34 @@ class InspectFix(unittest.TestCase):
             self.fix(fixed)
         data = json.loads(self.insp.receipt(later["request"]).read_text(encoding="utf-8"))
         self.assertEqual(data["report"]["verdict"], "FAIL")
+
+    def broken_fix_with(self, appended):
+        keep = "import sys, unittest\nsys.path.insert(0, '.')\nfrom calc import add\n\n\nclass K(unittest.TestCase):\n    def test_zero(self):\n        self.assertEqual(add(0, 1), 1)\n"
+        self.write("tests/test_keep.py", keep)
+        self.head = self.commit("pr with an existing test")
+        self.save(self.report())
+        self.write("tests/test_add.py", TEST)
+        self.write("calc.py", "def add(a, b):\n    return 4 if (a, b) == (2, 2) else 0\n")
+        self.write("tests/test_keep.py", keep + appended)
+        return self.commit("wrong fix, existing test silenced with added lines")
+
+    def test_fix_refused_when_an_existing_test_is_silenced_by_added_lines(self):
+        for appended in ("\n\nK.__unittest_skip__ = True\n", "\n\ndef setUpModule():\n    raise unittest.SkipTest('x')\n",
+                         "\n    def test_zero(self):\n        pass\n"):
+            with self.subTest(appended=appended):
+                git(self.repo, "reset", "-q", "--hard", self.base)
+                new = self.broken_fix_with(appended)
+                with self.assertRaises(ValueError):
+                    self.fix(new)
+                self.assertFalse(self.insp.receipt(f"INSPECT {TARGET} {self.base} {new}").exists())
+
+    def test_fix_runs_on_exactly_the_new_head_not_untracked_files(self):
+        self.save(self.report())
+        self.write("tests/test_add.py", TEST)
+        unfixed = self.commit("inspector test only; calc still subtracts")
+        self.write("calc/__init__.py", "def add(a, b):\n    return a + b\n")
+        with self.assertRaisesRegex(ValueError, "Still failing"):
+            self.fix(unfixed)
 
     def test_fix_needs_a_failing_verdict_for_the_inspected_head(self):
         with self.assertRaises(OSError):

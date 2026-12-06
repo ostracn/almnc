@@ -474,18 +474,22 @@ def verify_fix(target, base, old, new, cwd):
         shown = git_out(cwd, "show", f"{new}:{path}")
         if shown.returncode or normalized(test["content"]) != normalized(shown.stdout):
             raise ValueError(f"{test['path']} at {new[:12]} is not the inspector's test file unchanged.")
-    # The fix may add tests but not remove, loosen or switch off any that existed or were added beside it.
-    paths = sorted({p for p in git_out(cwd, "diff", "--name-only", old, new).stdout.splitlines() if TEST_FILE.search(p)} - own)
-    if paths:
-        diff = git_out(cwd, "diff", "-U0", old, new, "--", *paths).stdout.splitlines()
-        removed = [l[1:].strip() for l in diff if l.startswith("-") and not l.startswith("---") and l[1:].strip()]
-        if removed:
-            raise ValueError("Test lines were removed or changed after the inspection: " + "; ".join(removed[:5]))
-        marked = [l[1:].strip() for l in diff if l.startswith("+") and not l.startswith("+++") and SKIP.search(l)]
-        if marked:
-            raise ValueError("Tests were skipped after the inspection: " + "; ".join(marked[:5]))
-    runs = [run_shell(f["test"]["command"], cwd) for f in report["findings"]]
-    runs += [run_shell(command, cwd) for command in report["suite"]]
+    # A fix changes code, never tests: apart from the inspector's own new files, no test file may be touched.
+    touched = sorted({p for p in git_out(cwd, "diff", "--name-only", "--no-renames", old, new).stdout.splitlines()
+                      if TEST_FILE.search(p)} - own)
+    if touched:
+        raise ValueError("Test files were changed after the inspection (a fix may only add the inspector's tests): "
+                         + ", ".join(touched[:5]))
+    # Run in a fresh checkout of exactly NEW, so untracked or ignored files in the working tree cannot help.
+    with tempfile.TemporaryDirectory() as scratch:
+        tree = str(Path(scratch) / "tree")
+        if git_out(cwd, "worktree", "add", "--detach", tree, new).returncode:
+            raise ValueError("Could not check out " + new[:12] + " to run the tests.")
+        try:
+            runs = [run_shell(f["test"]["command"], tree) for f in report["findings"]]
+            runs += [run_shell(command, tree) for command in report["suite"]]
+        finally:
+            git_out(cwd, "worktree", "remove", "--force", tree)
     failed = [r for r in runs if r["exit"] != 0]
     if failed:
         raise ValueError("Still failing: " + "; ".join(f"{r['command']} (exit {r['exit']}): {r['output'][-400:]}" for r in failed))
