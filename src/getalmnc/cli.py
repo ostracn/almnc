@@ -10,7 +10,7 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-from . import __version__, autoimport, config, launcher, profile, report, summarize, upstream
+from . import __version__, accounts, autoimport, config, launcher, profile, report, summarize, upstream
 
 USAGE = """Almnc: a local proxy for Claude Code
 
@@ -73,6 +73,7 @@ def _serve(rest):
     cfg = config.load()
     try:
         server = proxy.build(cfg).serve(port=args.port or cfg["port"])
+        accounts.start_refresh(server.proxy)
     except OSError as exc:
         print(f"Almnc: cannot listen on port {args.port or cfg['port']}: {exc}", file=sys.stderr)
         return 1
@@ -138,6 +139,8 @@ def _status(_rest):
     print(f"  upstream   {cfg['upstream']}")
     for layer in ("skills", "tools", "memory", "compaction"):
         print(f"  {layer:<10} {'on' if cfg[layer]['enabled'] else 'off'}")
+    if cfg["accounts"]["fallback"]:
+        print(f"  accounts   {accounts.status_line(cfg, records)}")
     if line := report.error_line(_log()):
         print(f"  errors     {line}")
     if records:
