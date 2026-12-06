@@ -61,7 +61,7 @@ def _parse(message):
 def distil(memory, ctx, orig, convo_id):
     """One call per agent type for this conversation's newly reviewed sub-agents. Only the conversation's own verdicts go
     out with its login, plus the lessons already kept for that type. Each verdict is taken once, whatever the outcome."""
-    from . import accounts, summarize
+    from . import summarize
 
     cfg = ctx.cfg["memory"]
     if not ((ctx.cfg.get("lessons") or {}).get("enabled") and cfg["enabled"] and cfg["summary_model"]):
@@ -76,7 +76,7 @@ def distil(memory, ctx, orig, convo_id):
     for row in [*rows, *fails]:
         by_type.setdefault(row["agent_type"], []).append(row)
     for agent_type, group in by_type.items():
-        if accounts.cooling_until(ctx.headers.get("authorization", "")[7:].strip()) or summarize.paused_until(ctx.state):
+        if summarize.paused_until(ctx.state):
             return
         if not summarize.reserve(ctx.state, cfg["daily_calls"]):
             return

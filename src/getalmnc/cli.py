@@ -10,7 +10,7 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-from . import __version__, accounts, autoimport, config, launcher, profile, report, summarize, upstream
+from . import __version__, autoimport, config, launcher, profile, report, summarize, upstream
 
 USAGE = """Almnc: a local proxy for Claude Code
 
@@ -31,12 +31,6 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc memory summarize     model summaries for imported exchanges (--project NAME, --limit N, --dry-run, --facts, --backfill)
   almnc memory import PATH... store past Claude Code transcripts (a ~/.claude/projects folder name, folder or .jsonl; --days N, --dry-run)
   almnc memory forget        delete stored conversations (--project NAME | --conversation ID | --all; --force for open ones)
-  almnc cloud packet         print the hand-off packet for a Claude Code cloud session (--conversation ID)
-  almnc cloud send           show that packet, ask, then run `claude --cloud` with it (--conversation ID, --yes)
-  almnc cloud watchdog       the setup and the prompt for a scheduled cloud task that takes over a stalled one
-  almnc cloud on|off         let this repository take part in the automatic hand-off, or stop it
-  almnc cloud status         hand-off on or off, its last heartbeat, and any takeover branch on origin
-  almnc cloud routine check  read cloud.routine and print its status, enabled flag and next run (--login FOLDER)
   almnc semantic [install|status|index|on|off]   search memory by meaning (optional model)
   almnc route [status]       what model routing is set to and what it decided lately
   almnc route pin TIER       keep this project on small, medium or large (`pin off` lifts it)
@@ -63,9 +57,7 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc version
 
 Everything stays on this machine. Requests go to the same upstream Claude Code
-already uses, with Claude Code's own login. Two things you turn on hand stored
-text to anything else: `almnc cloud send` (Claude Code's cloud option) and
-`cloud.auto` (a hand-off branch on your git remote).
+already uses, with Claude Code's own login.
 """
 
 
@@ -83,7 +75,6 @@ def _serve(rest):
     cfg = config.load()
     try:
         server = proxy.build(cfg).serve(port=args.port or cfg["port"])
-        accounts.start_refresh(server.proxy)
     except OSError as exc:
         print(f"Almnc: cannot listen on port {args.port or cfg['port']}: {exc}", file=sys.stderr)
         return 1
@@ -150,8 +141,6 @@ def _status(_rest):
     for layer in ("skills", "tools", "memory", "compaction"):
         print(f"  {layer:<10} {'on' if cfg[layer]['enabled'] else 'off'}")
     print(f"  routing    {cfg['routing']['mode']}")
-    if cfg["accounts"]["fallback"]:
-        print(f"  accounts   {accounts.status_line(cfg, records)}")
     if line := report.error_line(_log()):
         print(f"  errors     {line}")
     if records:
@@ -358,88 +347,6 @@ def _memory(rest):
         if memory.kept:
             print(f"kept {memory.kept} open conversation(s) (changed in the last hour); close them and run forget again, or add --force")
     return 0
-
-
-WATCHDOG_STEPS = """One-time setup, so a cloud task can take over when this machine goes quiet:
-
-1. Connect GitHub: install the Claude GitHub App at claude.ai/code, or run /web-setup in Claude Code.
-   On a Team plan an Owner must first enable the GitHub connector.
-2. almnc config set cloud.auto on      (then restart Almnc)
-3. almnc cloud on                      (in this repository; no other repository takes part)
-   This repository is {here}.
-4. In Claude Code, in this repository, run /schedule and create an hourly task with the prompt below
-   (or create it at claude.ai/code/routines).
-5. Put the same secret in that task's environment, so it can open the snapshot (the branch holds one file,
-   encrypted with it):
-   ALMNC_HANDOFF_KEY={key}
-   (keep it private: anyone with it can read the snapshot and write one the task will act on)
-
-The prompt for the scheduled task:
-
-{prompt}
-"""
-
-
-def _cloud(rest):
-    import os
-
-    from . import cloud
-
-    parser = argparse.ArgumentParser(prog="almnc cloud")
-    sub = parser.add_subparsers(dest="cmd", required=True)
-    for name in ("packet", "send"):
-        sub.add_parser(name).add_argument("--conversation", type=int, help="default: the latest one of this folder's project")
-    sub.choices["send"].add_argument("--yes", action="store_true", help="send without asking")
-    for name in ("status", "watchdog", "on", "off"):
-        sub.add_parser(name)
-    routine = sub.add_parser("routine")
-    routine.add_argument("action", choices=["check"])
-    routine.add_argument("--login", help="Claude config folder whose login is used (default: $CLAUDE_CONFIG_DIR or ~/.claude)")
-    args = parser.parse_args(rest)
-    memory, cwd, cfg = _memory_handle(), os.getcwd(), config.load()
-    if args.cmd == "routine":
-        from . import accounts
-        tok = accounts.token(args.login or os.environ.get("CLAUDE_CONFIG_DIR") or "~/.claude")
-        if not cfg["cloud"]["routine"] or not tok:
-            print("Almnc: set cloud.routine to the routine's id, and use a login that is valid (--login FOLDER).", file=sys.stderr)
-            return 2
-        try:
-            _print(cloud.routine_check(cfg["cloud"]["routine"], tok))
-        except Exception as exc:  # the message holds a status or a network error, never the token
-            print(f"Almnc: could not read the routine: {type(exc).__name__}: {exc}", file=sys.stderr)
-            return 2
-        return 0
-    if args.cmd in ("on", "off"):
-        text = cloud.turn(memory, cwd, args.cmd == "on")
-        _print(text)
-        return 2 if "cannot" in text else 0
-    key = cloud.key_of(memory, cwd)
-    listed = bool(key) and key in cfg["cloud"]["repos"]
-    if args.cmd == "watchdog":
-        here = "on" if listed else "off"
-        _print(WATCHDOG_STEPS.format(prompt=cloud.watchdog(cfg["cloud"]["heartbeat_minutes"]), here=here, key=cloud.handoff_key()))
-        return 0
-    if args.cmd == "status":
-        _print(cloud.status(cwd, cfg, memory.state, listed))
-        return 0
-    if args.conversation is None:
-        found = memory.recent(project=memory.projects.see(cwd, touch=False), limit=1)
-    else:
-        found = memory.store.run("select id, title from convo where id = ?", (args.conversation,))
-    text = cloud.fitted(memory, found[0]["id"], cwd) if found else ""
-    if not text:
-        print("Almnc: no stored conversation to hand off" + (f" with id {args.conversation}" if args.conversation is not None
-              else " for this folder's project") + "; see `almnc memory recent`", file=sys.stderr)
-        return 2
-    if args.cmd == "packet":
-        _print(text)
-        return 0
-    exe = launcher.find_claude()
-    if not exe:
-        print("Almnc: Claude Code was not found on PATH. Install it or set ALMNC_CLAUDE to its path.", file=sys.stderr)
-        return 2
-    _print(f"Almnc: handing conversation {found[0]['id']} ({found[0]['title']}) to a Claude Code cloud session")
-    return cloud.send(exe, text, cwd, yes=args.yes)
 
 
 def _semantic(rest):
@@ -832,7 +739,7 @@ def _code_mode(rest):
 
 COMMANDS = {"code-mode": _code_mode, "review-count": _review_count, "inspect-result": _inspect_result, "inspect-record": _inspect_record, "inspect-fix": _inspect_fix, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "route": _route, "cheatsheet": _cheatsheet, "mcp": _mcp,
-            "semantic": _semantic, "cloud": _cloud, "skill": _skill, "pack": _pack,
+            "semantic": _semantic, "skill": _skill, "pack": _pack,
             "library": _library, "attempts": _attempts, "lessons": _lessons,
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 

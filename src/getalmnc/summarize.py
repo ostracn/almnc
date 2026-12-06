@@ -11,13 +11,15 @@ import http.client
 import json
 import re
 import threading
+import os
 import time
 from pathlib import Path
 
-from . import accounts, lessons, profile, report, usage
+from . import lessons, profile, report, usage
 from .memory import SHOWN_STATUS, MemoryLayer, clean
 from .status import STATUSES
 
+FALLBACK_TO = ("api.anthropic.com", 443)  # the only upstream a login's token may be sent to
 PATH = "/v1/messages?beta=true"
 FORWARD = ("authorization", "x-api-key")  # plus every anthropic-* header; a login needs nothing else (checked live)
 PER_JOB = 4  # exchanges summarized per finished exchange
@@ -132,13 +134,18 @@ def _headers(sent) -> dict:
     return dict(out, **{"content-type": "application/json", "accept-encoding": "identity"})
 
 
-def _login(ctx):
-    """The headers to call with: the request's login, or the first fallback that is not cooling when it is. None when none is free."""
-    token = ctx.headers.get("authorization", "")[7:].strip()
-    if not accounts.cooling_until(token):
-        return ctx.headers
-    alt = accounts.alternative(ctx.cfg, token) if getattr(ctx, "cfg", None) else None
-    return dict(ctx.headers, authorization="Bearer " + alt[1]) if alt else None
+def token(folder):
+    """The access token in `<folder>/.credentials.json` if it stays valid for another minute, else None."""
+    try:
+        path = os.path.join(os.path.expanduser(str(folder)), ".credentials.json")
+        with open(path, encoding="utf-8") as handle:
+            oauth = json.load(handle)["claudeAiOauth"]
+        tok = oauth["accessToken"]
+        if isinstance(tok, str) and tok and float(oauth["expiresAt"]) / 1000 > time.time() + 60:
+            return tok
+    except Exception:
+        pass
+    return None
 
 
 def _identity(orig) -> list:
@@ -203,13 +210,11 @@ def outline_lines(ctx, orig, kind, text, timeout=SYNTH_TIMEOUT):
     """([lines], why): one small-model call that joins a compaction's exchanges ("append") or its oldest generations ("rollup").
 
     Made with the login of the request that triggers the compaction, inside the daily cap and the pause. `why` says what
-    stopped it (off, cooling, paused, cap, status, error, parse) and the lines are [] then; the caller goes on without.
+    stopped it (off, paused, cap, status, error, parse) and the lines are [] then; the caller goes on without.
     """
     cfg, store = ctx.cfg["memory"], ctx.state
     if not (cfg["enabled"] and cfg["summary_model"]):
         return [], "off"
-    if _login(ctx) is None:
-        return [], "cooling"
     if paused_until(store):
         return [], "paused"
     if not reserve(store, cfg["daily_calls"]):
@@ -234,9 +239,7 @@ def call(ctx, body, timeout=TIMEOUT, seen=None):
     The HTTP status, if one came back, goes in `seen`.
     """
     store = ctx.state
-    headers = _login(ctx)
-    if headers is None:
-        return None
+    headers = ctx.headers
     conn = ctx.proxy.connect()
     conn.timeout = timeout
     try:
@@ -245,13 +248,7 @@ def call(ctx, body, timeout=TIMEOUT, seen=None):
         data = resp.read()
         if seen is not None:
             seen["status"] = resp.status
-        if getattr(ctx, "cfg", None) and accounts.is_limit(resp.status, data, resp.getheader):
-            token = headers.get("authorization", "")[7:].strip()
-            if token:
-                accounts.mark(ctx.cfg, token, accounts.reset_at(ctx.cfg, resp.getheader, data))
-            else:
-                store.put("summary:pause", time.time() + PAUSE_SECONDS)
-        elif resp.status in PAUSE_ON:
+        if resp.status in PAUSE_ON:
             store.put("summary:pause", time.time() + PAUSE_SECONDS)
         if resp.status != 200:
             return None
@@ -350,8 +347,6 @@ class SummaryLayer:
         """One call that summarizes a conversation, if it has grown since it was last summarized. `ctx` is an Idle."""
         cfg, store = ctx.cfg["memory"], ctx.state
         if not (cfg["enabled"] and cfg["summary_model"]):
-            return
-        if _login(ctx) is None:  # every login is out of usage: do not make it worse
             return
         rows = self.memory.store.run("select id, turns, sumturns from convo where lane = ?", (ctx.lane,))
         if not rows or rows[0]["turns"] < 2 or rows[0]["sumturns"] >= rows[0]["turns"]:  # one exchange has its own summary already
@@ -533,7 +528,7 @@ class _Log:
 class _Upstream:
     """The one place a login's token may go: api.anthropic.com over HTTPS. Stands where the proxy stands for call()."""
     secure, base = True, ""
-    host, port = accounts.FALLBACK_TO
+    host, port = FALLBACK_TO
 
     def __init__(self):
         self.log = _Log()
@@ -580,16 +575,10 @@ def refine(memory, cfg, project=None, limit=None, dry_run=False, say=print, fact
     if paused_until(state):
         report["stopped"] = "paused until " + time.strftime("%H:%M", time.localtime(paused_until(state)))
     folder = profile.user_dir()
-    tok = accounts.token(folder)
-    alt = accounts.alternative(cfg, tok) if tok and accounts.cooling_until(tok) else None
-    tok = alt[1] if alt else tok
+    tok = token(folder)
     if not report["stopped"] and not tok:
         report["stopped"] = f"no valid login in {folder} (run `claude` and log in there)"
     upstream = _Upstream()
-    if not report["stopped"] and not accounts.allowed(upstream):
-        report["stopped"] = "the upstream is not api.anthropic.com"
-    if not report["stopped"] and accounts.cooling_until(tok):
-        report["stopped"] = "this login is out of usage for now"
     if report["stopped"]:
         say("stopped: " + report["stopped"])
         return report
@@ -655,16 +644,10 @@ def backfill(memory, cfg, project=None, limit=None, dry_run=False, say=print) ->
     if paused_until(state):
         report["stopped"] = "paused until " + time.strftime("%H:%M", time.localtime(paused_until(state)))
     folder = profile.user_dir()
-    tok = accounts.token(folder)
-    alt = accounts.alternative(cfg, tok) if tok and accounts.cooling_until(tok) else None
-    tok = alt[1] if alt else tok
+    tok = token(folder)
     if not report["stopped"] and not tok:
         report["stopped"] = f"no valid login in {folder} (run `claude` and log in there)"
     upstream = _Upstream()
-    if not report["stopped"] and not accounts.allowed(upstream):
-        report["stopped"] = "the upstream is not api.anthropic.com"
-    if not report["stopped"] and accounts.cooling_until(tok):
-        report["stopped"] = "this login is out of usage for now"
     if report["stopped"]:
         say("stopped: " + report["stopped"])
         return report
