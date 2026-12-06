@@ -6,6 +6,19 @@ WINDOW = 5 * HOUR
 TOKEN_FIELDS = ("input", "output", "cache_write", "cache_read")
 
 
+def is_limit(status, body: bytes, header=None) -> bool:
+    """A 429 that says the plan's usage is spent, not a plain rate limit. A unified status of `rejected` counts on its own."""
+    if status != 429:
+        return False
+    try:
+        if str(header("anthropic-ratelimit-unified-status") or "").strip().lower() == "rejected":
+            return True
+    except Exception:
+        pass
+    text = bytes(body or b"")[:2000].decode("utf-8", "replace").lower()
+    return "usage_limit" in text or "usage limit" in text or ("hit your" in text and "limit" in text)
+
+
 def p90(values):
     ordered = sorted(values)
     return ordered[math.ceil(0.9 * len(ordered)) - 1]

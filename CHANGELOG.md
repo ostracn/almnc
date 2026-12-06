@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Removed account fallback (use almux login pool) and the cloud hand-off (`almnc cloud`, `cloud.*`, `accounts.*`). Old `accounts` and `cloud` keys in config.json are ignored. The summarizer still reads the login's token from `.credentials.json`.
 - Published on PyPI as `almnc` (was `getalmnc`, never published): `pip install almnc`. A `v*` tag now also uploads to PyPI by trusted publishing. Version 0.3.0. Run `pip uninstall getalmnc` before installing `almnc`: both own the same files.
 
 - One inspection per revision, settled by tests. The inspector goes through the whole change in one pass (effort high) and gives every FAIL finding its origin (`new` in this PR or `existing` on BASE) and a deterministic regression test (`test`: path, content, command) that it has shown fails on HEAD, plus `suite`, the whole-suite commands. A FAIL without them is refused. The lead adds the tests unchanged and fixes the code; `almnc inspect-fix TARGET BASE INSPECTED_HEAD NEW_HEAD`, run in a clean checkout of the new head, records a PASS for it without a second inspection when the inspector's tests are present as written, they and the suite pass, and no test file was deleted since the inspected head.

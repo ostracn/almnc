@@ -7,17 +7,22 @@ the same upstream as the session, with the login that request carried. That logi
 is held in memory for the job and is never written anywhere. A failure leaves the
 rule-written text in place.
 """
+import datetime
+import hashlib
 import http.client
 import json
+import math
 import re
 import threading
+import os
 import time
 from pathlib import Path
 
-from . import accounts, lessons, profile, report, usage
+from . import lessons, profile, report, usage
 from .memory import SHOWN_STATUS, MemoryLayer, clean
 from .status import STATUSES
 
+FALLBACK_TO = ("api.anthropic.com", 443)  # the only upstream a login's token may be sent to
 PATH = "/v1/messages?beta=true"
 FORWARD = ("authorization", "x-api-key")  # plus every anthropic-* header; a login needs nothing else (checked live)
 PER_JOB = 4  # exchanges summarized per finished exchange
@@ -27,6 +32,8 @@ RECHECK_CHARS = 20000  # the re-check sends titles plus open-work summaries only
 OTHERS_ITEMS = 40  # open or stale exchanges of earlier conversations sent with an idle conversation
 OTHERS_CHARS = 8000
 PAUSE_SECONDS = 3600
+COOLDOWN = 30 * 60  # a login out of usage with no stated reset waits this long
+_until = {}  # sha256(token) -> when that login may be tried again; in memory only
 PAUSE_ON = (401, 403, 429, 529)  # logged out, forbidden, out of allowance, overloaded
 TIMEOUT = 60
 IDLE_SECONDS = 600  # a conversation with no request for this long gets its own summary
@@ -111,6 +118,65 @@ def reserve(store, cap=None) -> bool:
     return bool(won)
 
 
+RESETS = re.compile(r"resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b(?:[^()]{0,20}\(([^)]{1,40})\))?", re.I)
+
+
+def _clock(body: bytes, now: float):
+    """The next time the clock reading in 'resets 2:30am (Zone)' occurs, or None."""
+    found = RESETS.search(bytes(body or b"")[:2000].decode("utf-8", "replace"))
+    if not found:
+        return None
+    hour, minute, ampm, zone = int(found[1]), int(found[2] or 0), found[3].lower(), found[4]
+    if not 1 <= hour <= 12 or minute > 59:
+        return None
+    hour = hour % 12 + (12 if ampm == "p" else 0)
+    tz = None
+    if zone:
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo(zone.strip())
+        except Exception:  # no zone data or an odd name: read the clock as local time
+            pass
+    here = datetime.datetime.fromtimestamp(now, tz)
+    due = here.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if due <= here:
+        due += datetime.timedelta(days=1)
+    return due.timestamp()
+
+
+def reset_at(header, body: bytes, now=None) -> float:
+    """When a login's usage comes back: the unified-reset header, retry-after, the 'resets 2am' text, then COOLDOWN.
+    Kept between 1 minute and 7 days."""
+    now = time.time() if now is None else now
+    at = None
+    for name_, convert in (("anthropic-ratelimit-unified-reset", float), ("retry-after", lambda v: now + float(v))):
+        try:
+            at = convert(str(header(name_)).strip())
+            if not math.isfinite(at):
+                at = None
+                continue
+            break
+        except Exception:
+            pass
+    if at is None:
+        try:
+            at = _clock(body, now)
+        except Exception:
+            at = None
+    if at is None:
+        at = now + COOLDOWN
+    return min(max(at, now + 60), now + 7 * 86400)
+
+
+def mark(tok: str, until):
+    _until[hashlib.sha256(tok.encode()).hexdigest()] = until
+
+
+def cooling_until(tok: str):
+    until = _until.get(hashlib.sha256(tok.encode()).hexdigest(), 0) if tok else 0
+    return until if until > time.time() else None
+
+
 def paused_until(store) -> float:
     until = store.get("summary:pause") or 0
     return until if until > time.time() else 0
@@ -132,13 +198,18 @@ def _headers(sent) -> dict:
     return dict(out, **{"content-type": "application/json", "accept-encoding": "identity"})
 
 
-def _login(ctx):
-    """The headers to call with: the request's login, or the first fallback that is not cooling when it is. None when none is free."""
-    token = ctx.headers.get("authorization", "")[7:].strip()
-    if not accounts.cooling_until(token):
-        return ctx.headers
-    alt = accounts.alternative(ctx.cfg, token) if getattr(ctx, "cfg", None) else None
-    return dict(ctx.headers, authorization="Bearer " + alt[1]) if alt else None
+def token(folder):
+    """The access token in `<folder>/.credentials.json` if it stays valid for another minute, else None."""
+    try:
+        path = os.path.join(os.path.expanduser(str(folder)), ".credentials.json")
+        with open(path, encoding="utf-8") as handle:
+            oauth = json.load(handle)["claudeAiOauth"]
+        tok = oauth["accessToken"]
+        if isinstance(tok, str) and tok and float(oauth["expiresAt"]) / 1000 > time.time() + 60:
+            return tok
+    except Exception:
+        pass
+    return None
 
 
 def _identity(orig) -> list:
@@ -203,12 +274,12 @@ def outline_lines(ctx, orig, kind, text, timeout=SYNTH_TIMEOUT):
     """([lines], why): one small-model call that joins a compaction's exchanges ("append") or its oldest generations ("rollup").
 
     Made with the login of the request that triggers the compaction, inside the daily cap and the pause. `why` says what
-    stopped it (off, cooling, paused, cap, status, error, parse) and the lines are [] then; the caller goes on without.
+    stopped it (off, paused, cap, status, error, parse) and the lines are [] then; the caller goes on without.
     """
     cfg, store = ctx.cfg["memory"], ctx.state
     if not (cfg["enabled"] and cfg["summary_model"]):
         return [], "off"
-    if _login(ctx) is None:
+    if cooling_until(ctx.headers.get("authorization", "")[7:].strip()):
         return [], "cooling"
     if paused_until(store):
         return [], "paused"
@@ -234,8 +305,9 @@ def call(ctx, body, timeout=TIMEOUT, seen=None):
     The HTTP status, if one came back, goes in `seen`.
     """
     store = ctx.state
-    headers = _login(ctx)
-    if headers is None:
+    headers = ctx.headers
+    token_ = headers.get("authorization", "")[7:].strip()
+    if cooling_until(token_):
         return None
     conn = ctx.proxy.connect()
     conn.timeout = timeout
@@ -245,20 +317,16 @@ def call(ctx, body, timeout=TIMEOUT, seen=None):
         data = resp.read()
         if seen is not None:
             seen["status"] = resp.status
-        if getattr(ctx, "cfg", None) and accounts.is_limit(resp.status, data, resp.getheader):
-            token = headers.get("authorization", "")[7:].strip()
-            if token:
-                accounts.mark(ctx.cfg, token, accounts.reset_at(ctx.cfg, resp.getheader, data))
-            else:
-                store.put("summary:pause", time.time() + PAUSE_SECONDS)
+        if usage.is_limit(resp.status, data, resp.getheader) and token_:
+            mark(token_, reset_at(resp.getheader, data))
         elif resp.status in PAUSE_ON:
             store.put("summary:pause", time.time() + PAUSE_SECONDS)
         if resp.status != 200:
             return None
         message = json.loads(data)
-        usage = message.get("usage") or {}
-        tokens = sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-        store.update("summary:day", lambda kept: _day(kept, **{"in": tokens, "out": int(usage.get("output_tokens") or 0)}))
+        used = message.get("usage") or {}
+        tokens = sum(int(used.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        store.update("summary:day", lambda kept: _day(kept, **{"in": tokens, "out": int(used.get("output_tokens") or 0)}))
         return message
     except (OSError, ValueError, http.client.HTTPException) as exc:
         report.log_error("summarize:call", exc, ctx)
@@ -351,7 +419,7 @@ class SummaryLayer:
         cfg, store = ctx.cfg["memory"], ctx.state
         if not (cfg["enabled"] and cfg["summary_model"]):
             return
-        if _login(ctx) is None:  # every login is out of usage: do not make it worse
+        if cooling_until(ctx.headers.get("authorization", "")[7:].strip()):
             return
         rows = self.memory.store.run("select id, turns, sumturns from convo where lane = ?", (ctx.lane,))
         if not rows or rows[0]["turns"] < 2 or rows[0]["sumturns"] >= rows[0]["turns"]:  # one exchange has its own summary already
@@ -533,7 +601,7 @@ class _Log:
 class _Upstream:
     """The one place a login's token may go: api.anthropic.com over HTTPS. Stands where the proxy stands for call()."""
     secure, base = True, ""
-    host, port = accounts.FALLBACK_TO
+    host, port = FALLBACK_TO
 
     def __init__(self):
         self.log = _Log()
@@ -580,16 +648,10 @@ def refine(memory, cfg, project=None, limit=None, dry_run=False, say=print, fact
     if paused_until(state):
         report["stopped"] = "paused until " + time.strftime("%H:%M", time.localtime(paused_until(state)))
     folder = profile.user_dir()
-    tok = accounts.token(folder)
-    alt = accounts.alternative(cfg, tok) if tok and accounts.cooling_until(tok) else None
-    tok = alt[1] if alt else tok
+    tok = token(folder)
     if not report["stopped"] and not tok:
         report["stopped"] = f"no valid login in {folder} (run `claude` and log in there)"
     upstream = _Upstream()
-    if not report["stopped"] and not accounts.allowed(upstream):
-        report["stopped"] = "the upstream is not api.anthropic.com"
-    if not report["stopped"] and accounts.cooling_until(tok):
-        report["stopped"] = "this login is out of usage for now"
     if report["stopped"]:
         say("stopped: " + report["stopped"])
         return report
@@ -655,16 +717,10 @@ def backfill(memory, cfg, project=None, limit=None, dry_run=False, say=print) ->
     if paused_until(state):
         report["stopped"] = "paused until " + time.strftime("%H:%M", time.localtime(paused_until(state)))
     folder = profile.user_dir()
-    tok = accounts.token(folder)
-    alt = accounts.alternative(cfg, tok) if tok and accounts.cooling_until(tok) else None
-    tok = alt[1] if alt else tok
+    tok = token(folder)
     if not report["stopped"] and not tok:
         report["stopped"] = f"no valid login in {folder} (run `claude` and log in there)"
     upstream = _Upstream()
-    if not report["stopped"] and not accounts.allowed(upstream):
-        report["stopped"] = "the upstream is not api.anthropic.com"
-    if not report["stopped"] and accounts.cooling_until(tok):
-        report["stopped"] = "this login is out of usage for now"
     if report["stopped"]:
         say("stopped: " + report["stopped"])
         return report
@@ -681,7 +737,7 @@ def backfill(memory, cfg, project=None, limit=None, dry_run=False, say=print) ->
                 report["stopped"] = "the daily call cap is reached"
                 break
             report["summarized" if store.run("select sumturns from convo where id = ?", (row["id"],))[0]["sumturns"] else "failed"] += 1
-        if paused_until(state):  # the login or the allowance, not this conversation
+        if paused_until(state) or cooling_until(tok):  # the login or the allowance, not this conversation
             report["stopped"] = f"the API refused a call; paused for {PAUSE_SECONDS // 60} minutes (try again later)"
             break
     memory.embed_all()

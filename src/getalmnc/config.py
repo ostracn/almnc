@@ -17,12 +17,6 @@ DEFAULTS = {
     "upstream_proxy": "",
     "upstream_ca": "",  # a CA file to trust for the upstream, for a proxy that re-signs TLS
     "offline": {"hold_minutes": 480},  # how long a model request waits for the network to return; 0 fails at once
-    "accounts": {
-        # Claude Code config folders to carry on with when the login in use is out of usage,
-        # for example ["~/.claude-work", "~/.claude"]. Empty turns this off (see accounts.py)
-        "fallback": [],
-        "cooldown_minutes": 30,  # how long a login that ran out of usage is left alone before it is tried again
-    },
     "skills": {
         "enabled": True,
         "stub_chars": 60,  # characters of description kept for a collapsed skill, cut at a word; 0 lists names only (the full text shows when a message matches)
@@ -119,14 +113,6 @@ DEFAULTS = {
         "max_idle_minutes": 240,  # stop pinging a conversation this long after its last real request
         "max_lanes": 4,  # conversation threads kept alive at once (the least recently active is dropped first)
     },
-    "cloud": {
-        "auto": False,  # true keeps a running task's snapshot on origin's cloud/handoff branch (see cloud.py)
-        "heartbeat_minutes": 10,
-        "stall_after": 5,  # push at once, marked "stalled", after this many failed upstream attempts in a row; 0 is off
-        "repos": [],  # project keys of the repositories that take part; `almnc cloud on` / `off` in one changes it
-        "allow_public": False,  # true pushes the (sealed) hand-off branch even when `gh` says the repository is public
-        "routine": "",  # id of the scheduled cloud task (routine) that takes over; enabled only while a hand-off is live and its login has usage left (UNVERIFIED API, see cloud.ROUTINE_*)
-    },
 }
 
 
@@ -143,9 +129,7 @@ _OFF = {
     "routing": [("routing", "mode", "off")],
     "cheatsheet": [("cheatsheet", "mode", "off")],
     "lessons": [("lessons", "enabled", False)],
-    "cloud": [("cloud", "auto", False)],
     "keepalive": [("keepalive", "enabled", False)],
-    "accounts": [("accounts", "fallback", [])],
     "startup": [("startup", "agent_chars", 0), ("startup", "force_agents", False), ("startup", "strip_spawn_rule", False), ("startup", "lean_rules", False), ("startup", "system_prefix", False)],
 }
 

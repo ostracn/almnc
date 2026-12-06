@@ -5,10 +5,7 @@ gives every project a memory, and keeps long conversations inside the context
 window. Nothing leaves your machine except the requests Claude Code was already
 sending to Anthropic. (The exceptions are things you choose to do: download a
 model, see [Search by meaning](#search-by-meaning), scan or fetch a skill, see
-[Installing skills safely](#installing-skills-safely), hand a conversation to a
-cloud session, see [Cloud hand-off](#cloud-hand-off), and turn on the
-[automatic hand-off](#automatic-hand-off), which pushes a branch to your git
-remote.)
+[Installing skills safely](#installing-skills-safely).)
 
 ```
 Claude Code  ──▶  Almnc (127.0.0.1)  ──▶  api.anthropic.com
@@ -835,222 +832,6 @@ steps aside with a one-line notice if you use a proxy it cannot go through
 driven from a phone has not been verified yet, which is why the mode is off by
 default.
 
-## Cloud hand-off
-
-A Claude Code cloud session runs on Anthropic's machines, so it keeps going
-while this machine is offline. It uses the same allowance as your local
-sessions.
-
-A cloud session starts from a prompt and the repository, and nothing else. It
-does not get the local conversation or this memory. So Almnc writes the
-prompt: a hand-off packet, built from what it stored about the conversation and
-from `git`. It holds the last message you typed, your earlier requests, one
-line per exchange of what was done, the transcript of the latest work, and the
-state of the repository.
-
-```bash
-almnc cloud packet          # read the packet first; nothing leaves the machine
-almnc cloud send            # show it again, ask, then start a cloud session
-```
-
-Both use the latest conversation of the project the current folder belongs to.
-`--conversation ID` picks another one.
-
-`send` prints the packet and what the cloud will and will not see, and asks
-before it runs `claude --cloud <packet>` in the current folder. `--yes` skips
-the question; without a terminal to ask in, `send` refuses unless you give it.
-
-The cloud session clones the GitHub remote at your current branch, not this
-folder. So push first. `send` names the branch and its upstream and lists what
-the cloud will not see: commits that are not pushed, changes that are not
-committed, and untracked files.
-
-To get the work back:
-
-- `claude --teleport` pulls a cloud session back to this machine.
-- When GitHub is connected at claude.ai, the session pushes its work to a
-  `claude/` branch.
-
-This proxy and its memory do not travel, apart from the packet. Claude Code
-decides what else a cloud session gets from this machine (settings, hooks, MCP
-servers); Almnc does not know.
-
-- The packet is capped at 24,000 characters, because it travels as one
-  command-line argument. Past that, the oldest lines of "what was done" are
-  left out and the packet says how many. The task is never cut short of 6,000
-  characters. On Windows the packet is made shorter until the quoted command
-  fits the 32,767-character limit.
-- Common secret patterns are taken out of it, the same ones as from stored
-  text. That is best effort, not complete, and the packet also holds file
-  paths and the remote's address. Tool output is not sent at all: each result
-  is one line naming the tool and its size, while Claude's own text and the
-  tool calls stay. Read it with `almnc cloud packet` first.
-- On Windows, `send` will not run Claude Code through a `claude.cmd` or `.bat`
-  launcher (an npm install), because `cmd.exe` would cut the packet at its
-  first line. Point `ALMNC_CLAUDE` at `claude.exe`.
-- When `claude --cloud` fails, `send` says so: it needs a Claude Code with
-  `--cloud` and a login with a claude.ai account.
-- An exchange is stored when Claude Code finishes its turn. If you stop it in
-  the middle of a turn, the packet's task is the message before that one. Read
-  the packet first.
-
-**Status:** the packet and the command are verified with the call to Claude Code
-replaced. A cloud session started from a packet has not been tried yet.
-
-## Automatic hand-off
-
-Off by default, and opt-in per repository: it needs `cloud.auto` on **and**
-`almnc cloud on` run inside the repository. A repository you have not turned
-on gets no branch, no heartbeat and no git command from Almnc. When it is on,
-a task that stops because this machine went quiet (offline, asleep, shut down)
-is picked up by a scheduled cloud task.
-
-Nothing can start a cloud session from a machine with no network, so the
-trigger has to wait in the cloud already. It works like this:
-
-- While a task runs, Almnc pushes a snapshot of it to the branch
-  `cloud/handoff` on `origin`, once every heartbeat (10 minutes by default).
-  The branch holds **one sealed file**, `almnc-handoff.sealed`: the hand-off
-  packet, a small record (state, time, base branch and commit) and your
-  uncommitted changes to tracked files as a binary diff against your current
-  commit, all encrypted and authenticated with your hand-off key (HMAC-SHA256
-  in counter mode, built from the Python standard library). Nothing readable
-  is on the branch, so a public repository exposes nothing; the commit's
-  parent is your current commit, as before. Untracked files never go in. A changed tracked file whose name looks like a credential
-  (`.env`, `*.pem`, `id_rsa`, ...), that holds a common secret pattern, that is
-  not text or that is over 1 MB stays at its committed version, and the packet
-  lists it. It is built with a separate index, so your index, HEAD, branches
-  and `git status` stay exactly as they were. Only that one branch is pushed:
-  no tags, whatever `push.followTags` says.
-- "Running" is what the proxy sees: a model request came in within the last
-  heartbeat, or the last reply asked for a tool. When a reply ends the turn,
-  Almnc pushes once with state `idle` and stops until the next request.
-- A scheduled task you create in the cloud runs every hour. If the hand-off
-  branch says `working` and is older than three heartbeats, it takes over: it
-  makes a `cloud/almnc-takeover-<commit>` branch, carries on the task,
-  pushes and opens a draft pull request against your branch. Otherwise it
-  stops at once.
-- If the upstream itself keeps failing while this machine can still reach
-  GitHub (an API outage or overload, not a dead network), waiting 30 minutes
-  would be wasted. After `cloud.stall_after` failed attempts in a row (5 by
-  default; `0` turns this off) Almnc pushes the snapshot at once with state
-  `stalled`, and the next hourly run takes it over without the age check.
-  Only a connection error, a timeout or a status of 500 or more counts, 529
-  included. A 429 is your plan's usage limit, which a cloud session draws on
-  too, and 400, 401 and 403 are not outages, so none of them count. Any reply
-  below 400 resets the count and pushes `working` again at once. One `stalled`
-  push per stall; if it fails, the normal heartbeat rules go on.
-  **Known limit:** if the local session recovers after a takeover has started,
-  both carry on: the cloud one on its own `cloud/almnc-takeover-...`
-  branch. Almnc cannot stop it, so check `almnc cloud status`.
-
-All of it runs off the request path. No git, no `origin`, a refused push or
-no network costs one line in the log; requests go out as before.
-
-```bash
-almnc cloud watchdog        # the setup steps and the prompt for the scheduled task
-almnc config set cloud.auto on
-almnc cloud on              # in each repository that should take part (`almnc cloud off` stops it)
-almnc cloud status          # on or off here, the last heartbeat, any takeover branch on origin
-```
-
-Setup, once: connect GitHub (the Claude GitHub App at claude.ai/code, or
-`/web-setup` in Claude Code; on a Team plan an Owner must enable the GitHub
-connector), turn `cloud.auto` on and restart Almnc, run `almnc cloud on` in
-the repository, then in that repository run `/schedule` and create an hourly task with the prompt `almnc cloud
-watchdog` prints.
-
-Then put the secret that `almnc cloud watchdog` prints in that task's
-environment as `ALMNC_HANDOFF_KEY`. The key is kept in the OS keyring when the
-`keyring` module is installed, else in `cloud.key` in the Almnc home. The
-watchdog prompt opens the sealed file first (a one-line Python check that
-verifies the tag, then decrypts, then checks the signed time and that the diff
-applies) and stops when anything is wrong, so a commit that someone else pushed
-to `cloud/handoff` is never acted on, and one with a wrong or missing key is
-never read. The packet holds rule-written titles and answers only, never
-model summaries.
-
-**Only watch while live.** The scheduled task costs usage every hour even when no
-hand-off is running. Set `cloud.routine` to its id, and Almnc always enables
-the task when a hand-off starts, disables it when the hand-off goes idle or
-Almnc exits, and disables it while the login that the session uses is out of
-usage, re-enabling it after the reset only if the hand-off is still live. This is
-not a setting: a routine is never left running on a depleted subscription. It uses
-that session's own login (kept in memory only, never logged). **Unverified:** the host, path and beta header
-of the API this calls (all in `cloud.py`, `ROUTINE_*`) are guesses. Check them
-from your own login before relying on it:
-
-```bash
-almnc config set cloud.routine <routine id>
-almnc cloud routine check             # prints status, enabled flag and next run, nothing else
-almnc cloud routine check --login ~/.claude-work   # another login's config folder
-```
-
-A failure is one log line and never affects the session.
-
-When a takeover happened, `almnc cloud status` names the branch. Pull the
-work back with `claude --teleport` or `git fetch origin <branch>`.
-
-**Status:** tried once for real on 2026-11-17 with a sample task and the state
-`stalled`. The scheduled task cloned the repository, read the hand-off, made
-the takeover branch and did the task. Its push was refused: the Claude GitHub
-App had no access to the repository. A public repository is enough to clone
-but not to push, so the app (or `/web-setup`) is needed either way. A takeover
-that ends in a pushed branch and a draft pull request has not been seen yet.
-
-Know this before you turn it on:
-
-- **What is sent where.** To the `origin` remote of each repository you turned
-  on, branch `cloud/handoff`, force-pushed (that
-  branch only): your uncommitted edits to tracked files, every local commit
-  not pushed yet (they are the snapshot's history and are **not** sealed),
-  and the sealed file holding the packet and your uncommitted edits. The packet
-  is your conversation's task and recent transcript, including tool output
-  such as file contents and command output from outside the repository, and
-  absolute paths. Common secret patterns are taken out of it; that is best
-  effort, not complete. Read one first with `almnc cloud packet`.
-- **Only repositories you turned on.** `almnc cloud on` lists the repository
-  by its project (its remote's address), so every clone of it on this machine
-  takes part. `almnc cloud off` stops it at the next heartbeat check, without
-  a restart; a branch already on origin stays until you delete it. Before each push
-  Almnc asks `gh repo view --json visibility` (when `gh` is installed, once an hour per folder) and,
-  if the repository is public and `cloud.allow_public` is off (the default), does
-  not push and logs one line. The sealed file would be safe on a public
-  repository; `cloud.allow_public` is the deliberate opt-in. Unknown visibility
-  pushes. **An older branch from before the file was sealed holds readable files
-  and the packet: delete it yourself with `git push origin --delete cloud/handoff`
-  (Almnc never deletes a branch).**
-- Your pre-push hooks run on every push. The commit says `[skip ci]`, which
-  stops GitHub Actions, but other services that build every branch may still
-  build it.
-- **Anyone who can push to `origin` can write that branch.** A collaborator
-  could plant a `working` hand-off, and the scheduled task would carry it out
-  with your GitHub access. Turn this on only for repositories only you push to.
-- `almnc memory forget` does not touch the branch; delete it with
-  `git push origin --delete cloud/handoff`.
-- **Cost.** There is no separate charge for the cloud machine, but each
-  scheduled run uses a little of your plan, even the runs that find nothing to
-  do. On a team with metered usage credits switched on, runs past the plan
-  limit can be billed.
-- **Delay.** A takeover can come up to one schedule interval plus three
-  heartbeats after the machine went quiet (about 1.5 hours with the defaults).
-  The first snapshot of a task is pushed one heartbeat after it starts, so a
-  task that stops sooner leaves nothing to take over.
-- **It cannot tell why the heartbeat stopped.** A laptop put to sleep in the
-  middle of a task looks the same as a dropped network, so the cloud may carry
-  on work you meant to come back to. Stopping a tool with Esc and then closing
-  the laptop looks like a task still running.
-- **One hand-off branch per repository.** Two machines, worktrees or
-  sessions working in one repository overwrite each other's snapshot, and an
-  `idle` from one can hide another that is still working. Work on a detached
-  HEAD is never taken over.
-- The setting is read when Almnc starts, so restart it after a change.
-
-**Status: the cloud side is unverified.** The snapshot, the heartbeat, the idle
-push and what lands on the branch are verified against a local bare repository.
-Nothing has been pushed to a real GitHub repository, and the scheduled cloud
-task and its takeover have never been run.
-
 ## Behind a corporate proxy
 
 If your network sends outbound traffic through an HTTP proxy, Almnc goes
@@ -1097,10 +878,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `almnc memory summarize` | Ask the summary model (`memory.summary_model`) for a title, summary and status for imported exchanges that have none, newest first. Uses the login Almnc runs with (`$CLAUDE_CONFIG_DIR`, else `~/.claude`), sent to api.anthropic.com only. `--project NAME`, `--limit N` (default: what is left of `memory.daily_calls` today; an explicit number may pass it), `--dry-run`, `--facts` (add searchable facts to exchanges summarized before facts existed). Stops when the API answers 401, 403, 429 or 529 |
 | `almnc memory import PATH...` | Store past Claude Code transcripts (a folder name under `~/.claude/projects`, a folder or a `.jsonl`), grouped by the project each exchange worked on. `--days N`, `--dry-run` |
 | `almnc memory forget` | Delete conversations and their saved choices (`--project NAME`, `--conversation ID`, `--all`). Keeps any changed in the last hour unless you add `--force` |
-| `almnc cloud packet` | Print the hand-off packet for a cloud session (`--conversation ID`). Sends nothing |
-| `almnc cloud send` | Show that packet, ask, then start a Claude Code cloud session from it (`--conversation ID`, `--yes`) |
-| `almnc cloud watchdog` | The setup steps and the prompt for the scheduled task of the [automatic hand-off](#automatic-hand-off) |
-| `almnc cloud status` | Whether the automatic hand-off is on, its last heartbeat, and any takeover branch on origin |
 | `almnc semantic install` | Download the model for search by meaning (needs `almnc[semantic]`) |
 | `almnc semantic status` | Whether the packages and model are there, and how many exchanges have a vector |
 | `almnc semantic index` | Make vectors for every stored exchange that is waiting |
@@ -1187,9 +964,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `keepalive.enabled` | `false` | Opt in to cache pings: while a conversation is paused, a tiny request restarts its cache's life (see Cache keepalive) |
 | `keepalive.max_idle_minutes` | `240` | Stop pinging a conversation this long after its last real request |
 | `keepalive.max_lanes` | `4` | Conversation threads kept alive at once; the least recently active is dropped first |
-| `cloud.auto` | `false` | Keep a running task's snapshot on `origin`'s `cloud/handoff` branch (`on`/`off`) |
-| `cloud.heartbeat_minutes` | `10` | How often that snapshot is pushed while a task runs |
-| `cloud.stall_after` | `5` | Failed upstream attempts in a row (connection error or status 500+) before the snapshot is pushed at once as `stalled`; `0` is off |
 | `remote_control` | `false` | Run sessions in HTTPS-proxy mode |
 | `port` | `8787` | Where `almnc serve` listens |
 | `upstream` | `https://api.anthropic.com` | Where requests are sent |
@@ -1198,7 +972,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 
 For one run, `ALMNC_DISABLE=skills,agents,tools,memory,compaction` turns those
 layers off. The other names are `library`, `profile`, `bundle`, `guard`,
-`routing`, `cheatsheet`, `cloud`, `accounts` and `startup`; `all` is every one
+`routing`, `cheatsheet` and `startup`; `all` is every one
 of them, so the request goes through unchanged. `ALMNC_HOME` moves the files.
 
 ## What is stored, and where
@@ -1228,10 +1002,6 @@ changed in the last hour, because that one may still be open; close it and run
 forget again, or add `--force`. Saved per-conversation choices are cleaned up
 after 45 days without being used, and a conversation that keeps running keeps
 its choices.
-
-With `cloud.auto` on, a copy of the latest packet and your uncommitted work
-also sits on GitHub, on the `cloud/handoff` branch. Forget does not reach it;
-`git push origin --delete cloud/handoff` deletes it.
 
 ## If something goes wrong
 
@@ -1334,44 +1104,6 @@ protect:
   conversation filed under another project stays until that one is forgotten.
 - Injected instructions. Stored text is marked as a quoted record, but a model
   can still be fooled by it.
-
-## Two accounts
-
-If you use two Claude logins (for example `~/.claude` and `~/.claude-work`),
-Almnc can carry on with the other one when the first runs out of usage. It is
-off until you set `accounts.fallback` to a list of Claude Code config folders:
-
-    almnc config set accounts.fallback '["~/.claude-work", "~/.claude"]'
-
-When Anthropic answers a model request with a usage-limit error, Almnc sends
-the same request again with the other login's token, once. If that works, Claude
-Code never sees the error, and later requests go straight out on the other login
-until the first login's usage comes back, then the first is tried again (and if
-it is still refused, the new reset time replaces the old one). Almnc works out
-that time from the reply: the `anthropic-ratelimit-unified-reset` header, else
-`retry-after`, else a phrase like "resets 2:30am" in the message (read as local
-time, or in the zone given in brackets), else `accounts.cooldown_minutes` (30)
-from now. The time is kept between 1 minute and 7 days away.
-This happens only when the upstream is the Anthropic API itself
-(`https://api.anthropic.com`); with any other upstream the limit is passed
-through and no other login's token is read.
-A plain rate limit (slow down) is passed through as it is. If the other login
-cannot take the request either, Claude Code gets the original limit message.
-The first switch prints one line on the proxy's stderr with the reset time,
-`almnc status` lists the folders and when the first login is tried again, and
-the request log records `account` with the folder name (never a token).
-
-Things to know:
-
-- Almnc only uses a login that is already valid. It never refreshes a token
-  and never writes a credentials file. If the other login's token has expired,
-  start Claude Code once with that account to renew it.
-- The prompt cache is per account, so the first request after a switch is a full
-  cache write.
-- A switch means the other account's plan is used.
-- Only Claude Code's own model requests are switched. Its side requests that
-  Almnc does not touch still use the login Claude Code started with.
-- Verified against a fake upstream and fake credential folders, not a real limit.
 
 ## Cache keepalive
 

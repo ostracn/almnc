@@ -9,7 +9,6 @@ import hashlib
 import http.client
 import hmac
 import http.server
-import io
 import json
 import os
 import re
@@ -23,7 +22,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlsplit
 
-from . import accounts, autoimport, compact, config, keepalive
+from . import autoimport, compact, config, keepalive
 from . import upstream, usage
 from .pipeline import UPSTREAM_TIMEOUT, Ctx, Pipeline, _tell
 
@@ -45,25 +44,6 @@ ROUTE_REFUSED = (400, 403, 404)  # what an unknown, unavailable or unsupported m
 
 def _login(token):
     return hashlib.sha256(token.encode()).hexdigest()[:16]
-
-
-class Replay:
-    """A reply whose body was read to inspect it, served to the client as if it had not been."""
-
-    def __init__(self, resp, body):
-        self.status, self.reason, self._headers, self._body = resp.status, resp.reason, resp.getheaders(), io.BytesIO(body)
-
-    def getheaders(self):
-        return self._headers
-
-    def getheader(self, name, default=None):
-        return next((v for k, v in self._headers if k.lower() == name.lower()), default)
-
-    def read(self):
-        return self._body.read()
-
-    def read1(self, size):
-        return self._body.read(size)
 
 
 class Hold:
@@ -130,7 +110,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
     _conn = None
     hold = None
     tunneled = False
-    switched = None  # the Authorization value a usage-limit switch sent this request with
 
     def log_message(self, *args):
         pass
@@ -221,10 +200,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
         time.sleep(min(PING_EVERY, hold.until - now))
 
-    def _send(self, body: bytes, identity: bool, authorization=None):
-        """Send this request upstream with its own headers. Returns the response.
-
-        `authorization` replaces the Authorization header and nothing else."""
+    def _send(self, body: bytes, identity: bool):
+        """Send this request upstream with its own headers. Returns the response."""
         proxy = self.server.proxy
         for attempt in (0, 1):
             reused = self._conn is not None
@@ -239,7 +216,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     low = key.lower()
                     if low in REQUEST_SKIP or (identity and low == "accept-encoding"):
                         continue
-                    conn.putheader(key, authorization if authorization and low == "authorization" else value)
+                    conn.putheader(key, value)
                 if identity:  # the reply is read here, so ask for it uncompressed
                     conn.putheader("Accept-Encoding", "identity")
                 if body or self.command in ("POST", "PUT", "PATCH"):
@@ -253,72 +230,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not reused or attempt or not isinstance(err, STALE):
                     raise
 
-    def _account(self, ctx):
-        """(Authorization value or None, the token this request goes out with, the folder it came from)."""
-        try:
-            if not ctx or not self.server.proxy.cfg["accounts"]["fallback"] or not accounts.allowed(self.server.proxy):
-                return None, "", None
-            mine = (self.headers.get("authorization") or "")[7:].strip()  # after "Bearer "
-            if mine and accounts.cooling_until(mine):
-                alt = accounts.alternative(self.server.proxy.cfg, mine)
-                if alt:
-                    return "Bearer " + alt[1], alt[1], alt[0]
-            return None, mine, None
-        except Exception:  # fail open
-            return None, "", None
-
-    def _rewarm(self, proxy, ctx, raw, sent, token, force=False):
+    def _rewarm(self, proxy, ctx, raw, sent, token):
         try:
             if not (ctx and ctx.lane and token):
                 return sent
             prev = proxy.lane_login.get(ctx.lane) or (proxy.state.get(f"login:{ctx.lane}") if proxy.state is not None else None)
-            if not force and prev in (None, _login(token)):
+            if prev in (None, _login(token)):
                 return sent
             ctx.recompact = "on"
             out, _ = proxy.rewrite(raw, ctx)
             return out
         except Exception:
             return sent
-
-    def _switch(self, ctx, resp, sent, used, folder, raw):
-        """A 429 came back. If it is a usage limit, send the same body once on another login.
-
-        Returns (the reply for the client, the folder it went out on or None, the body sent last). Any failure, or no
-        working alternative, returns the original 429 unchanged."""
-        cfg = self.server.proxy.cfg
-        body = resp.read()  # a 429 is small JSON: read it whole and serve it again if nothing changes
-        original = Replay(resp, body)
-        try:
-            if not cfg["accounts"]["fallback"] or not accounts.allowed(self.server.proxy)                     or not accounts.is_limit(429, body, original.getheader):
-                return original, folder, sent
-            accounts.mark(cfg, used, accounts.reset_at(cfg, original.getheader, body))
-            alt = accounts.alternative(cfg, used)
-            if not alt:
-                for fallback in cfg["accounts"]["fallback"]:
-                    if not accounts.token(fallback):
-                        accounts.try_refresh(fallback)
-                alt = accounts.alternative(cfg, used)
-            if not alt:
-                valid = [t for t in map(accounts.token, cfg["accounts"]["fallback"]) if t and t != used]
-                why = "cooling" if any(valid) else "no valid token"
-                self.server.proxy.log.write({"ts": time.time(), "kind": "no-switch", "why": why})
-                return original, folder, sent
-            sent = self._rewarm(self.server.proxy, ctx, raw, sent, alt[1], force=True)
-            new = self._send(sent, identity=True, authorization="Bearer " + alt[1])
-            if new.status < 400:
-                self.switched = "Bearer " + alt[1]
-                accounts.announce(cfg, used, alt[0])
-                return new, alt[0], sent
-            if new.status == 429:
-                data = new.read()
-                if accounts.is_limit(429, data, new.getheader):
-                    accounts.mark(cfg, alt[1], accounts.reset_at(cfg, new.getheader, data))
-            else:
-                new.read()
-            return original, folder, sent
-        except Exception:
-            self._drop()
-            return original, folder, sent
 
     def _pipe(self, resp, tee: bool) -> bytes:
         held = bool(self.hold and self.hold.begun)  # the client already has a 200 from the wait
@@ -462,7 +385,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.headers["anthropic-beta"] = value
 
     def _forward(self, proxy, ctx, raw, sent, orig, started):
-        self.hold, self.switched = None, None
+        self.hold = None
         try:
             seconds = proxy.cfg["offline"]["hold_minutes"] * 60 if ctx else 0
             if seconds > 0:
@@ -470,11 +393,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception:  # a setting that is not a number turns the wait off, never the request
             pass
         try:
-            auth, used, folder = self._account(ctx)  # a login known to be out of usage is skipped from the start
+            used = (self.headers.get("authorization") or "")[7:].strip()  # after "Bearer "
             sent = self._rewarm(proxy, ctx, raw, sent, used)
             if ctx:
-                sent = proxy.forecast_note(ctx, sent, folder)
-            resp = self._send(sent, identity=ctx is not None, authorization=auth)
+                sent = proxy.forecast_note(ctx, sent)
+            resp = self._send(sent, identity=ctx is not None)
             if ctx and sent is not raw and (resp.status == 400 or (resp.status in ROUTE_REFUSED and "route" in ctx.stats)):
                 detail = resp.read()[:400].decode("utf-8", "replace")
                 routed = ctx.stats.get("route")  # kept: the loop below removes it from the stats
@@ -512,7 +435,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         retry, _ = proxy.rewrite(raw, ctx)
                     except Exception:  # fail open on the retry too
                         retry = raw
-                    resp = self._send(retry, identity=True, authorization=auth)
+                    resp = self._send(retry, identity=True)
                     if mark == "route" and resp.status < 400:  # only now is the model known to be the cause
                         _tell(proxy, "blame", ctx, routed)
                     if retry is raw or resp.status not in ROUTE_REFUSED + (400,):
@@ -523,26 +446,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if retry is raw:  # the rewrite was refused: send the original
                     if not resent:
                         self._beta("")  # the original goes out with the client's own header too
-                        resp = self._send(raw, identity=True, authorization=auth)
+                        resp = self._send(raw, identity=True)
                         if resp.status < 400:
                             proxy.fuse(ctx.lane, detail, len((ctx.orig or {}).get("messages") or []))
                     ctx.after = None
                 if resp.status in ROUTE_REFUSED + (400,) and routed:  # the original fails too, so the model was not the cause
                     _tell(proxy, "forgive", ctx, routed)
                 sent = retry
-            if ctx and used and resp.status == 429:
-                resp, folder, sent = self._switch(ctx, resp, sent, used, folder, raw)
-            if ctx and folder:
-                ctx.stats["account"] = {"switched": accounts.name(folder), "reason": "usage limit",
-                                        "until": accounts.cooling_until((self.headers.get("authorization") or "")[7:].strip())}
             if ctx:
-                ctx.stats["login"] = accounts.name(folder) if folder else "main"
+                ctx.stats["login"] = "main"
                 limits = {k.lower()[len(UNIFIED) + 1:]: v for k, v in resp.getheaders()
                           if k.lower().startswith(UNIFIED + "-")}
                 if limits:
                     ctx.stats["limits"] = limits
             if ctx and ctx.lane and used and resp.status < 400:
-                mark = _login(self.switched[7:] if self.switched else used)
+                mark = _login(used)
                 if proxy.lane_login.get(ctx.lane) != mark:
                     proxy.lane_login[ctx.lane] = mark
                     if proxy.state is not None:
@@ -565,9 +483,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             proxy.finish(ctx, orig, raw, sent, resp.status, tee, started)
             if ctx.kind == "messages":  # remember what went upstream, in memory only, for a keepalive ping
                 kept = {k: v for k, v in self.headers.items() if k.lower() not in REQUEST_SKIP and k.lower() != "accept-encoding"}
-                for k in kept:
-                    if k.lower() == "authorization" and (self.switched or auth):
-                        kept[k] = self.switched or auth
                 proxy.keepalive.arm(ctx, sent, kept, self.path, resp.status)
 
     do_GET = do_POST = do_PUT = do_DELETE = do_PATCH = do_HEAD = do_OPTIONS = do_CONNECT = _handle
@@ -648,8 +563,5 @@ def build_layers(cfg):
     # The system prefix comes last of the rewriters: it moves what they leave, and must see their final text.
     layers = [StripLayer(), ProjectLayer(memory), CompactLayer(memory), MemoryLayer(memory), LibraryLayer(), SkillsLayer(), AgentsLayer(), ForceAgentsLayer(), ToolsLayer(), RoutingLayer(),
               CheatsheetLayer(), SysPrefixLayer(), SubTtlLayer(), SummaryLayer(memory)]
-    if cfg["cloud"]["auto"] is True:  # off adds nothing: no layer, no thread, no git; a hand-typed "false" is off too
-        from .cloud import HandoffLayer
-        layers.append(HandoffLayer(memory, cfg))
     layers.append(PrefixLayer())  # last: it reads the body as every other layer left it
     return layers, memory, store
