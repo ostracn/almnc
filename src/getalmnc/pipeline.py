@@ -298,8 +298,9 @@ class Pipeline:
                 broke = usage.record(self.state, ctx.lane, reply["usage"], calls, task, "compaction" in ctx.stats)
                 if broke and ctx.thread == "main":
                     record["cache_break"] = broke
-            if tokens:
-                usage.window(self.state, self.account_name(ctx), time.time(), tokens, False)
+            limit = usage.is_limit(status, tee)
+            if tokens or limit:
+                usage.window(self.state, self.account_name(ctx), time.time(), tokens, limit)
         except Exception as exc:
             log_error("usage", exc, ctx, self.log)
 

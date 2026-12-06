@@ -9,7 +9,6 @@ import hashlib
 import http.client
 import hmac
 import http.server
-import io
 import json
 import os
 import re
@@ -45,25 +44,6 @@ ROUTE_REFUSED = (400, 403, 404)  # what an unknown, unavailable or unsupported m
 
 def _login(token):
     return hashlib.sha256(token.encode()).hexdigest()[:16]
-
-
-class Replay:
-    """A reply whose body was read to inspect it, served to the client as if it had not been."""
-
-    def __init__(self, resp, body):
-        self.status, self.reason, self._headers, self._body = resp.status, resp.reason, resp.getheaders(), io.BytesIO(body)
-
-    def getheaders(self):
-        return self._headers
-
-    def getheader(self, name, default=None):
-        return next((v for k, v in self._headers if k.lower() == name.lower()), default)
-
-    def read(self):
-        return self._body.read()
-
-    def read1(self, size):
-        return self._body.read(size)
 
 
 class Hold:
@@ -220,10 +200,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.flush()
         time.sleep(min(PING_EVERY, hold.until - now))
 
-    def _send(self, body: bytes, identity: bool, authorization=None):
-        """Send this request upstream with its own headers. Returns the response.
-
-        `authorization` replaces the Authorization header and nothing else."""
+    def _send(self, body: bytes, identity: bool):
+        """Send this request upstream with its own headers. Returns the response."""
         proxy = self.server.proxy
         for attempt in (0, 1):
             reused = self._conn is not None
@@ -238,7 +216,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     low = key.lower()
                     if low in REQUEST_SKIP or (identity and low == "accept-encoding"):
                         continue
-                    conn.putheader(key, authorization if authorization and low == "authorization" else value)
+                    conn.putheader(key, value)
                 if identity:  # the reply is read here, so ask for it uncompressed
                     conn.putheader("Accept-Encoding", "identity")
                 if body or self.command in ("POST", "PUT", "PATCH"):
@@ -252,12 +230,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not reused or attempt or not isinstance(err, STALE):
                     raise
 
-    def _rewarm(self, proxy, ctx, raw, sent, token, force=False):
+    def _rewarm(self, proxy, ctx, raw, sent, token):
         try:
             if not (ctx and ctx.lane and token):
                 return sent
             prev = proxy.lane_login.get(ctx.lane) or (proxy.state.get(f"login:{ctx.lane}") if proxy.state is not None else None)
-            if not force and prev in (None, _login(token)):
+            if prev in (None, _login(token)):
                 return sent
             ctx.recompact = "on"
             out, _ = proxy.rewrite(raw, ctx)

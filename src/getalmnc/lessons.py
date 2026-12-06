@@ -76,7 +76,7 @@ def distil(memory, ctx, orig, convo_id):
     for row in [*rows, *fails]:
         by_type.setdefault(row["agent_type"], []).append(row)
     for agent_type, group in by_type.items():
-        if summarize.paused_until(ctx.state):
+        if summarize.cooling_until(ctx.headers.get("authorization", "")[7:].strip()) or summarize.paused_until(ctx.state):
             return
         if not summarize.reserve(ctx.state, cfg["daily_calls"]):
             return

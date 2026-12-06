@@ -7,8 +7,11 @@ the same upstream as the session, with the login that request carried. That logi
 is held in memory for the job and is never written anywhere. A failure leaves the
 rule-written text in place.
 """
+import datetime
+import hashlib
 import http.client
 import json
+import math
 import re
 import threading
 import os
@@ -29,6 +32,8 @@ RECHECK_CHARS = 20000  # the re-check sends titles plus open-work summaries only
 OTHERS_ITEMS = 40  # open or stale exchanges of earlier conversations sent with an idle conversation
 OTHERS_CHARS = 8000
 PAUSE_SECONDS = 3600
+COOLDOWN = 30 * 60  # a login out of usage with no stated reset waits this long
+_until = {}  # sha256(token) -> when that login may be tried again; in memory only
 PAUSE_ON = (401, 403, 429, 529)  # logged out, forbidden, out of allowance, overloaded
 TIMEOUT = 60
 IDLE_SECONDS = 600  # a conversation with no request for this long gets its own summary
@@ -111,6 +116,65 @@ def reserve(store, cap=None) -> bool:
 
     store.update("summary:day", change)
     return bool(won)
+
+
+RESETS = re.compile(r"resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b(?:[^()]{0,20}\(([^)]{1,40})\))?", re.I)
+
+
+def _clock(body: bytes, now: float):
+    """The next time the clock reading in 'resets 2:30am (Zone)' occurs, or None."""
+    found = RESETS.search(bytes(body or b"")[:2000].decode("utf-8", "replace"))
+    if not found:
+        return None
+    hour, minute, ampm, zone = int(found[1]), int(found[2] or 0), found[3].lower(), found[4]
+    if not 1 <= hour <= 12 or minute > 59:
+        return None
+    hour = hour % 12 + (12 if ampm == "p" else 0)
+    tz = None
+    if zone:
+        try:
+            from zoneinfo import ZoneInfo
+            tz = ZoneInfo(zone.strip())
+        except Exception:  # no zone data or an odd name: read the clock as local time
+            pass
+    here = datetime.datetime.fromtimestamp(now, tz)
+    due = here.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if due <= here:
+        due += datetime.timedelta(days=1)
+    return due.timestamp()
+
+
+def reset_at(header, body: bytes, now=None) -> float:
+    """When a login's usage comes back: the unified-reset header, retry-after, the 'resets 2am' text, then COOLDOWN.
+    Kept between 1 minute and 7 days."""
+    now = time.time() if now is None else now
+    at = None
+    for name_, convert in (("anthropic-ratelimit-unified-reset", float), ("retry-after", lambda v: now + float(v))):
+        try:
+            at = convert(str(header(name_)).strip())
+            if not math.isfinite(at):
+                at = None
+                continue
+            break
+        except Exception:
+            pass
+    if at is None:
+        try:
+            at = _clock(body, now)
+        except Exception:
+            at = None
+    if at is None:
+        at = now + COOLDOWN
+    return min(max(at, now + 60), now + 7 * 86400)
+
+
+def mark(tok: str, until):
+    _until[hashlib.sha256(tok.encode()).hexdigest()] = until
+
+
+def cooling_until(tok: str):
+    until = _until.get(hashlib.sha256(tok.encode()).hexdigest(), 0) if tok else 0
+    return until if until > time.time() else None
 
 
 def paused_until(store) -> float:
@@ -215,6 +279,8 @@ def outline_lines(ctx, orig, kind, text, timeout=SYNTH_TIMEOUT):
     cfg, store = ctx.cfg["memory"], ctx.state
     if not (cfg["enabled"] and cfg["summary_model"]):
         return [], "off"
+    if cooling_until(ctx.headers.get("authorization", "")[7:].strip()):
+        return [], "cooling"
     if paused_until(store):
         return [], "paused"
     if not reserve(store, cfg["daily_calls"]):
@@ -240,6 +306,9 @@ def call(ctx, body, timeout=TIMEOUT, seen=None):
     """
     store = ctx.state
     headers = ctx.headers
+    token_ = headers.get("authorization", "")[7:].strip()
+    if cooling_until(token_):
+        return None
     conn = ctx.proxy.connect()
     conn.timeout = timeout
     try:
@@ -248,14 +317,16 @@ def call(ctx, body, timeout=TIMEOUT, seen=None):
         data = resp.read()
         if seen is not None:
             seen["status"] = resp.status
-        if resp.status in PAUSE_ON:
+        if usage.is_limit(resp.status, data, resp.getheader) and token_:
+            mark(token_, reset_at(resp.getheader, data))
+        elif resp.status in PAUSE_ON:
             store.put("summary:pause", time.time() + PAUSE_SECONDS)
         if resp.status != 200:
             return None
         message = json.loads(data)
-        usage = message.get("usage") or {}
-        tokens = sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-        store.update("summary:day", lambda kept: _day(kept, **{"in": tokens, "out": int(usage.get("output_tokens") or 0)}))
+        used = message.get("usage") or {}
+        tokens = sum(int(used.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        store.update("summary:day", lambda kept: _day(kept, **{"in": tokens, "out": int(used.get("output_tokens") or 0)}))
         return message
     except (OSError, ValueError, http.client.HTTPException) as exc:
         report.log_error("summarize:call", exc, ctx)
@@ -347,6 +418,8 @@ class SummaryLayer:
         """One call that summarizes a conversation, if it has grown since it was last summarized. `ctx` is an Idle."""
         cfg, store = ctx.cfg["memory"], ctx.state
         if not (cfg["enabled"] and cfg["summary_model"]):
+            return
+        if cooling_until(ctx.headers.get("authorization", "")[7:].strip()):
             return
         rows = self.memory.store.run("select id, turns, sumturns from convo where lane = ?", (ctx.lane,))
         if not rows or rows[0]["turns"] < 2 or rows[0]["sumturns"] >= rows[0]["turns"]:  # one exchange has its own summary already
@@ -664,7 +737,7 @@ def backfill(memory, cfg, project=None, limit=None, dry_run=False, say=print) ->
                 report["stopped"] = "the daily call cap is reached"
                 break
             report["summarized" if store.run("select sumturns from convo where id = ?", (row["id"],))[0]["sumturns"] else "failed"] += 1
-        if paused_until(state):  # the login or the allowance, not this conversation
+        if paused_until(state) or cooling_until(tok):  # the login or the allowance, not this conversation
             report["stopped"] = f"the API refused a call; paused for {PAUSE_SECONDS // 60} minutes (try again later)"
             break
     memory.embed_all()

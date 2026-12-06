@@ -749,6 +749,9 @@ def main(argv=None):
     if argv[:1] in (["-h"], ["--help"], ["help"]):
         print(USAGE)
         return 0
+    if argv[:1] == ["cloud"]:
+        print("almnc cloud: the cloud hand-off was removed", file=sys.stderr)
+        return 1
     if argv[:1] == ["claude"]:
         return launcher.run(argv[1:], config.load())
     if argv and argv[0] in COMMANDS:
