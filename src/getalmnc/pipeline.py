@@ -49,6 +49,7 @@ class Ctx:
         self.agent_type = headers.get("x-claude-code-agent-type") or ""
         self.parent = headers.get("x-claude-code-parent-agent-id") or ""
         self.lane = self.model = self.cwd = self.project = ""
+        self.profile = self.role = ""  # what a host passed for this request (decision 0002)
         self.thread = None  # "main", "sub", "fork" or None, see rq.thread
         self.frozen_lane = ""  # where startup decisions are kept: a fork reads its parent's, so both send the same bytes
         self.stats = {}
@@ -205,7 +206,7 @@ class Pipeline:
         ctx.after = work
         return sent, orig
 
-    def decide(self, raw: bytes, headers, kind, started=None, recompact=False):
+    def decide(self, raw: bytes, headers, kind, started=None, recompact=False, scope=None):
         """What to do with one request: (ctx, bytes to send, parsed original, refusal).
 
         `headers` is a mapping or (name, value) pairs; `kind` is "messages", "count_tokens" or None. Only Claude Code's
@@ -218,10 +219,19 @@ class Pipeline:
         started = time.time() if started is None else started
         if ctx and recompact:
             ctx.recompact = "on"
+        if ctx and scope and scope[0]:
+            ctx.profile, ctx.role = str(scope[0]), str(scope[1] or "")
         try:
             sent, orig = self.rewrite(raw, ctx) if ctx else (raw, None)
         except Exception:  # fail open, whatever went wrong
             sent, orig = raw, None
+        if ctx and ctx.profile and ctx.thread and orig and self.memory_store is not None and ctx.kind == "messages":
+            try:  # never allowed to fail the request
+                from . import library
+                library.record_host_usage(self.memory_store, (ctx.profile, ctx.role), ctx.cwd,  # keyed as almux keys it
+                                          ctx.agent_type if ctx.thread == "sub" else "", ctx.lane, orig["messages"])
+            except Exception as error:
+                ctx.stats["host_usage_error"] = repr(error)
         try:
             tokens = self.too_long(ctx, orig)
         except Exception:  # fail open

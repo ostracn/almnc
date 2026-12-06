@@ -54,11 +54,14 @@ class Worker:
         headers = {str(k): str(v) for k, v in (msg.get("headers") or {}).items()}
         started = time.time()
         ctx, sent, orig, refusal = self.pipeline.decide(raw, headers, msg.get("kind") or "messages", started,
-                                                         recompact=bool(msg.get("recompact")))
+                                                         recompact=bool(msg.get("recompact")),
+                                                         scope=(str(msg["profile"]), str(msg.get("role") or "")) if msg.get("profile") else None)
         if ctx:
             ctx.stats["login"] = str(msg.get("login") or "main")
             if msg.get("profile"):
                 ctx.stats["profile"] = str(msg["profile"])
+                if msg.get("role"):
+                    ctx.stats["role"] = str(msg["role"])
             if msg.get("request_id"):
                 ctx.stats["host_request_id"] = str(msg["request_id"])[:64]
         if refusal:
