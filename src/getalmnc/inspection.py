@@ -437,7 +437,8 @@ def run_shell(command, cwd):
 
 TEST_FILE = re.compile(r"test|spec", re.I)
 # A test switched off after the inspection proves nothing: refuse added skip, xfail, focus or todo markers.
-SKIP = re.compile(r"\b(skip\w*|xfail|xit|xdescribe|xtest|todo|pending)\b|\.only\s*\(|#\[ignore", re.I)
+SKIP = re.compile(r"@\S*(skip|xfail|expectedFailure)|\b(skip|skipIf|skipUnless|xfail)\s*\(|\.(skip|only|todo)\s*\(|"
+                  r"\b(xit|xdescribe|xtest)\s*\(|#\[ignore", re.I)
 
 
 def verify_fix(target, base, old, new, cwd):
@@ -456,23 +457,33 @@ def verify_fix(target, base, old, new, cwd):
         raise ValueError("Commit or stash local changes: the tests must run on exactly " + new[:12] + ".")
     if git_out(cwd, "merge-base", "--is-ancestor", old, new).returncode:
         raise ValueError(new[:12] + " does not build on the inspected head " + old[:12] + ".")
+    if receipt(f"INSPECT {target} {base} {new}").exists():
+        raise ValueError(new[:12] + " already has an inspection verdict; inspect-fix never replaces one.")
     deleted = [p for p in git_out(cwd, "diff", "--name-only", "--no-renames", "--diff-filter=D", old, new).stdout.splitlines()
                if TEST_FILE.search(p)]
     if deleted:
         raise ValueError("Test files were deleted after the inspection: " + ", ".join(deleted))
-    paths = [p for p in git_out(cwd, "diff", "--name-only", old, new).stdout.splitlines() if TEST_FILE.search(p)]
-    paths += [slashed(f["test"]["path"]) for f in report["findings"]]
-    if paths:
-        added = [l[1:] for l in git_out(cwd, "diff", "-U0", old, new, "--", *sorted(set(paths))).stdout.splitlines()
-                 if l.startswith("+") and not l.startswith("+++")]
-        marked = [l.strip() for l in added if SKIP.search(l)]
-        if marked:
-            raise ValueError("Tests were skipped or narrowed after the inspection: " + "; ".join(marked[:5]))
+    # Each inspector test is a whole new file, committed exactly as given: nothing else in it can skip or shadow it.
+    own = set()
     for finding in report["findings"]:
         test = finding["test"]
-        shown = git_out(cwd, "show", f"{new}:{slashed(test['path'])}")
-        if shown.returncode or normalized(test["content"]) not in normalized(shown.stdout):
-            raise ValueError(f"{test['path']} at {new[:12]} does not contain the inspector's test unchanged.")
+        path = slashed(test["path"])
+        own.add(path)
+        if not git_out(cwd, "cat-file", "-e", f"{old}:{path}").returncode:
+            raise ValueError(f"{test['path']} already exists at {old[:12]}: an inspector test must be a new file.")
+        shown = git_out(cwd, "show", f"{new}:{path}")
+        if shown.returncode or normalized(test["content"]) != normalized(shown.stdout):
+            raise ValueError(f"{test['path']} at {new[:12]} is not the inspector's test file unchanged.")
+    # The fix may add tests but not remove, loosen or switch off any that existed or were added beside it.
+    paths = sorted({p for p in git_out(cwd, "diff", "--name-only", old, new).stdout.splitlines() if TEST_FILE.search(p)} - own)
+    if paths:
+        diff = git_out(cwd, "diff", "-U0", old, new, "--", *paths).stdout.splitlines()
+        removed = [l[1:].strip() for l in diff if l.startswith("-") and not l.startswith("---") and l[1:].strip()]
+        if removed:
+            raise ValueError("Test lines were removed or changed after the inspection: " + "; ".join(removed[:5]))
+        marked = [l[1:].strip() for l in diff if l.startswith("+") and not l.startswith("+++") and SKIP.search(l)]
+        if marked:
+            raise ValueError("Tests were skipped after the inspection: " + "; ".join(marked[:5]))
     runs = [run_shell(f["test"]["command"], cwd) for f in report["findings"]]
     runs += [run_shell(command, cwd) for command in report["suite"]]
     failed = [r for r in runs if r["exit"] != 0]

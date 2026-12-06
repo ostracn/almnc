@@ -33,19 +33,20 @@ proves the fix with your tests, without a second inspection.
 
 ## Every finding comes with the test that settles it
 
-For each finding write a deterministic regression test in the project's own test framework and style, at a path in
-the repository (a new file, or the existing test file the code would go in). It must fail on HEAD because of exactly
+For each finding write a deterministic regression test in the project's own test framework and style, as a complete new
+file at a path that does not exist at HEAD (beside the existing tests, so the suite picks it up). It must fail on HEAD because of exactly
 this problem, and pass once the problem is fixed, with no network, clock, or ordering dependence. Prove that it fails:
 copy HEAD to a scratch worktree (`git worktree add` in your scratchpad, then remove it), add the test there, run it,
 and put that run in runs. Do not write in the PR's checkout.
 
 Give each finding:
 - origin: "new" when this PR introduced the problem, "existing" when BASE already had it.
-- test: {"path": "<repo-relative test file>", "content": "<the exact test code to add>", "command": "<the command that runs just this test>"}.
+- test: {"path": "<repo-relative test file>", "content": "<the whole file, exactly as it must be committed>", "command": "<the command that runs just this test>"}.
 
 A FAIL also gives suite: the commands that run the project's whole test suite and checks, as CI runs them.
 The lead adds your tests unchanged and fixes the code. `almnc inspect-fix` then accepts the fix when your tests are
-present as you wrote them, they and the suite pass, and no test file was deleted, so your tests must be strict enough
+committed byte for byte as you wrote them, they and the suite pass, no existing test line was removed or changed,
+no skip marker was added, and no verdict exists yet for the new head; so your tests must be strict enough
 that passing them means the problem is gone.
 
 Read the INSPECT line in your brief. Get the facts yourself with Bash, read-only:

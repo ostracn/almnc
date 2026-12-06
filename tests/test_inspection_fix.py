@@ -85,7 +85,7 @@ class InspectFix(unittest.TestCase):
         loosened = self.commit("fix but loosen")
         with self.assertRaisesRegex(ValueError, "unchanged"):
             self.fix(loosened)
-        self.write("tests/test_add.py", "# regression\n" + TEST)
+        self.write("tests/test_add.py", TEST)
         fixed = self.commit("restore the test")
         filed = []
         original = self.insp.file_layers
@@ -144,6 +144,77 @@ class InspectFix(unittest.TestCase):
         dropped = self.commit("fix, and drop the spec")
         with self.assertRaisesRegex(ValueError, "deleted"):
             self.fix(dropped)
+
+    def test_fix_refused_when_the_inspector_test_is_marked_expected_failure(self):
+        method = "    def test_add(self):\n        from calc import add\n        self.assertEqual(add(2, 2), 4)\n"
+        self.save(self.report(test={"path": "tests/test_add.py", "content": method,
+                                    "command": f'"{sys.executable}" -m unittest tests.test_add'}))
+        self.write("tests/__init__.py", "")
+        self.write("tests/test_add.py", "import sys, unittest\nsys.path.insert(0, '.')\n\n\nclass T(unittest.TestCase):\n"
+                   "    @unittest.expectedFailure\n" + method)
+        unfixed = self.commit("inspector test marked as an expected failure; calc still broken")
+        with self.assertRaises(ValueError):
+            self.fix(unfixed)
+
+    def test_fix_refused_when_the_inspector_test_is_shadowed(self):
+        method = "    def test_add(self):\n        from calc import add\n        self.assertEqual(add(2, 2), 4)\n"
+        self.save(self.report(test={"path": "tests/test_add.py", "content": method,
+                                    "command": f'"{sys.executable}" -m unittest tests.test_add'}))
+        self.write("tests/__init__.py", "")
+        self.write("tests/test_add.py", "import sys, unittest\nsys.path.insert(0, '.')\n\n\nclass T(unittest.TestCase):\n"
+                   + method + "\n    def test_add(self):\n        pass\n")
+        unfixed = self.commit("inspector test redefined below; calc still broken")
+        with self.assertRaises(ValueError):
+            self.fix(unfixed)
+
+    def test_fix_refused_when_a_test_was_removed_from_a_kept_file(self):
+        kept = "import unittest\n\n\nclass K(unittest.TestCase):\n    def test_a(self):\n        self.assertTrue(True)\n"
+        self.write("tests/test_keep.py", kept + "\n    def test_b(self):\n        self.assertEqual(1, 1)\n")
+        self.head = self.commit("pr with two tests")
+        self.save(self.report())
+        self.write("tests/test_add.py", TEST)
+        self.write("calc.py", "def add(a, b):\n    return a + b\n")
+        self.write("tests/test_keep.py", kept)
+        dropped = self.commit("fix, and drop test_b")
+        with self.assertRaises(ValueError):
+            self.fix(dropped)
+
+    def test_fix_refused_when_another_test_is_skipped(self):
+        self.save(self.report())
+        self.write("tests/test_add.py", TEST)
+        self.write("calc.py", "def add(a, b):\n    return a + b\n")
+        self.write("tests/test_old.py", "pass\nimport unittest\nunittest.skip('later')\n")
+        skipped = self.commit("fix, and skip an existing test")
+        with self.assertRaisesRegex(ValueError, "skipped"):
+            self.fix(skipped)
+
+    def test_fix_accepted_when_the_inspector_test_names_a_pending_value(self):
+        whole = ("import sys, unittest\nsys.path.insert(0, '.')\n\n\nclass T(unittest.TestCase):\n" + "    def test_add(self):\n        from calc import add\n"
+                 "        pending = add(2, 2)\n        self.assertEqual(pending, 4)\n")
+        self.save(self.report(test={"path": "tests/test_add.py", "content": whole,
+                                    "command": f'"{sys.executable}" -m unittest tests.test_add'}))
+        self.write("tests/__init__.py", "")
+        self.write("tests/test_add.py", whole)
+        self.write("calc.py", "def add(a, b):\n    return a + b\n")
+        fixed = self.commit("real fix; the inspector's test uses the word pending")
+        original = self.insp.file_layers
+        self.insp.file_layers = lambda *a: None
+        try:
+            self.assertEqual(self.fix(fixed)["verdict"], "PASS")
+        finally:
+            self.insp.file_layers = original
+
+    def test_fix_does_not_overwrite_a_verdict_already_recorded_for_the_new_head(self):
+        self.save(self.report())
+        self.write("tests/test_add.py", TEST)
+        self.write("calc.py", "def add(a, b):\n    return a + b\n")
+        fixed = self.commit("fix")
+        later = {**self.report(), "request": f"INSPECT {TARGET} {self.base} {fixed}"}
+        self.save(later)
+        with self.assertRaisesRegex(ValueError, "already has"):
+            self.fix(fixed)
+        data = json.loads(self.insp.receipt(later["request"]).read_text(encoding="utf-8"))
+        self.assertEqual(data["report"]["verdict"], "FAIL")
 
     def test_fix_needs_a_failing_verdict_for_the_inspected_head(self):
         with self.assertRaises(OSError):
