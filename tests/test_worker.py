@@ -37,7 +37,7 @@ class WorkerTest(unittest.TestCase):
         r = self.call(call="hello", host_version="0.1.0")
         self.assertTrue(r["ok"])
         self.assertEqual((r["name"], r["protocol"]), ("almnc", 1))
-        self.assertEqual(r["capabilities"], ["rewrite", "observe"])
+        self.assertEqual(r["capabilities"], ["rewrite", "observe", "startup_only"])
 
     def test_same_body_in_same_body_out_as_the_proxy_path(self):
         want = json.loads(golden_rewrite.GOLDEN.read_text(encoding="utf-8"))
