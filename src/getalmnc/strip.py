@@ -11,6 +11,12 @@ from .profile import off_names
 from .startup import AGENT_MARK, SKILL_MARK, parse_listing
 from .sysprefix import _cuts
 
+
+def _startup(msg, text) -> bool:
+    """Claude Code's startup listings come in a system message or a whole system-reminder block (as startup.startup_blocks)."""
+    return msg.get("role") == "system" or (
+        msg.get("role") == "user" and text.lstrip().startswith(rq.REMINDER) and text.rstrip().endswith("</system-reminder>"))
+
 PLACEHOLDER = "."  # what a message holds when everything in it was cut: a message is never dropped
 _HOOK = re.compile(r"(?:\w+:)?\w+ hook (?:additional context|success): ")
 # shortcut: hook text has no closing mark, so it is cut at the next thing Claude Code writes after it. If a
@@ -134,7 +140,7 @@ class StripLayer:
                 continue
             if isinstance(msg.get("content"), str):
                 was = msg["content"]
-                msg["content"] = self._text(was, names, tool_prefix, markers) if was.strip() else was
+                msg["content"] = self._text(was, names, tool_prefix, markers, _startup(msg, was)) if was.strip() else was
                 if was.strip() and not msg["content"].strip():
                     msg["content"] = PLACEHOLDER
                 continue
@@ -142,7 +148,7 @@ class StripLayer:
             for block in rq.blocks(msg):
                 if block.get("type") == "text" and isinstance(block.get("text"), str):
                     was = block["text"]
-                    block["text"] = self._text(was, names, tool_prefix, markers)
+                    block["text"] = self._text(was, names, tool_prefix, markers, _startup(msg, was))
                     if was.strip() and not block["text"].strip():
                         mark = mark or block.get("cache_control")
                         continue
@@ -162,8 +168,10 @@ class StripLayer:
                 msg["content"] = kept
 
     @staticmethod
-    def _text(text, names, tool_prefix, markers):
+    def _text(text, names, tool_prefix, markers, startup):
         text = _cut_hooks(text, names, markers)
+        if not startup:  # a listing quoted in what a person or the model wrote is left as written
+            return text
         text = _cut_listing(text, SKILL_MARK, names)
         text = _cut_listing(text, AGENT_MARK, names)
         return _cut_lines(text, tool_prefix) if "mcp__plugin_" in text else text
