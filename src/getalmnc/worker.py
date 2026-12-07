@@ -4,13 +4,16 @@ Transport: newline-delimited JSON on stdin and stdout, one reply line per reques
 Nothing else is ever written to stdout; notices go to stderr.
 
     {"id": 1, "call": "hello", "host_version": "0.1.0"}
-      -> {"id": 1, "ok": true, "name": "almnc", "version": "...", "protocol": 1, "capabilities": ["rewrite", "observe", "startup_only"]}
+      -> {"id": 1, "ok": true, "name": "almnc", "version": "...", "protocol": 2, "capabilities": ["rewrite", "observe", "startup_only", "hints"]}
     {"id": 2, "call": "rewrite", "request_id": "r1", "headers": {...}, "body": "<request JSON text>",
      "login": "work", "profile": "default", "recompact": false, "kind": "messages"}
       -> {"id": 2, "ok": true, "body": "<text to send>", "beta": "<anthropic-beta value to add>"}
       or {"id": 2, "ok": true, "reply": {"status": 400, "body": "<JSON text>"}}   answer with this instead of sending
     {"id": 3, "call": "observe", "request_id": "r1", "status": 200, "login": "work", "reply_body": "<reply text>"}
       -> {"id": 3, "ok": true, "hints": {}}
+    With "hints" (protocol 2) a rewrite may add "layers": "compaction" (only the compaction layer and trigger),
+    "context_tokens" (the host's measured context size) and "cold" (the host's verdict that the cache expired).
+    Each given hint replaces almnc's own estimate or verdict for that request; absent hints change nothing.
     A failed call answers {"id": N, "ok": false, "error": "..."} and the host skips this worker for that request.
 
 The rewrite is `Pipeline.decide`, the same call `almnc serve` makes, so the same body gives the same bytes. Keepalive and
@@ -24,7 +27,7 @@ from collections import OrderedDict
 from . import __version__, config
 from .pipeline import Pipeline
 
-PROTOCOL = 1
+PROTOCOL = 2
 KEEP = 256  # requests whose `observe` may still arrive
 
 
@@ -40,7 +43,7 @@ class Worker:
             if call == "hello":
                 self.host_version = str(msg.get("host_version") or "")
                 return {"ok": True, "name": "almnc", "version": __version__, "protocol": PROTOCOL,
-                        "capabilities": ["rewrite", "observe", "startup_only"]}
+                        "capabilities": ["rewrite", "observe", "startup_only", "hints"]}
             if call == "rewrite":
                 return self.rewrite(msg)
             if call == "observe":
@@ -53,10 +56,15 @@ class Worker:
         raw = str(msg.get("body") or "").encode("utf-8")
         headers = {str(k): str(v) for k, v in (msg.get("headers") or {}).items()}
         started = time.time()
+        tokens, cold = msg.get("context_tokens"), msg.get("cold")
+        tokens = tokens if isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0 else None
+        cold = cold if isinstance(cold, bool) else None
         ctx, sent, orig, refusal = self.pipeline.decide(raw, headers, msg.get("kind") or "messages", started,
                                                          recompact=bool(msg.get("recompact")),
                                                          scope=(str(msg["profile"]), str(msg.get("role") or "")) if msg.get("profile") else None,
-                                                         startup_only=msg.get("layers") == "startup", settings=msg.get("settings"))
+                                                         startup_only=msg.get("layers") == "startup", settings=msg.get("settings"),
+                                                         compaction_only=msg.get("layers") == "compaction",
+                                                         context_tokens=tokens, cold=cold)
         if ctx:
             ctx.stats["login"] = str(msg.get("login") or "main")
             if msg.get("profile"):
