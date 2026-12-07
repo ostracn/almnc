@@ -370,8 +370,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if tls is None:
             return self._reply(405, {"error": "this almnc proxy is not running in HTTPS-proxy mode"})
         if not tls.authorized(self.headers.get("proxy-authorization")):
-            # Proxy-Authenticate is what tells git (and any client that sends credentials only after a challenge) to retry with them.
-            return self._reply(407, {"error": "this proxy belongs to another session"}, [("Proxy-Authenticate", 'Basic realm="almnc"')])
+            # Proxy-Authenticate tells git (credentials only after a challenge) to retry with them; Connection: close makes it retry on a new connection, since this one is closed.
+            return self._reply(407, {"error": "this proxy belongs to another session"}, [("Proxy-Authenticate", 'Basic realm="almnc"'), ("Connection", "close")])
         host, _, port = self.path.rpartition(":")
         if host.lower() == tls.host and port == "443":
             self.send_response_only(200, "Connection established")
