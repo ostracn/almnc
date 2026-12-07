@@ -162,10 +162,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._conn.close()
             self._conn = None
 
-    def _reply(self, status, payload):
+    def _reply(self, status, payload, headers=()):
         data = json.dumps(payload).encode()
         self.send_response_only(status)
         self.send_header("Content-Type", "application/json")
+        for name, value in headers:
+            self.send_header(name, value)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -368,7 +370,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if tls is None:
             return self._reply(405, {"error": "this almnc proxy is not running in HTTPS-proxy mode"})
         if not tls.authorized(self.headers.get("proxy-authorization")):
-            return self._reply(407, {"error": "this proxy belongs to another session"})
+            # Proxy-Authenticate is what tells git (and any client that sends credentials only after a challenge) to retry with them.
+            return self._reply(407, {"error": "this proxy belongs to another session"}, [("Proxy-Authenticate", 'Basic realm="almnc"')])
         host, _, port = self.path.rpartition(":")
         if host.lower() == tls.host and port == "443":
             self.send_response_only(200, "Connection established")
