@@ -37,6 +37,7 @@ def _tell(proxy, method, *args):
 # What a host such as almux may ask for (decision 0003): the startup listings only, in the host's order, and its own
 # settings for them. Every other layer reads almnc's own config.
 STARTUP_LAYERS = ("SkillsLayer", "AgentsLayer", "ForceAgentsLayer", "ToolsLayer", "SubTtlLayer", "SysPrefixLayer")
+COMPACTION_LAYERS = ("CompactLayer",)  # what a host that measures context itself asks for ("layers": "compaction")
 HOST_SETTINGS = ("startup", "skills", "tools")
 
 class Ctx:
@@ -56,6 +57,9 @@ class Ctx:
         self.lane = self.model = self.cwd = self.project = ""
         self.profile = self.role = ""  # what a host passed for this request (decision 0002)
         self.startup_only = False  # run only STARTUP_LAYERS (decision 0003)
+        self.compaction_only = False  # run only COMPACTION_LAYERS
+        self.hint_tokens = None  # the host's measured context size, used instead of compact.estimate
+        self.hint_cold = None  # the host's cold verdict, used instead of is_cold
         self.thread = None  # "main", "sub", "fork" or None, see rq.thread
         self.frozen_lane = ""  # where startup decisions are kept: a fork reads its parent's, so both send the same bytes
         self.stats = {}
@@ -188,12 +192,14 @@ class Pipeline:
             ctx.cwd = rq.working_dir(orig)
             ctx.after, ctx.orig = None, orig
             before = self.seen(ctx.lane) if ctx.lane else None  # the same gap `finish` logs as `idle`
-            ctx.cold = before is not None and is_cold(time.time() - before, cache_marks(orig)["ttl"])
+            ctx.cold = ctx.hint_cold if ctx.hint_cold is not None else (
+                before is not None and is_cold(time.time() - before, cache_marks(orig)["ttl"]))
             size = len(orig["messages"])
             layers = self.layers
-            if ctx.startup_only:  # a host that runs its own pipeline wants only the startup listings (decision 0003)
+            only = STARTUP_LAYERS if ctx.startup_only else COMPACTION_LAYERS if ctx.compaction_only else None
+            if only:  # a host that runs its own pipeline wants only these layers (decision 0003)
                 by_name = {type(layer).__name__: layer for layer in self.layers}
-                layers = [by_name[name] for name in STARTUP_LAYERS if name in by_name]
+                layers = [by_name[name] for name in only if name in by_name]
             if not layers or self.is_fused(ctx.lane, size) or self.is_fused(ctx.frozen_lane, size):
                 return raw, orig
             work = json.loads(raw)
@@ -212,7 +218,8 @@ class Pipeline:
         ctx.after = work
         return sent, orig
 
-    def decide(self, raw: bytes, headers, kind, started=None, recompact=False, scope=None, startup_only=False, settings=None):
+    def decide(self, raw: bytes, headers, kind, started=None, recompact=False, scope=None, startup_only=False, settings=None,
+               compaction_only=False, context_tokens=None, cold=None):
         """What to do with one request: (ctx, bytes to send, parsed original, refusal).
 
         `headers` is a mapping or (name, value) pairs; `kind` is "messages", "count_tokens" or None. Only Claude Code's
@@ -229,6 +236,10 @@ class Pipeline:
             ctx.profile, ctx.role = str(scope[0]), str(scope[1] or "")
         if ctx and startup_only:
             ctx.startup_only = True
+        if ctx and compaction_only:
+            ctx.compaction_only = True
+        if ctx:
+            ctx.hint_tokens, ctx.hint_cold = context_tokens, cold
         if ctx and isinstance(settings, dict):  # a host's own settings for this request, over almnc's (decision 0003)
             ctx.cfg = {**ctx.cfg, **{key: {**ctx.cfg.get(key, {}), **value} for key, value in settings.items()
                                      if key in HOST_SETTINGS and isinstance(value, dict)}}
@@ -266,7 +277,8 @@ class Pipeline:
         if compact.SUMMARY_TASK in "\n".join(b.get("text", "") for b in rq.blocks(messages[-1] if messages else None)):
             self.baseline.pop(ctx.lane, None)
             return 0
-        tokens = compact.estimate(orig, ctx, messages, seen=False if self.state is not None else None)
+        tokens = ctx.hint_tokens if ctx.hint_tokens is not None else compact.estimate(
+            orig, ctx, messages, seen=False if self.state is not None else None)
         base = self.baseline.get(ctx.lane)
         if base is None or tokens < base:
             self.baseline[ctx.lane] = tokens
