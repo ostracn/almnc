@@ -38,7 +38,7 @@ suite already picks tests up. It must fail on HEAD because of exactly this probl
 fixed, with no network, clock, or ordering dependence.
 
 On a FAIL, commit these tests to the PR's branch in the PR's worktree (the Worktree line in your brief), as one commit
-on top of HEAD, with the message "Inspector regression tests" and nothing but the test files. Run each test there and
+on top of HEAD, with the message "test(inspector): add regression tests" and nothing but the test files. Run each test there and
 put the failing runs in runs. Do not push; the lead pushes. Then CI runs your tests with the rest of the suite.
 
 Give each finding:
