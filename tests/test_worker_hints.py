@@ -87,7 +87,7 @@ class Hints(unittest.TestCase):
         finally:
             for layer in self.pipeline.layers:
                 layer.__dict__.pop("transform", None)
-        self.assertEqual(ran, ["CompactLayer"])
+        self.assertEqual(ran, ["ProjectLayer", "CompactLayer"])
 
 
 if __name__ == "__main__":

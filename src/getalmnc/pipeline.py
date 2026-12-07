@@ -37,7 +37,7 @@ def _tell(proxy, method, *args):
 # What a host such as almux may ask for (decision 0003): the startup listings only, in the host's order, and its own
 # settings for them. Every other layer reads almnc's own config.
 STARTUP_LAYERS = ("SkillsLayer", "AgentsLayer", "ForceAgentsLayer", "ToolsLayer", "SubTtlLayer", "SysPrefixLayer")
-COMPACTION_LAYERS = ("CompactLayer",)  # what a host that measures context itself asks for ("layers": "compaction")
+COMPACTION_LAYERS = ("ProjectLayer", "CompactLayer")  # what a host that measures context itself asks for ("layers": "compaction")
 HOST_SETTINGS = ("startup", "skills", "tools")
 
 class Ctx:
