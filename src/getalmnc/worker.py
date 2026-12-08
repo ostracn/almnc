@@ -78,6 +78,8 @@ class Worker:
                     ctx.stats["role"] = str(msg["role"])
             ident = identity(msg.get("identity"))
             if ident:
+                if msg.get("request_id"):
+                    ident["request_id"] = str(msg["request_id"])[:64]  # keys the records this request writes, so a replay adds none
                 ctx.identity = ctx.stats["identity"] = ident
                 if self.pipeline.memory_store is not None:
                     from . import layers

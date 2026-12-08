@@ -110,8 +110,14 @@ def _edits(group):
                     yield block["name"], path
 
 
-def _edit(store, attempt, path, tool, node, lead, session="", project=""):
-    _w(store, "builder", "build", session=session, attempt=attempt, project=project, title=path[:300],
+def _rid(identity, *parts) -> str:
+    """A replay-proof key for one record: the host's request id plus where in the request the record sits."""
+    base = (identity or {}).get("request_id") or ""
+    return ":".join([base, *map(str, parts)]) if base else ""
+
+
+def _edit(store, attempt, path, tool, node, lead, session="", project="", request_id=""):
+    _w(store, "builder", "build", session=session, attempt=attempt, project=project, title=path[:300], request_id=request_id,
        payload={"kind": "edit", "path": path, "tool": tool, "node": node, "lead": lead}, status="done", index=False)
 
 
@@ -142,7 +148,7 @@ def record(memory, lane, session, project, title, lead, agent_type, exchanges, i
             continue
         _drop_nodes(store, [r["id"] for r in old])
         node = _w(store, "builder", "build", session=lead_session, lead_session=lead_session, project=project, attempt=attempt,
-                  title=rec["title"], body=rec["text"], status="open",
+                  request_id=_rid(identity, lane, seq), title=rec["title"], body=rec["text"], status="open",
                   payload={"kind": "exchange", "lane": lane, "seq": seq, "mark": rec["mark"], "lead": lead, "agent_type": agent_type,
                            "ctitle": title, "detail": texts["detail"], "search": texts["search"]})
         for call_id, text in texts.get("raw", []):
@@ -150,8 +156,8 @@ def record(memory, lane, session, project, title, lead, agent_type, exchanges, i
                 memory.save_raw(lane, call_id, text, cleaned=True)
             except Exception as exc:
                 report.log_error("layers:save_raw", exc)
-        for tool, path in _edits(group or []):
-            _edit(store, attempt, path, tool, node, lead, lead_session, project)
+        for i, (tool, path) in enumerate(_edits(group or [])):
+            _edit(store, attempt, path, tool, node, lead, lead_session, project, _rid(identity, lane, seq, "e", i))
         written += 1
     _touch(store, attempt, now)
     return written
@@ -168,8 +174,8 @@ def record_lead_edits(store, session, project, lead, group, identity=None):
         attempt = _attempt(store, linked[0], linked[1], lead, project, now, try_=linked[2])
     else:
         attempt = _attempt(store, "lead edits", session, lead, project, now)
-    for tool, path in edits:
-        _edit(store, attempt, path, tool, 0, lead, session, project)
+    for i, (tool, path) in enumerate(edits):
+        _edit(store, attempt, path, tool, 0, lead, session, project, _rid(identity, "lead", session, "e", i))
     _touch(store, attempt, now)
 
 
