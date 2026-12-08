@@ -55,6 +55,7 @@ class Ctx:
         self.parent = headers.get("x-claude-code-parent-agent-id") or ""
         self.lane = self.model = self.cwd = self.project = ""
         self.profile = self.role = ""  # what a host passed for this request (decision 0002)
+        self.identity = None  # the host's pane identity (decision 0004)
         self.startup_only = False  # run only STARTUP_LAYERS (decision 0003)
         self.thread = None  # "main", "sub", "fork" or None, see rq.thread
         self.frozen_lane = ""  # where startup decisions are kept: a fork reads its parent's, so both send the same bytes
