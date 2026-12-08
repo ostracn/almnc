@@ -325,32 +325,34 @@ class Memory:
             if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 4:
                     store.run("insert or replace into meta values ('memory_version', '4')")
             if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 5:
-                have = {r[0] for r in store.run("select name from sqlite_master")}
-                if "buildconvo" in have:  # unreviewed sub-agent work goes back into the main tree, pending
-                    for bc in store.run("select * from buildconvo"):
-                        if store.run("select 1 from convo where lane = ?", (bc["lane"],)):
-                            continue
-                        cur = store.db.execute("insert into convo (lane, session, project, title, started, updated, turns, parent, agent_type, review) "
-                                               "values (?,?,?,?,?,?,?,?,?, 'pending')", (bc["lane"], bc["session"], bc["project"], bc["title"], bc["started"],
-                                               bc["updated"], bc["turns"], bc["lead"], bc["agent_type"]))
-                        for bn in store.run("select * from buildnode where convo = ?", (bc["id"],)):
-                            c2 = store.db.execute("insert into node (convo, project, parent, kind, seq, ts, title, text, mark) values (?,?,?,?,?,?,?,?,?)",
-                                                  (cur.lastrowid, bn["project"], None, "leaf", bn["seq"], bn["ts"], bn["title"], bn["text"], bn["mark"]))
-                            store.db.execute("insert into node_fts (rowid, title, text) values (?, ?, ?)", (c2.lastrowid, bn["title"], bn["text"]))
-                            if "builddetail" in have:
-                                for bd in store.run("select text, search from builddetail where node = ?", (bn["id"],)):
-                                    store.db.execute("insert or replace into detail (node, text) values (?, ?)", (c2.lastrowid, bd["text"]))
-                                    store.db.execute("insert into detail_fts (rowid, text) values (?, ?)", (c2.lastrowid, bd["search"]))
-                        if "review" in have and "attempt" in have:
-                            fails = [r["findings"] for r in store.run("select findings from review where attempt = ? and verdict = 'FAIL' and lessoned = 0", (bc["attempt"],))]
-                            if fails:
-                                store.db.execute("update convo set review_note = ? where id = ?", ("FAIL: " + " | ".join(fails)[:500], cur.lastrowid))
-                for table in ("buildnode_fts", "buildnode", "builddetail", "buildconvo", "reviewrun", "review", "moved", "attempt", "identity",
-                              "layers", "roles", "records", "records_fts", "buildedit", "workedit"):
-                    store.run(f"drop table if exists {table}")
-                for view in ("attempts", "reviews"):
-                    store.run(f"drop view if exists {view}")
-                store.run("insert or replace into meta values ('memory_version', '5')")
+                with store.db:  # all or nothing: a crash leaves the build tables for the next start
+                    store.run("begin immediate")
+                    have = {r[0] for r in store.run("select name from sqlite_master")}
+                    if "buildconvo" in have:  # unreviewed sub-agent work goes back into the main tree, pending
+                        for bc in store.run("select * from buildconvo"):
+                            if store.run("select 1 from convo where lane = ?", (bc["lane"],)):
+                                continue
+                            cur = store.db.execute("insert into convo (lane, session, project, title, started, updated, turns, parent, agent_type, review) "
+                                                   "values (?,?,?,?,?,?,?,?,?, 'pending')", (bc["lane"], bc["session"], bc["project"], bc["title"], bc["started"],
+                                                   bc["updated"], bc["turns"], bc["lead"], bc["agent_type"]))
+                            for bn in store.run("select * from buildnode where convo = ?", (bc["id"],)):
+                                c2 = store.db.execute("insert into node (convo, project, parent, kind, seq, ts, title, text, mark) values (?,?,?,?,?,?,?,?,?)",
+                                                      (cur.lastrowid, bn["project"], None, "leaf", bn["seq"], bn["ts"], bn["title"], bn["text"], bn["mark"]))
+                                store.db.execute("insert into node_fts (rowid, title, text) values (?, ?, ?)", (c2.lastrowid, bn["title"], bn["text"]))
+                                if "builddetail" in have:
+                                    for bd in store.run("select text, search from builddetail where node = ?", (bn["id"],)):
+                                        store.db.execute("insert or replace into detail (node, text) values (?, ?)", (c2.lastrowid, bd["text"]))
+                                        store.db.execute("insert into detail_fts (rowid, text) values (?, ?)", (c2.lastrowid, bd["search"]))
+                            if "review" in have and "attempt" in have:
+                                fails = [r["findings"] for r in store.run("select findings from review where attempt = ? and verdict = 'FAIL' and lessoned = 0", (bc["attempt"],))]
+                                if fails:
+                                    store.db.execute("update convo set review_note = ? where id = ?", ("FAIL: " + " | ".join(fails)[:500], cur.lastrowid))
+                    for table in ("buildnode_fts", "buildnode", "builddetail", "buildconvo", "reviewrun", "review", "moved", "attempt", "identity",
+                                  "layers", "roles", "records", "records_fts", "buildedit", "workedit"):
+                        store.run(f"drop table if exists {table}")
+                    for view in ("attempts", "reviews"):
+                        store.run(f"drop view if exists {view}")
+                    store.run("insert or replace into meta values ('memory_version', '5')")
         self._retitle()
 
     # ---- writing -------------------------------------------------------------
