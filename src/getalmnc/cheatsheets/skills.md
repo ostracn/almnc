@@ -7,7 +7,7 @@ apply, and load them before you start. Say in one line which you used.
 
 - Your own adopted skills and agents are listed with the others: use one when
   its description fits the request.
-- To add a skill or plugin the owner names, use the `almnc:adopt` skill.
+- To add a skill or plugin the owner names, run `almux adopt`.
 - Hand a self-contained piece of work to an agent when one fits it; the
   agent's file sets its model. At once: any number of Haiku agents, at most
   two Sonnet and one Opus.
