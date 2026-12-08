@@ -328,30 +328,49 @@ class Memory:
                 with store.db:  # all or nothing: a crash leaves the build tables for the next start
                     store.run("begin immediate")
                     have = {r[0] for r in store.run("select name from sqlite_master")}
+                    store.db.execute("create table if not exists idmap (old integer primary key, new integer not null)")
                     if "buildconvo" in have:  # unreviewed sub-agent work goes back into the main tree, pending
                         for bc in store.run("select * from buildconvo"):
-                            if store.run("select 1 from convo where lane = ?", (bc["lane"],)):
-                                continue
-                            cur = store.db.execute("insert into convo (lane, session, project, title, started, updated, turns, parent, agent_type, review) "
-                                                   "values (?,?,?,?,?,?,?,?,?, 'pending')", (bc["lane"], bc["session"], bc["project"], bc["title"], bc["started"],
-                                                   bc["updated"], bc["turns"], bc["lead"], bc["agent_type"]))
+                            same = store.run("select id from convo where lane = ?", (bc["lane"],))
+                            if same:  # the lane was promoted and kept working: its new work joins it and it is pending again
+                                cid = same[0]["id"]
+                                store.db.execute("update convo set review = 'pending', updated = max(updated, ?), turns = turns + ? where id = ?", (bc["updated"], bc["turns"], cid))
+                            else:
+                                cid = store.db.execute("insert into convo (lane, session, project, title, started, updated, turns, parent, agent_type, review) "
+                                                       "values (?,?,?,?,?,?,?,?,?, 'pending')", (bc["lane"], bc["session"], bc["project"], bc["title"], bc["started"],
+                                                       bc["updated"], bc["turns"], bc["lead"], bc["agent_type"])).lastrowid
                             for bn in store.run("select * from buildnode where convo = ?", (bc["id"],)):
-                                c2 = store.db.execute("insert into node (convo, project, parent, kind, seq, ts, title, text, mark) values (?,?,?,?,?,?,?,?,?)",
-                                                      (cur.lastrowid, bn["project"], None, "leaf", bn["seq"], bn["ts"], bn["title"], bn["text"], bn["mark"]))
-                                new = c2.lastrowid
+                                new = store.db.execute("insert into node (convo, project, parent, kind, seq, ts, title, text, mark) values (?,?,?,?,?,?,?,?,?)",
+                                                       (cid, bn["project"], None, "leaf", bn["seq"], bn["ts"], bn["title"], bn["text"], bn["mark"])).lastrowid
                                 store.db.execute("insert into node_fts (rowid, title, text) values (?, ?, ?)", (new, bn["title"], bn["text"]))
-                                store.db.execute("create table if not exists idmap (old integer primary key, new integer not null)")
                                 store.db.execute("insert or replace into idmap values (?, ?)", (bn["id"], new))
-                                if "moved" in have:  # ids printed while the work sat in the work layer
-                                    store.db.execute("insert or replace into idmap select old, ? from moved where new = ?", (new, bn["id"]))
                                 if "builddetail" in have:
                                     for bd in store.run("select text, search from builddetail where node = ?", (bn["id"],)):
                                         store.db.execute("insert or replace into detail (node, text) values (?, ?)", (new, bd["text"]))
                                         store.db.execute("insert into detail_fts (rowid, text) values (?, ?)", (new, bd["search"]))
-                            if "review" in have and "attempt" in have:
+                            if "review" in have:
                                 fails = [r["findings"] for r in store.run("select findings from review where attempt = ? and verdict = 'FAIL' and lessoned = 0", (bc["attempt"],))]
                                 if fails:
-                                    store.db.execute("update convo set review_note = ? where id = ?", ("FAIL: " + " | ".join(fails)[:500], cur.lastrowid))
+                                    store.db.execute("update convo set review_note = ? where id = ?", ("FAIL: " + " | ".join(fails)[:500], cid))
+                    if "moved" in have:  # every old id, through any chain, to the row that holds it now
+                        hops = {r["old"]: r["new"] for r in store.run("select old, new from moved")}
+                        for old in hops:
+                            target, seen = hops[old], {old}
+                            while target in hops and target not in seen and not store.run("select 1 from idmap where old = ?", (target,)):
+                                seen.add(target)
+                                target = hops[target]
+                            mapped = store.run("select new from idmap where old = ?", (target,))
+                            final = mapped[0]["new"] if mapped else target
+                            if store.run("select 1 from node where id = ?", (final,)):
+                                store.db.execute("insert or ignore into idmap values (?, ?)", (old, final))
+                    if "review" in have and "attempt" in have:  # a FAIL whose attempt has no conversation left still becomes a lesson
+                        for r in store.run("select r.id, r.findings, a.lead, a.project, a.agent_type from review r join attempt a on a.id = r.attempt "
+                                           "where r.verdict = 'FAIL' and r.lessoned = 0 and a.lead != 0 and a.agent_type != '' and not exists "
+                                           "(select 1 from buildconvo b where b.attempt = r.attempt)"):
+                            now = time.time()
+                            store.db.execute("insert or ignore into convo (lane, session, project, title, started, updated, parent, agent_type, review, review_note) "
+                                             "values (?, '', ?, 'earlier review', ?, ?, ?, ?, 'reviewed', ?)",
+                                             (f"migrated-review-{r['id']}", r["project"], now, now, r["lead"], r["agent_type"], "FAIL: " + r["findings"][:490]))
                     for table in ("buildnode_fts", "buildnode", "builddetail", "buildconvo", "reviewrun", "review", "moved", "attempt", "identity",
                                   "layers", "roles", "records", "records_fts", "buildedit", "workedit"):
                         store.run(f"drop table if exists {table}")
@@ -670,7 +689,8 @@ class Memory:
         """Roles are config: agent names listed under memory.reviewers, else any name containing inspector or review."""
         names = [str(x).lower() for x in (((getattr(self, "cfg", None) or {}).get("memory") or {}).get("reviewers") or [])]
         a = (agent_type or "").lower()
-        return a in names or (not names and ("inspector" in a or "review" in a))
+        words = set(re.split(r"[^a-z0-9]+", a))
+        return a in names or (not names and bool(words & {"inspector", "reviewer", "review"}))
 
     def _index(self, lane, session, project, messages, reply, finished, assign, parent=0, agent_type="") -> int:
         turns = rq.human_turns(messages)

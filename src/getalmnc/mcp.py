@@ -262,16 +262,15 @@ def call(memory, name, args, cwd) -> str:
             return render_result(memory, str(args["result"]), int(args.get("start") or 1), int(args["end"]) if args.get("end") else None)
         node_id = int(args.get("id") or 0)
         who = memory.role()
-        if who == "reviewer" and memory.store.run("select 1 from node n join convo c on c.id = n.convo "
-                                                  "where n.id = ? and c.parent != 0", (node_id,)):
-            return "A reviewer reads the owner's conversations only, not sub-agent work."
-        if not memory.read(node_id):
+        if not memory.read(node_id):  # an id printed before the v5 migration
             try:
                 row = memory.store.run("select new from idmap where old = ?", (node_id,))
             except Exception:
                 row = []
             if row:
                 node_id = row[0][0]
+        if who == "reviewer" and memory.store.run("select 1 from node n join convo c on c.id = n.convo where n.id = ? and c.parent != 0", (node_id,)):
+            return "A reviewer reads the owner's conversations only, not sub-agent work."
         text = render_node(memory, memory.read(node_id))
         if args.get("full") and memory.detail(node_id):
             text += "\n\nTranscript:\n" + memory.detail(node_id)
