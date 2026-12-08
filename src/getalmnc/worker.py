@@ -80,8 +80,9 @@ class Worker:
                     from . import layers
                     try:
                         layers.remember(self.pipeline.memory_store, ident)
-                    except Exception:
-                        pass
+                    except Exception as exc:
+                        from . import report
+                        report.log_error("worker:identity", exc)
             if msg.get("request_id"):
                 ctx.stats["host_request_id"] = str(msg["request_id"])[:64]
         if refusal:
@@ -116,6 +117,8 @@ def identity(raw):
     out = {k: str(raw[k])[:200] for k in IDENTITY if isinstance(raw.get(k), str) and raw[k] and _encodable(raw[k])}
     if type(raw.get("attempt")) is int and 0 < raw["attempt"] <= 999_999_999:
         out["attempt"] = raw["attempt"]
+    if not out.get("session"):
+        return None
     return out
 
 
