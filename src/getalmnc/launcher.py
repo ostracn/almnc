@@ -116,7 +116,21 @@ def https_env(session, port: int, parent=None, cfg=None) -> dict:
     keep = [h for h in current.replace(" ", "").split(",") if h and h != "*" and not session.host.endswith(h.lstrip("*."))]
     env["NO_PROXY"] = ",".join(dict.fromkeys(keep + ["localhost", "127.0.0.1", "::1"]))
     env["ALMNC_PROXY"] = f"http://127.0.0.1:{port}"
+    _git_basic_proxy_auth(env)
     return env
+
+
+def _git_basic_proxy_auth(env: dict):
+    """Make git send the proxy credentials with its first CONNECT. By default git waits for a 407 challenge, so a
+    proxy that answers without one (or an older one still running) leaves every push failing. Appends to any
+    GIT_CONFIG_COUNT the user already set."""
+    try:
+        n = max(int(env.get("GIT_CONFIG_COUNT") or 0), 0)
+    except ValueError:
+        n = 0
+    env[f"GIT_CONFIG_KEY_{n}"] = "http.proxyAuthMethod"
+    env[f"GIT_CONFIG_VALUE_{n}"] = "basic"
+    env["GIT_CONFIG_COUNT"] = str(n + 1)
 
 
 def serve_file():
