@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+- Fixed git through the HTTPS proxy for good: Claude Code's environment now sets `http.proxyAuthMethod=basic` for git (through `GIT_CONFIG_COUNT`, keeping any entries the user already set), so git sends the session credentials with its first CONNECT instead of waiting for a 407 challenge. Before, a push could fail with "CONNECT tunnel failed, response 407" even though the credentials were right.
+
 ## 0.3.2
 
 - Version 0.3.2. Adds worker identity (see below) and removes adopt, the plugin bundle, the Inspector, account switching and the `[usage]` note; almux and the alt tool replace them.
