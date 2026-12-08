@@ -100,10 +100,10 @@ class Worker:
 
 
 def identity(raw):
-    if not isinstance(raw, dict) or not raw.get("session"):
+    if not isinstance(raw, dict) or not isinstance(raw.get("session"), str) or not raw["session"]:
         return None
     out = {k: str(raw[k])[:200] for k in IDENTITY if isinstance(raw.get(k), str) and raw[k]}
-    if type(raw.get("attempt")) is int and raw["attempt"] > 0:
+    if type(raw.get("attempt")) is int and 0 < raw["attempt"] <= 999_999_999:
         out["attempt"] = raw["attempt"]
     return out
 

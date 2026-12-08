@@ -70,6 +70,8 @@ def setup(store):
         store.run("alter table attempt add column told integer not null default 0")
     if "try" not in cols:
         store.run("alter table attempt add column try integer not null default 0")
+    if "lead" not in {r["name"] for r in store.run("pragma table_info(buildedit)")}:
+        store.run("alter table buildedit add column lead integer not null default 0")
     store.run("insert into sqlite_sequence (name, seq) select 'buildnode', ? "
               "where not exists (select 1 from sqlite_sequence where name = 'buildnode')", (BUILD_BASE,))
 
@@ -182,8 +184,8 @@ def record_lead_edits(store, session, project, lead, group, identity=None):
         attempt = _attempt(store, linked[0], linked[1], lead, project, now, try_=linked[2])
     else:
         attempt = _attempt(store, "lead edits", session, lead, project, now)
-    store.many("insert into buildedit (attempt, path, tool, ts) values (?,?,?,?)",
-               [(attempt, path, tool, now) for tool, path in edits])
+    store.many("insert into buildedit (attempt, path, tool, ts, lead) values (?,?,?,?,?)",
+               [(attempt, path, tool, now, lead) for tool, path in edits])
     store.run("update attempt set updated = ? where id = ?", (now, attempt))
 
 
@@ -211,9 +213,11 @@ def forget(store, lead) -> list:
         _drop_nodes(store, nodes)
         store.many("delete from buildedit where node = ?", [(n,) for n in nodes])
         store.run("delete from buildconvo where id = ?", (c["id"],))
+    store.run("delete from buildedit where lead = ?", (lead,))
     ids = {c["attempt"] for c in convos} | {r["id"] for r in store.run("select id from attempt where lead = ?", (lead,))}
     for aid in ids:
-        other = store.run("select lead from buildconvo where attempt = ? limit 1", (aid,))
+        other = store.run("select lead from buildconvo where attempt = ? union all select lead from buildedit "
+                          "where attempt = ? and lead not in (0, ?) limit 1", (aid, aid, lead))
         if other:  # another lead's work is still in it: hand the attempt over
             store.run("update attempt set lead = ? where id = ? and lead = ?", (other[0]["lead"], aid, lead))
             continue
@@ -233,9 +237,13 @@ def _norm(path) -> str:
 def matching(store, session, project, changed) -> list:
     """The open attempts a verdict on these changed files is about: in the inspector's session (or, when none is open
     there, the project), and among those the ones that edited a changed file. When none of them edited one, all of them."""
-    ident = store.run("select feature, try from identity where session = ? and feature != ''", (session,)) if session else []
-    open_ = [dict(r) for r in store.run("select * from attempt where status = 'open' and feature = ? and try = ?",
-                                        (ident[0]["feature"], ident[0]["try"]))] if ident else []
+    ident = store.run("select lead, feature, try from identity where session = ? and feature != ''", (session,)) if session else []
+    open_ = []
+    if ident:
+        i = ident[0]
+        open_ = [dict(r) for r in store.run(
+            "select * from attempt where status = 'open' and (session = ? or (feature = ? and try = ? and session = ?"
+            " and (? = '' or project = ?)))", (session, i["feature"], i["try"], i["lead"] or session, project or "", project or ""))]
     if not open_ and session:
         open_ = [dict(r) for r in store.run("select * from attempt where status = 'open' and session = ?", (session,))]
     if not open_ and project:
