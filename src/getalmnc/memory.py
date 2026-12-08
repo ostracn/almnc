@@ -342,8 +342,7 @@ class Memory:
                                     store.db.execute("insert or replace into detail (node, text) values (?, ?)", (c2.lastrowid, bd["text"]))
                                     store.db.execute("insert into detail_fts (rowid, text) values (?, ?)", (c2.lastrowid, bd["search"]))
                         if "review" in have and "attempt" in have:
-                            fails = [r["findings"] for r in store.run("select r.findings from review r join attempt a on a.id = r.attempt "
-                                     "where a.lead = ? and a.agent_type = ? and r.verdict = 'FAIL' and r.lessoned = 0", (bc["lead"], bc["agent_type"]))]
+                            fails = [r["findings"] for r in store.run("select findings from review where attempt = ? and verdict = 'FAIL' and lessoned = 0", (bc["attempt"],))]
                             if fails:
                                 store.db.execute("update convo set review_note = ? where id = ?", ("FAIL: " + " | ".join(fails)[:500], cur.lastrowid))
                 for table in ("buildnode_fts", "buildnode", "builddetail", "buildconvo", "reviewrun", "review", "moved", "attempt", "identity",
