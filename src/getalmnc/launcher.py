@@ -39,7 +39,7 @@ def child_env(url: str, parent=None, cfg=None) -> dict:
     # A custom base URL makes Claude Code hide model features it cannot verify through
     # a gateway. This relay changes none of them, so say it is the first-party API.
     env["_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"] = "1"
-    env["ALMNC_PYTHON"] = Path(sys.executable).as_posix()  # the bundled plugin's hooks run with this interpreter
+    env["ALMNC_PYTHON"] = Path(sys.executable).as_posix()  # the inspector plugin's hooks run with this interpreter
     env["ALMNC_PROXY"] = url
     # Behind a corporate proxy Claude Code would send its requests for this loopback address to that proxy.
     keep = (env.pop("no_proxy", "") + "," + env.get("NO_PROXY", "")).replace(" ", "").split(",")
@@ -64,18 +64,10 @@ def with_memory_tools(args, cfg):
     return ["--mcp-config", str(path), *args]
 
 
-def with_bundle(args, cfg):
-    """Add Almnc's own plugin and every plugin in the user's bundle (`<almnc home>/bundle/`) to Claude Code's arguments."""
-    if not cfg["bundle"]["enabled"]:
-        return args
-    here = Path(__file__).parent / "bundle"
-    own = [here / "almnc"]
-    mine = config.home() / "bundle"
-    folders = [p for p in own if p.is_dir()]
-    if mine.is_dir():
-        skip = {"almnc", "guard", *cfg["bundle"].get("exclude_plugins", [])}
-        folders += sorted(p for p in mine.iterdir() if p.name not in skip and (p / ".claude-plugin" / "plugin.json").is_file())
-    return [arg for folder in folders for arg in ("--plugin-dir", str(folder))] + list(args)
+def with_inspector(args):
+    """Add the package's inspector plugin to Claude Code's arguments."""
+    folder = Path(__file__).parent / "inspector"
+    return ["--plugin-dir", str(folder), *args] if folder.is_dir() else list(args)
 
 
 def with_profile(args, cfg):
@@ -230,7 +222,7 @@ def run(args, cfg) -> int:
         proxy.tls = session
     env = https_env(session, server.server_address[1], cfg=cfg) if session else child_env(url, cfg=cfg)
     args = with_memory_tools(list(args), cfg)
-    args = with_bundle(args, cfg)
+    args = with_inspector(args)
     args = with_profile(args, cfg)
     # Ctrl+C belongs to Claude Code. A handler (not SIG_IGN) so the child does not inherit it.
     previous = signal.signal(signal.SIGINT, lambda *_: None)

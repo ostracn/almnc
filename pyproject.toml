@@ -36,4 +36,4 @@ almnc = "getalmnc.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-getalmnc = ["cheatsheets/*.md", "bundle/**/*", "bundle/**/.claude-plugin/*"]
+getalmnc = ["cheatsheets/*.md", "inspector/**/*", "inspector/**/.claude-plugin/*"]

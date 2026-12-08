@@ -19,7 +19,7 @@ LEVELS = {  # what the level adds to the lean rules; "full" is the rules as writ
 }
 ALIASES = {"mythos": "fable"}  # the same model under another name
 HANDBACK_NOTE = ("# Hand back now\n\nStop: finish only the step in progress, commit or save your work, and start no new work. "
-                 "Your final message is a hand-back in the format of the almnc:handover skill, listing what is done and what "
+                 "Your final message is a hand-back listing what is done and what "
                  "is left, so the lead can continue in a fresh agent of the same type. Its marker line is exactly: "
                  "HANDOVER: continue with a fresh {agent_type} agent")
 

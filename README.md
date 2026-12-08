@@ -520,14 +520,7 @@ almnc config set lessons.enabled off
 
 ## Adopting skills and plugins
 
-Almnc loads its native workflow plugin plus installed personal bundles.
-The default bundle.exclude_plugins list skips crew, crew-extra, crew-hooks and
-crew-skills to avoid loading overlapping agents, skills and hooks on each launch.
-Their installed files stay available. Run `almnc config set bundle.exclude_plugins "[]"`
-to load them all again, or set the list to just the names to skip.
-
-Adopting skills and plugins is done by `almux adopt`, not Almnc. `almnc config set bundle.enabled false`
-turns the whole bundle off, the package plugin too.
+Adopting skills and plugins is done by `almux adopt`, not Almnc. Almnc loads only its inspector plugin.
 
 ### Native Code Mode
 
@@ -535,7 +528,7 @@ Run `almnc code-mode` in an interactive terminal, or `almnc code-mode --resume` 
 
 ### Independent PR inspection
 
-Run the bundled inspector for a selected PR revision. The bundled hooks check its dispatch and record its verdict when it hands back (they run with the interpreter named in `ALMNC_PYTHON`). If a verdict was not recorded, save it from the inspector's JSONL transcript with `almnc inspect-record TRANSCRIPT`. Retrieve a passing verdict with `almnc inspect-result OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`.
+Run the inspector for a selected PR revision. The inspector plugin's hooks check its dispatch and record its verdict when it hands back (they run with the interpreter named in `ALMNC_PYTHON`). If a verdict was not recorded, save it from the inspector's JSONL transcript with `almnc inspect-record TRANSCRIPT`. Retrieve a passing verdict with `almnc inspect-result OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`.
 
 ## Scanning skills safely
 
@@ -759,7 +752,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `upstream_ca` | `""` | Extra certificate file to trust for the upstream |
 
 For one run, `ALMNC_DISABLE=skills,agents,tools,memory,compaction` turns those
-layers off. The other names are `library`, `profile`, `bundle`, `guard`,
+layers off. The other names are `library`, `profile`, `guard`,
 `cheatsheet`, `accounts` and `startup`; `all` is every one
 of them, so the request goes through unchanged. `ALMNC_HOME` moves the files.
 
@@ -775,7 +768,6 @@ Everything is under `~/.almnc/` (or `ALMNC_HOME`):
 | `config.json` | Settings you changed |
 | `logs/requests.jsonl` | One line per request: sizes, token counts, timing. No message text, no credentials |
 | `mcp.json` | The entry that tells Claude Code how to start the memory tools |
-| `bundle/` | Your adopted plugins, one folder each, and `SOURCES.md` listing where each came from |
 | `skill-scans.json` | The last scan of each installed skill and plugin, by content hash |
 | `quarantine/` | Fetched sources while they are scanned; removed when the command ends |
 | `logs/skill-scan.log` | Output of the background scans started at launch |

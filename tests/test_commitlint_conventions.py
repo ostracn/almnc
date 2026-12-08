@@ -28,7 +28,7 @@ def is_conventional(header):
 
 class CommitlintConventions(unittest.TestCase):
     def test_inspector_commit_messages_pass_commitlint(self):
-        text = (ROOT / "src/getalmnc/bundle/almnc/agents/inspector.md").read_text(encoding="utf-8")
+        text = (ROOT / "src/getalmnc/inspector/agents/inspector.md").read_text(encoding="utf-8")
         message = re.search(r'with the message "([^"]+)"', text).group(1)
         self.assertTrue(is_conventional(message), f"the inspector's commit message is not conventional: {message!r}")
         self.assertNotIn("ignores", commitlint_setup(), "commitlint must not exempt any commit")
