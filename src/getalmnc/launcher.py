@@ -120,10 +120,33 @@ def https_env(session, port: int, parent=None, cfg=None) -> dict:
     return env
 
 
+def _users_git_proxy(env: dict) -> bool:
+    """Whether the user's own git setup uses a proxy or picks a proxy auth method. git cannot scope
+    http.proxyAuthMethod to one proxy, so setting it would send their proxy password as Basic or stop negotiation."""
+    if any(env.get(k) for k in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY")):
+        return True
+    try:
+        n = max(int(env.get("GIT_CONFIG_COUNT") or 0), 0)
+    except ValueError:
+        n = 0
+    if any(env.get(f"GIT_CONFIG_KEY_{i}", "").lower() in ("http.proxy", "http.proxyauthmethod") for i in range(min(n, 1000))):
+        return True
+    if env.get("GIT_CONFIG_PARAMETERS") and "proxy" in env["GIT_CONFIG_PARAMETERS"].lower():
+        return True
+    try:
+        done = subprocess.run(["git", "config", "--get-regexp", r"^(http\..*proxy|remote\..*\.proxy)"], env=env,
+                              capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return True  # cannot tell, so leave git alone
+    return bool(done.stdout.strip())
+
+
 def _git_basic_proxy_auth(env: dict):
-    """Make git send the proxy credentials with its first CONNECT. By default git waits for a 407 challenge, so a
-    proxy that answers without one (or an older one still running) leaves every push failing. Appends to any
-    GIT_CONFIG_COUNT the user already set."""
+    """Make git send almnc's proxy credentials with its first CONNECT, unless the user's git has a proxy of its own.
+    By default git waits for a 407 challenge, so a proxy that answers without one leaves every push failing.
+    Appends to any GIT_CONFIG_COUNT the user already set."""
+    if _users_git_proxy(env):
+        return
     try:
         n = max(int(env.get("GIT_CONFIG_COUNT") or 0), 0)
     except ValueError:
