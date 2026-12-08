@@ -38,6 +38,8 @@ def setup(store):
             if col not in {r["name"] for r in store.run("pragma table_info(identity)")}:
                 store.run(f"alter table identity add column {col} text not null default ''")
         layerdata.setup(store)
+        if os.environ.get("ALMNC_DEFAULT_LAYERS") == "1":  # lightweight mode, no almux: define the usual three here
+            layerdata.define_defaults(store)
         layerdata.migrate_old(store)  # a 0.3 database: its build, review and work tables become records
 
 
@@ -133,6 +135,8 @@ def _touch(store, attempt, now):
 def record(memory, lane, session, project, title, lead, agent_type, exchanges, identity=None):
     """Store a sub-agent's finished exchanges in the build layer. `exchanges` is [(seq, record, texts, group)].
     An exchange already stored with the same text is left alone; a later one that changed replaces it."""
+    if not layerdata.have(memory.store, "build"):
+        return None
     store, now = memory.store, time.time()
     lead_session = store.run("select session from convo where id = ?", (lead,))
     lead_session = lead_session[0]["session"] if lead_session else session
@@ -153,7 +157,7 @@ def record(memory, lane, session, project, title, lead, agent_type, exchanges, i
             continue
         _drop_nodes(store, [r["id"] for r in old])
         node = _w(store, "builder", "build", session=lead_session, lead_session=lead_session, project=project, attempt=attempt,
-                  request_id=_rid(identity, lane, seq), title=rec["title"], body=rec["text"], status="open",
+                  agent_name=agent_type, request_id=_rid(identity, lane, seq), title=rec["title"], body=rec["text"], status="open",
                   payload={"kind": "exchange", "lane": lane, "seq": seq, "mark": rec["mark"], "lead": lead, "agent_type": agent_type,
                            "ctitle": title, "detail": texts["detail"], "search": texts["search"]})
         for call_id, text in texts.get("raw", []):
@@ -170,6 +174,8 @@ def record(memory, lane, session, project, title, lead, agent_type, exchanges, i
 
 def record_lead_edits(store, session, project, lead, group, identity=None):
     """Main-thread edits go to the build layer too, under an attempt the lead owns, until a review passes them."""
+    if not layerdata.have(store, "build"):
+        return None
     edits = list(_edits(group))
     if not edits:
         return
@@ -282,6 +288,8 @@ def _review(store, attempt, verdict_, sha, findings, runs=(), commits=None, test
 def verdict(memory, session, project, sha, verdict, findings, runs, changed=()) -> dict:
     """File an inspector verdict. PASS promotes the matching attempts into the work layer; FAIL adds a strike to each.
     Returns {"attempts": [...], "promoted": n, "dropped": [...], "handoff": [...]}."""
+    if not layerdata.have(memory.store, "build", "review", "work"):
+        return {"attempts": [], "promoted": 0, "dropped": [], "handoff": []}
     store = memory.store
     note = "; ".join(f"{f.get('path')}:{f.get('line')} {f.get('issue')}" for f in findings or [])[:2000]
     out = {"attempts": [], "promoted": 0, "dropped": [], "handoff": []}
@@ -357,6 +365,8 @@ def _promote(memory, att, note) -> int:
 
 def note(store, session, lead, text):
     """The lead's memory_review note: kept in the review layer against its open attempts. It never promotes."""
+    if not layerdata.have(store, "review"):
+        return None
     rows = store.run("select id from attempts where status = 'open' and (lead = ? or session = ?)", (lead or 0, session or ""))
     for r in rows:
         _review(store, r["id"], "NOTE", "", text[:2000], commits=[])
@@ -447,6 +457,8 @@ def status(store, session=None) -> list:
 
 def migrate(memory):
     """memory_version 4: sub-agent work still pending review moves from `node` into the build layer."""
+    if not layerdata.have(memory.store, "build", "work"):
+        return None
     store = memory.store
     for c in [dict(r) for r in store.run("select * from convo where parent != 0 and review = 'pending'")]:
         if c["agent_type"] in REVIEWERS:

@@ -46,6 +46,9 @@ create table moved (old integer primary key, new integer not null);
 EVIDENCE = {"verdict": "PASS", "sha": "a" * 40, "runs": [], "commits": [], "tests_added": []}
 
 
+import os as _os
+_os.environ["ALMNC_DEFAULT_LAYERS"] = "1"  # layers are normally defined by almux; tests use the defaults
+
 class InspectorLayers2(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

@@ -54,6 +54,9 @@ create table if not exists moved (old integer primary key, new integer not null)
 """
 
 
+import os as _os
+_os.environ["ALMNC_DEFAULT_LAYERS"] = "1"  # layers are normally defined by almux; tests use the defaults
+
 class Migrate(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

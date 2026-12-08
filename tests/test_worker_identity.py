@@ -13,6 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 RUN = [{"command": "t", "exit": 1, "output": ""}]
 
 
+import os as _os
+_os.environ["ALMNC_DEFAULT_LAYERS"] = "1"  # layers are normally defined by almux; tests use the defaults
+
 def edit(path):
     return [{"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "Edit",
                                                "input": {"file_path": path, "old_string": "a", "new_string": "b"}}]}]

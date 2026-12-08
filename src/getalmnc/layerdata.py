@@ -14,12 +14,15 @@ create table if not exists layers (
     evidence text not null default '[]', promotes_to text not null default '', readable_by text not null default '"*"',
     writable_by text not null default '[]', created_at real not null
 );
+create table if not exists roles (
+    name text primary key, agent_types text not null default '[]', note text not null default '', created_at real not null
+);
 create table if not exists records (
     id integer primary key, layer text not null references layers(name), role text not null default '',
     session text not null default '', lead_session text not null default '', feature text not null default '',
     attempt integer not null default 0, project text not null default '', worktree text not null default '',
     config_home text not null default '', request_id text not null default '', title text not null default '',
-    body text not null default '', payload text not null default '{}', status text not null default 'open',
+    agent_name text not null default '', body text not null default '', payload text not null default '{}', status text not null default 'open',
     strikes integer not null default 0, promoted_from integer not null default 0, created_at real not null,
     updated_at real not null
 );
@@ -50,7 +53,9 @@ VERSION = 1
 BUILD_BASE = 1_000_000_000  # record ids start here, so one integer names one row in the memory layer or in records
 NAME = re.compile(r"^[a-z_]{1,32}$")
 BODY_LIMIT = 30000
-BUILTIN = (
+# No layer is built in: almux defines them (layer_define), so the memtree is only a store. DEFAULT_LAYERS is the set almux sends;
+# it lives here only so tests and the docs name one definition.
+DEFAULT_LAYERS = (
     {"name": "build", "write_rule": "non-reviewer exchange with an identified parent, or a lead edit", "evidence": [],
      "promotes_to": "work", "readable_by": ["lead", "builder"], "writable_by": ["lead", "builder"]},
     {"name": "review", "write_rule": "reviewer verdict with evidence, or a lead note",
@@ -69,9 +74,19 @@ def setup(store):
     with store.lock:
         store.db.executescript(SCHEMA)
         store.run("insert or ignore into meta (key, value) values ('layers_version', ?)", (str(VERSION),))
-        for layer in BUILTIN:
-            if not store.run("select 1 from layers where name = ?", (layer["name"],)):
-                define(store, **layer)
+        cols = {r["name"] for r in store.run("pragma table_info(records)")}
+        if "agent_name" not in cols:
+            store.run("alter table records add column agent_name text not null default ''")
+
+
+def have(store, *names) -> bool:
+    """Whether every named layer is defined. Without them the worker records nothing for that layer."""
+    return all(store.run("select 1 from layers where name = ?", (n,)) for n in names)
+
+
+def define_defaults(store):
+    for layer in DEFAULT_LAYERS:
+        define(store, **layer)
 
 
 def _name(value, what="name"):
@@ -150,7 +165,7 @@ def txn(store):
 
 
 def write(store, role, layer, *, session="", lead_session="", feature="", attempt=0, project="", worktree="",
-          config_home="", request_id="", title="", body="", payload=None, status="open", promoted_from=0, system=False,
+          config_home="", agent_name="", request_id="", title="", body="", payload=None, status="open", promoted_from=0, system=False,
           strikes=0, index=True):
     """Insert a record and return its id. Same (layer, request_id) returns the id already stored."""
     spec = get(store, layer)
@@ -176,9 +191,9 @@ def write(store, role, layer, *, session="", lead_session="", feature="", attemp
         rid = max(BUILD_BASE, store.run("select coalesce(max(id), 0) n from records")[0]["n"]) + 1
         store.db.execute(
             "insert into records (id, layer, role, session, lead_session, feature, attempt, project, worktree, config_home, "
-            "request_id, title, body, payload, status, strikes, promoted_from, created_at, updated_at) "
-            "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (rid, layer, role, session, lead_session, feature, attempt, project, worktree, config_home, request_id,
+            "agent_name, request_id, title, body, payload, status, strikes, promoted_from, created_at, updated_at) "
+            "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (rid, layer, role, session, lead_session, feature, attempt, project, worktree, config_home, agent_name[:80], request_id,
              title[:300], body[:BODY_LIMIT], json.dumps(payload), status, strikes, promoted_from, now, now))
         if index:
             store.run("insert into records_fts (rowid, title, body) values (?,?,?)", (rid, title[:300], body[:BODY_LIMIT]))
@@ -276,6 +291,7 @@ def migrate_old(store) -> dict:
     setup(store)
     if not _has(store, "attempt"):  # old tables that reappear (a 0.3 run after a downgrade) are migrated again
         return {}
+    define_defaults(store)  # an old database carries data for these three layers
     backup(store)
     q = lambda sql, a=(): [dict(r) for r in store.run(sql, a)]
     with store.lock:
@@ -366,3 +382,24 @@ def migrate_old(store) -> dict:
         except BaseException:
             store.run("rollback")
             raise
+
+
+def define_role(store, name, agent_types=(), note=""):
+    """Register a role and the sub-agent names that act in it. Same settings again is a no-op."""
+    _name(name, "role")
+    types = json.dumps([str(t)[:80] for t in agent_types])
+    with store.lock:
+        old = store.run("select * from roles where name = ?", (name,))
+        if old:
+            store.run("update roles set agent_types = ?, note = ? where name = ?", (types, str(note)[:300], name))
+        else:
+            store.run("insert into roles (name, agent_types, note, created_at) values (?,?,?,?)", (name, types, str(note)[:300], time.time()))
+    return name
+
+
+def role_of(store, agent_type):
+    """The registered role a sub-agent name acts in, or ''."""
+    for r in store.run("select name, agent_types from roles"):
+        if agent_type in json.loads(r["agent_types"]):
+            return r["name"]
+    return ""

@@ -14,6 +14,9 @@ RUN = [{"command": "t", "exit": 0, "output": ""}]
 BODY = json.dumps({"model": "claude-sonnet-4-5", "max_tokens": 8, "messages": [{"role": "user", "content": "hi"}]})
 
 
+import os as _os
+_os.environ["ALMNC_DEFAULT_LAYERS"] = "1"  # layers are normally defined by almux; tests use the defaults
+
 def edit(path):
     return [{"role": "assistant", "content": [{"type": "tool_use", "id": "t", "name": "Edit",
                                                "input": {"file_path": path, "old_string": "a", "new_string": "b"}}]}]

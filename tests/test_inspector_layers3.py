@@ -10,6 +10,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 
+import os as _os
+_os.environ["ALMNC_DEFAULT_LAYERS"] = "1"  # layers are normally defined by almux; tests use the defaults
+
 class InspectorLayers3(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)

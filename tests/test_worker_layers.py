@@ -4,6 +4,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 
+import os as _os
+_os.environ["ALMNC_DEFAULT_LAYERS"] = "1"  # layers are normally defined by almux; tests use the defaults
+
 class WorkerLayers(unittest.TestCase):
     def test_identity_keeps_worktree_and_config_home(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as home:
