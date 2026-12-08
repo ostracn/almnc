@@ -182,13 +182,19 @@ def record_lead_edits(store, session, project, lead, group, identity=None):
 def _drop_nodes(store, ids):
     for node in ids:
         store.run("delete from records_fts where rowid = ?", (node,))
-        store.run(f"delete from records where {BEDIT} and json_extract(payload, '$.node') = ?", (node,))
-        store.run("delete from records where id = ?", (node,))
+        _del(store, f"{BEDIT} and json_extract(payload, '$.node') = ?", (node,))
+        _del(store, "id = ?", (node,))
+
+
+def _del(store, where, args=()):
+    """Delete records and their search rows together."""
+    store.run(f"delete from records_fts where rowid in (select id from records where {where})", args)
+    store.run(f"delete from records where {where}", args)
 
 
 def _drop_attempt(store, attempt, status):
     _drop_nodes(store, [r["id"] for r in store.run(f"select id from records where {EXCHANGE} and attempt = ?", (attempt,))])
-    store.run(f"delete from records where {BEDIT} and attempt = ?", (attempt,))
+    _del(store, f"{BEDIT} and attempt = ?", (attempt,))
     store.run("update records set status = ?, updated_at = ? where id = (select rid from attempts where id = ?)",
               (status, time.time(), attempt))
 
@@ -198,7 +204,7 @@ def forget(store, lead) -> list:
     ex = [dict(r) for r in store.run(f"select id, attempt, json_extract(payload, '$.lane') lane from records where {EXCHANGE} "
                                      "and json_extract(payload, '$.lead') = ?", (lead,))]
     _drop_nodes(store, [e["id"] for e in ex])  # this lead's lanes, even inside an attempt another lead started
-    store.run(f"delete from records where {BEDIT} and json_extract(payload, '$.lead') = ?", (lead,))
+    _del(store, f"{BEDIT} and json_extract(payload, '$.lead') = ?", (lead,))
     ids = {e["attempt"] for e in ex} | {r["id"] for r in store.run("select id from attempts where lead = ?", (lead,))}
     for aid in ids:
         other = store.run(f"select json_extract(payload, '$.lead') lead from records where {EXCHANGE} and attempt = ? union all "
@@ -208,16 +214,16 @@ def forget(store, lead) -> list:
             store.run("update records set payload = json_set(payload, '$.lead', ?) where id in "
                       "(select rid from attempts where id = ? and lead = ?)", (other[0]["lead"], aid, lead))
             continue
-        store.run(f"delete from records where {BEDIT} and attempt = ?", (aid,))
-        store.run("delete from records where layer = 'review' and attempt = ?", (aid,))
-        store.run("delete from records where id in (select rid from attempts where id = ?)", (aid,))
+        _del(store, f"{BEDIT} and attempt = ?", (aid,))
+        _del(store, "layer = 'review' and attempt = ?", (aid,))
+        _del(store, "id in (select rid from attempts where id = ?)", (aid,))
     return sorted({e["lane"] for e in ex})
 
 
 def forget_work(store, lead):
     """The work-layer edits a forgotten lead conversation owns, and those of the attempts it led."""
     owned = [r["id"] for r in store.run("select id from attempts where lead = ?", (lead,))]
-    store.run(f"delete from records where {WEDIT} and json_extract(payload, '$.convo') = ?", (lead,))
+    _del(store, f"{WEDIT} and json_extract(payload, '$.convo') = ?", (lead,))
     store.many(f"delete from records where {WEDIT} and json_extract(payload, '$.convo') = 0 and attempt = ?", [(a,) for a in owned])
 
 

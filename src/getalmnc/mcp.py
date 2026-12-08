@@ -112,10 +112,14 @@ def admin_call(memory, name, args) -> str:
     if name == "layer_list":
         return json.dumps(layerdata.listing(store))
     if name == "record_write":
+        if "role" not in args or "layer" not in args:
+            raise ValueError("record_write needs role and layer")
         fields = dict(args.get("fields") or {})
         allowed = {"session", "lead_session", "feature", "attempt", "project", "worktree", "config_home", "request_id", "title", "body", "payload", "status"}
         return json.dumps({"id": layerdata.write(store, str(args["role"]), str(args["layer"]), **{k: v for k, v in fields.items() if k in allowed})})
     if name == "record_promote":
+        if "id" not in args:
+            raise ValueError("record_promote needs id")
         return json.dumps({"id": layerdata.promote(store, int(args["id"]))})
     if name == "scope_register":
         from .worker import identity

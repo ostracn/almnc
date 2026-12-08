@@ -143,6 +143,8 @@ def write(store, role, layer, *, session="", lead_session="", feature="", attemp
         raise LayerError(f"layer {layer} needs evidence: {', '.join(missing)}")
     if (spec["evidence"] or spec["name"] in ("build", "work")) and attempt < 1 and not system:
         raise LayerError(f"layer {layer} needs an attempt")
+    if "runs" in payload and not isinstance(payload["runs"], list):
+        raise LayerError("runs must be a list")
     if isinstance(payload.get("runs"), list):  # invariant 8: run output is capped here, whatever the caller
         payload["runs"] = [dict(r, output=str(r["output"])[-4000:]) if isinstance(r, dict) and "output" in r else r
                            for r in payload["runs"]]
@@ -271,6 +273,18 @@ def migrate_old(store) -> dict:
                     "ref": q("select count(*) n from records where layer='work' and json_extract(payload,'$.kind')='ref'")[0]["n"],
                     }
             before = counts()
+            top = [max(BUILD_BASE, q("select coalesce(max(id), 0) n from records")[0]["n"])]
+            def fresh():
+                top[0] += 1
+                return top[0]
+            used = {r["id"] for r in q("select id from records")}
+            nmap = {}
+            for n in q("select id from buildnode order by id"):
+                nmap[n["id"]] = n["id"] if n["id"] not in used else fresh()
+            taken = {r["attempt"] for r in q("select attempt from records where layer = 'build'")}
+            amap = {}
+            for a in q("select id from attempt order by id"):
+                amap[a["id"]] = a["id"] if a["id"] not in taken else max(taken | set(amap.values())) + 1
             want = {"attempt": 0, "exchange": 0, "build_edit": 0, "work_edit": 0, "review": 0, "run": 0, "ref": 0}
             feature = {a["id"]: a for a in q("select * from attempt")}
             convos = {c["id"]: c for c in q("select * from buildconvo")} if _has(store, "buildconvo") else {}
@@ -283,24 +297,24 @@ def migrate_old(store) -> dict:
                 pay = {"kind": "exchange", "lane": c.get("lane", ""), "seq": n["seq"], "mark": n["mark"], "convo": n["convo"],
                        "lead": c.get("lead", 0), "agent_type": c.get("agent_type", ""), "ctitle": c.get("title", ""),
                        "detail": det[0]["text"] if det else n["text"], "search": det[0]["search"] if det else n["text"]}
-                store.db.execute(ins, (n["id"], "build", "builder", c.get("session", ""), c.get("session", ""), a.get("feature", ""),
-                                       c.get("attempt", 0), n["project"], n["title"], n["text"], json.dumps(pay), "open", 0, 0,
+                store.db.execute(ins, (nmap[n["id"]], "build", "builder", c.get("session", ""), c.get("session", ""), a.get("feature", ""),
+                                       amap.get(c.get("attempt"), c.get("attempt", 0)), n["project"], n["title"], n["text"], json.dumps(pay), "open", 0, 0,
                                        n["ts"], n["ts"]))
-                store.run("insert into records_fts (rowid, title, body) values (?,?,?)", (n["id"], n["title"], n["text"]))
+                store.run("insert into records_fts (rowid, title, body) values (?,?,?)", (nmap[n["id"]], n["title"], n["text"]))
                 want["exchange"] += 1
             for a in feature.values():
                 pay = {"kind": "attempt", "branch": a["branch"], "agent_type": a["agent_type"], "told": a["told"], "try": a["try"],
                        "lead": a["lead"]}
                 store.db.execute(ins.replace("(id, ", "(", 1).replace("values (?,", "values (", 1),
-                                 ("build", "lead", a["session"], a["session"], a["feature"], a["id"], a["project"], a["feature"][:300],
+                                 ("build", "lead", a["session"], a["session"], a["feature"], amap[a["id"]], a["project"], a["feature"][:300],
                                   "", json.dumps(pay), a["status"], a["strikes"], 0, a["started"], a["updated"]))
                 want["attempt"] += 1
             for tbl, layer, key in (("buildedit", "build", "build_edit"), ("workedit", "work", "work_edit")):
                 for e in q(f"select * from {tbl}"):
-                    pay = {"kind": "edit", "path": e["path"], "tool": e["tool"], "node": e["node"]}
+                    pay = {"kind": "edit", "path": e["path"], "tool": e["tool"], "node": nmap.get(e["node"], e["node"])}
                     pay.update({"lead": e.get("lead", 0)} if tbl == "buildedit" else {"convo": e["convo"]})
                     store.db.execute(ins.replace("(id, ", "(", 1).replace("values (?,", "values (", 1),
-                                     (layer, "builder", "", "", "", e["attempt"], "", e["path"][:300], "", json.dumps(pay),
+                                     (layer, "builder", "", "", "", amap.get(e["attempt"], e["attempt"]), "", e["path"][:300], "", json.dumps(pay),
                                       "done", 0, 0, e["ts"], e["ts"]))
                     want[key] += 1
             for r in q("select * from review"):
@@ -309,13 +323,13 @@ def migrate_old(store) -> dict:
                 pay = {"kind": "review", "verdict": r["verdict"], "sha": r["sha"], "runs": runs, "lessoned": r["lessoned"],
                        "commits": [r["sha"]] if r["sha"] else [], "tests_added": []}
                 store.db.execute(ins.replace("(id, ", "(", 1).replace("values (?,", "values (", 1),
-                                 ("review", "reviewer", "", "", "", r["attempt"], "", r["verdict"], r["findings"], json.dumps(pay),
+                                 ("review", "reviewer", "", "", "", amap.get(r["attempt"], r["attempt"]), "", r["verdict"], r["findings"], json.dumps(pay),
                                   "done", 0, 0, r["ts"], r["ts"]))
                 want["review"] += 1
                 want["run"] += len(runs)
             for m in q("select * from moved"):
                 store.db.execute(ins.replace("(id, ", "(", 1).replace("values (?,", "values (", 1),
-                                 ("work", "", "", "", "", 0, "", "", "", json.dumps({"kind": "ref", "node": m["new"]}),
+                                 ("work", "", "", "", "", 0, "", "", "", json.dumps({"kind": "ref", "node": nmap.get(m["new"], m["new"])}),
                                   "done", 0, m["old"], time.time(), time.time()))
                 want["ref"] += 1
             old = {"attempt": len(feature), "exchange": q("select count(*) n from buildnode")[0]["n"],
