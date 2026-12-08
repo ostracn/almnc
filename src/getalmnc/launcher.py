@@ -39,7 +39,6 @@ def child_env(url: str, parent=None, cfg=None) -> dict:
     # A custom base URL makes Claude Code hide model features it cannot verify through
     # a gateway. This relay changes none of them, so say it is the first-party API.
     env["_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL"] = "1"
-    env["ALMNC_PYTHON"] = Path(sys.executable).as_posix()  # the inspector plugin's hooks run with this interpreter
     env["ALMNC_PROXY"] = url
     # Behind a corporate proxy Claude Code would send its requests for this loopback address to that proxy.
     keep = (env.pop("no_proxy", "") + "," + env.get("NO_PROXY", "")).replace(" ", "").split(",")
@@ -62,12 +61,6 @@ def with_memory_tools(args, cfg):
     except OSError:
         return args
     return ["--mcp-config", str(path), *args]
-
-
-def with_inspector(args):
-    """Add the package's inspector plugin to Claude Code's arguments."""
-    folder = Path(__file__).parent / "inspector"
-    return ["--plugin-dir", str(folder), *args] if folder.is_dir() else list(args)
 
 
 def with_profile(args, cfg):
@@ -122,7 +115,6 @@ def https_env(session, port: int, parent=None, cfg=None) -> dict:
     current = (os.environ if parent is None else parent).get("NO_PROXY") or ""
     keep = [h for h in current.replace(" ", "").split(",") if h and h != "*" and not session.host.endswith(h.lstrip("*."))]
     env["NO_PROXY"] = ",".join(dict.fromkeys(keep + ["localhost", "127.0.0.1", "::1"]))
-    env["ALMNC_PYTHON"] = Path(sys.executable).as_posix()
     env["ALMNC_PROXY"] = f"http://127.0.0.1:{port}"
     return env
 
@@ -222,7 +214,6 @@ def run(args, cfg) -> int:
         proxy.tls = session
     env = https_env(session, server.server_address[1], cfg=cfg) if session else child_env(url, cfg=cfg)
     args = with_memory_tools(list(args), cfg)
-    args = with_inspector(args)
     args = with_profile(args, cfg)
     # Ctrl+C belongs to Claude Code. A handler (not SIG_IGN) so the child does not inherit it.
     previous = signal.signal(signal.SIGINT, lambda *_: None)
