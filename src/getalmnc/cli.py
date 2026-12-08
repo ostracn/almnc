@@ -162,10 +162,23 @@ def print_tree(cfg):
     print(f"| + hooks: {', '.join(dict.fromkeys(hooks)) or 'none'}")
     for kind in ("skills", "agents", "commands"):
         print(f"+ {kind}")
-        items = sorted(i for i in (user / kind).iterdir() if not i.name.startswith(".")) if (user / kind).is_dir() else []
+        try:
+            items = sorted(i for i in (user / kind).iterdir() if not i.name.startswith("."))
+        except OSError:
+            items = []
         for item in items:
             stem = item.name[:-3] if item.name.endswith(".md") else item.name
-            state = "off" if kind == "skills" and stem in p["off_skills"] else "linked" if os.path.lexists(mine / ".claude" / kind / item.name) else "not linked yet"
+            dst = mine / ".claude" / kind / item.name
+            if kind == "skills" and stem in p["off_skills"]:
+                state = "off"
+            elif not os.path.lexists(dst):
+                state = "not linked yet"
+            elif dst.is_symlink() and not dst.exists():
+                state = "dangling"
+            elif profile._current(item, dst):
+                state = "linked"
+            else:
+                state = "stale (changed since the last launch)"
             print(f"| + {item.name}  {state}")
         if not items:
             print("| + none")
@@ -574,16 +587,18 @@ COMMANDS = {"code-mode": _code_mode, "sandbox": _sandbox, "serve": _serve, "work
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 
 
+REMOVED = {"cloud": "the cloud hand-off", "route": "model and effort routing", "skill": "the skill scanner", "pack": "pack", "playbook": "playbook",
+           "review-count": "review-count", "review-gate": "review-gate", "review-pass": "review-pass", "inspect-record": "inspect-record",
+           "inspect-fix": "inspect-fix", "inspect-merge": "inspect-merge", "inspect-result": "inspect-result", "ci-merge": "ci-merge", "red-check": "red-check"}
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] in (["-h"], ["--help"], ["help"]):
         print(USAGE)
         return 0
-    if argv[:1] == ["cloud"]:
-        print("almnc cloud: the cloud hand-off was removed", file=sys.stderr)
-        return 1
-    if argv[:1] == ["route"]:
-        print("almnc route: model and effort routing was removed", file=sys.stderr)
+    if argv and argv[0] in REMOVED:
+        print(f"almnc {argv[0]}: {REMOVED[argv[0]]} was removed", file=sys.stderr)
         return 1
     if argv[:1] == ["claude"]:
         return launcher.run(argv[1:], config.load())
