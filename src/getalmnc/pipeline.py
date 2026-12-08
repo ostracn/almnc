@@ -13,7 +13,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from . import accounts, compact, config
+from . import compact, config, limits
 from . import request as rq
 from . import sse
 from . import upstream, usage
@@ -307,7 +307,7 @@ class Pipeline:
                 broke = usage.record(self.state, ctx.lane, reply["usage"], calls, task, "compaction" in ctx.stats)
                 if broke and ctx.thread == "main":
                     record["cache_break"] = broke
-            limit = accounts.is_limit(status, tee)
+            limit = limits.is_limit(status, tee)
             if tokens or limit:
                 usage.window(self.state, self.account_name(ctx), time.time(), tokens, limit)
         except Exception as exc:
@@ -317,12 +317,12 @@ class Pipeline:
     def account_name(ctx):
         return ctx.stats.get("login") or "main"
 
-    def forecast_note(self, ctx, sent, folder):
+    def forecast_note(self, ctx, sent):
         """`sent` with a usage line on the newest user message when the main thread is on pace to hit the limit."""
         if self.state is None or ctx.kind != "messages" or ctx.thread != "main":
             return sent
         try:
-            line = usage.forecast(self.state, accounts.name(folder) if folder else "main", time.time())
+            line = usage.forecast(self.state, "main", time.time())
             if not line:
                 return sent
             work = json.loads(sent)

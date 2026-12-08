@@ -56,7 +56,7 @@ def trust(path: Path):
 
 
 def folder() -> Path:
-    """This account's profile folder. Accounts (config folders) run at the same time, so each one has its own."""
+    """This config folder's profile folder. Config folders run at the same time, so each one has its own."""
     key = os.path.normcase(str(user_dir().resolve()))
     return config.home() / "profile" / hashlib.sha1(key.encode("utf-8")).hexdigest()[:8]
 

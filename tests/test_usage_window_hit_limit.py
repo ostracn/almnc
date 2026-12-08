@@ -1,4 +1,4 @@
-"""A usage-limit 429 must still mark the 5-hour usage window as having hit the limit, with no account fallback configured.
+"""A usage-limit 429 must still mark the 5-hour usage window as having hit the limit.
 
 The usage forecast (usage.forecast) calibrates its limit from the windows that hit it, so this is the usage feature,
 not the login fallback that was removed."""

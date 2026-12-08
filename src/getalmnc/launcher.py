@@ -11,7 +11,7 @@ import sys
 import threading
 from pathlib import Path
 
-from . import accounts, config
+from . import config
 from . import proxy as proxy_mod
 
 
@@ -176,7 +176,6 @@ def start(cfg):
     """Start a proxy on a free loopback port. Returns (proxy, server, url)."""
     proxy = proxy_mod.build(cfg)
     server = proxy.serve()
-    accounts.start_refresh(proxy)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return proxy, server, f"http://127.0.0.1:{server.server_address[1]}/{proxy.token}"
 

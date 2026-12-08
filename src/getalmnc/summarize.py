@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import accounts, lessons, profile, report, usage
+from . import lessons, limits, profile, report, usage
 from .memory import SHOWN_STATUS, MemoryLayer, clean
 from .status import STATUSES
 
@@ -133,12 +133,9 @@ def _headers(sent) -> dict:
 
 
 def _login(ctx):
-    """The headers to call with: the request's login, or the first fallback that is not cooling when it is. None when none is free."""
+    """The headers to call with: the request's login. None while that login is out of usage."""
     token = ctx.headers.get("authorization", "")[7:].strip()
-    if not accounts.cooling_until(token):
-        return ctx.headers
-    alt = accounts.alternative(ctx.cfg, token) if getattr(ctx, "cfg", None) else None
-    return dict(ctx.headers, authorization="Bearer " + alt[1]) if alt else None
+    return None if limits.cooling_until(token) else ctx.headers
 
 
 def _identity(orig) -> list:
@@ -245,10 +242,10 @@ def call(ctx, body, timeout=TIMEOUT, seen=None):
         data = resp.read()
         if seen is not None:
             seen["status"] = resp.status
-        if getattr(ctx, "cfg", None) and accounts.is_limit(resp.status, data, resp.getheader):
+        if getattr(ctx, "cfg", None) and limits.is_limit(resp.status, data, resp.getheader):
             token = headers.get("authorization", "")[7:].strip()
             if token:
-                accounts.mark(ctx.cfg, token, accounts.reset_at(ctx.cfg, resp.getheader, data))
+                limits.mark(token, limits.reset_at(resp.getheader, data))
             else:
                 store.put("summary:pause", time.time() + PAUSE_SECONDS)
         elif resp.status in PAUSE_ON:
@@ -533,7 +530,7 @@ class _Log:
 class _Upstream:
     """The one place a login's token may go: api.anthropic.com over HTTPS. Stands where the proxy stands for call()."""
     secure, base = True, ""
-    host, port = accounts.FALLBACK_TO
+    host, port = limits.FALLBACK_TO
 
     def __init__(self):
         self.log = _Log()
@@ -580,15 +577,13 @@ def refine(memory, cfg, project=None, limit=None, dry_run=False, say=print, fact
     if paused_until(state):
         report["stopped"] = "paused until " + time.strftime("%H:%M", time.localtime(paused_until(state)))
     folder = profile.user_dir()
-    tok = accounts.token(folder)
-    alt = accounts.alternative(cfg, tok) if tok and accounts.cooling_until(tok) else None
-    tok = alt[1] if alt else tok
+    tok = limits.token(folder)
     if not report["stopped"] and not tok:
         report["stopped"] = f"no valid login in {folder} (run `claude` and log in there)"
     upstream = _Upstream()
-    if not report["stopped"] and not accounts.allowed(upstream):
+    if not report["stopped"] and not limits.allowed(upstream):
         report["stopped"] = "the upstream is not api.anthropic.com"
-    if not report["stopped"] and accounts.cooling_until(tok):
+    if not report["stopped"] and limits.cooling_until(tok):
         report["stopped"] = "this login is out of usage for now"
     if report["stopped"]:
         say("stopped: " + report["stopped"])
@@ -655,15 +650,13 @@ def backfill(memory, cfg, project=None, limit=None, dry_run=False, say=print) ->
     if paused_until(state):
         report["stopped"] = "paused until " + time.strftime("%H:%M", time.localtime(paused_until(state)))
     folder = profile.user_dir()
-    tok = accounts.token(folder)
-    alt = accounts.alternative(cfg, tok) if tok and accounts.cooling_until(tok) else None
-    tok = alt[1] if alt else tok
+    tok = limits.token(folder)
     if not report["stopped"] and not tok:
         report["stopped"] = f"no valid login in {folder} (run `claude` and log in there)"
     upstream = _Upstream()
-    if not report["stopped"] and not accounts.allowed(upstream):
+    if not report["stopped"] and not limits.allowed(upstream):
         report["stopped"] = "the upstream is not api.anthropic.com"
-    if not report["stopped"] and accounts.cooling_until(tok):
+    if not report["stopped"] and limits.cooling_until(tok):
         report["stopped"] = "this login is out of usage for now"
     if report["stopped"]:
         say("stopped: " + report["stopped"])
