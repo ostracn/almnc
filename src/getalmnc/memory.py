@@ -256,8 +256,9 @@ class Memory:
     """The stored conversations. `store` is the memory file (almnc.db); `state` is the per-conversation decisions file
     (state.db) beside it, opened here when not given. The two never share a transaction or a lock."""
 
-    def __init__(self, store, state=None):
+    def __init__(self, store, state=None, cfg=None):
         self.store = store
+        self.cfg = cfg or {}
         self.state = state or State(store.path.with_name(STATE_FILE), legacy=store.path)
         with store.lock:
             store.db.executescript(SCHEMA)
@@ -324,8 +325,21 @@ class Memory:
             if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 4:
                     store.run("insert or replace into meta values ('memory_version', '4')")
             if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 5:
-                for table in ("layers", "roles", "records", "records_fts", "identity", "attempt", "attempts", "reviews", "build", "buildedit", "workedit"):
-                    store.run(f"drop table if exists {table}")  # sub-agent work now lives in the main tree (convo.parent, agent_type, review)
+                have = {r[0] for r in store.run("select name from sqlite_master")}
+                if "buildconvo" in have:  # unreviewed sub-agent work goes back into the main tree, pending
+                    for bc in store.run("select * from buildconvo"):
+                        if store.run("select 1 from convo where lane = ?", (bc["lane"],)):
+                            continue
+                        cur = store.db.execute("insert into convo (lane, session, project, title, started, updated, turns, parent, agent_type, review) "
+                                               "values (?,?,?,?,?,?,?,?,?, 'pending')", (bc["lane"], bc["session"], bc["project"], bc["title"], bc["started"],
+                                               bc["updated"], bc["turns"], bc["lead"], bc["agent_type"]))
+                        for bn in store.run("select * from buildnode where convo = ?", (bc["id"],)):
+                            c2 = store.db.execute("insert into node (convo, project, parent, kind, seq, ts, title, text, mark) values (?,?,?,?,?,?,?,?,?)",
+                                                  (cur.lastrowid, bn["project"], None, "leaf", bn["seq"], bn["ts"], bn["title"], bn["text"], bn["mark"]))
+                            store.db.execute("insert into node_fts (rowid, title, text) values (?, ?, ?)", (c2.lastrowid, bn["title"], bn["text"]))
+                for table in ("buildnode_fts", "buildnode", "builddetail", "buildconvo", "reviewrun", "review", "moved", "attempt", "identity",
+                              "layers", "roles", "records", "records_fts", "buildedit", "workedit"):
+                    store.run(f"drop table if exists {table}")
                 for view in ("attempts", "reviews"):
                     store.run(f"drop view if exists {view}")
                 store.run("insert or replace into meta values ('memory_version', '5')")
@@ -639,7 +653,7 @@ class Memory:
 
     def is_reviewer(self, agent_type) -> bool:
         """Roles are config: agent names listed under memory.reviewers, else any name containing inspector or review."""
-        names = [str(x).lower() for x in ((getattr(self, "cfg", None) or {}).get("reviewers") or [])]
+        names = [str(x).lower() for x in (((getattr(self, "cfg", None) or {}).get("memory") or {}).get("reviewers") or [])]
         a = (agent_type or "").lower()
         return a in names or (not names and ("inspector" in a or "review" in a))
 
@@ -1323,7 +1337,6 @@ class Memory:
             self.store.run("insert into node_fts(node_fts) values ('optimize')")
             self.store.run("insert into detail_fts(detail_fts) values ('optimize')")
             self.store.run("insert into fact_fts(fact_fts) values ('optimize')")
-            self.store.run("insert into records_fts(records_fts) values ('optimize')")
             self.store.run("pragma wal_checkpoint(TRUNCATE)")
             self.state.run("pragma wal_checkpoint(TRUNCATE)")  # state.db holds copies of the same text (stubs, recall notes)
         except Exception:  # a locked or busy file is cleaned by the next merge; the rows themselves are gone
