@@ -30,9 +30,6 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc semantic [install|status|index|on|off]   search memory by meaning (optional model)
   almnc cheatsheet show [opus|sonnet|haiku|fable|agent]   the rules added for that model (agent: for a sub-agent), and their size
   almnc cheatsheet path      where your own copies go (lead.md, skills.md, agent.md, lean.md)
-  almnc skill scan PATH|URL  scan a skill or plugin with SkillSpector (exit 0 SAFE, 1 CAUTION, 2 DO_NOT_INSTALL, 3 error)
-  almnc skill audit          scan installed skills and plugins not scanned yet (--again: all), then a table
-  almnc skill accept ITEM    stop the launch warning for this item at its current contents (`unaccept` undoes it)
   almnc attempts [--session S]    sub-agent work in the build layer: status, strikes and last verdict
   almnc library list|show|forget   the prompt library: how past prompts were solved (list --project NAME; show ID; forget ID)
   almnc lessons [clear AGENT]   lessons per sub-agent type, from review verdicts; clear drops one type's
@@ -153,6 +150,27 @@ def _status_counts(memory) -> str:
     return ", ".join(f"{name} {n}" for name, n in memory.status_counts().items())
 
 
+def print_tree(cfg):
+    p, user, mine = cfg["profile"], profile.user_dir(), profile.folder()
+    hooks = [*p["off_hooks"], *profile.off_names(cfg)]
+    print("profile tree")
+    print(f"+ ~/.claude {user}")
+    print(f"+ profile {mine}{'' if p['enabled'] else ' (profile.enabled is off)'}")
+    print("+ off")
+    print(f"| + plugins: {', '.join(p['off_plugins']) or 'none'}")
+    print(f"| + skills: {', '.join(p['off_skills']) or 'none'}")
+    print(f"| + hooks: {', '.join(dict.fromkeys(hooks)) or 'none'}")
+    for kind in ("skills", "agents", "commands"):
+        print(f"+ {kind}")
+        items = sorted(i for i in (user / kind).iterdir() if not i.name.startswith(".")) if (user / kind).is_dir() else []
+        for item in items:
+            stem = item.name[:-3] if item.name.endswith(".md") else item.name
+            state = "off" if kind == "skills" and stem in p["off_skills"] else "linked" if os.path.lexists(mine / ".claude" / kind / item.name) else "not linked yet"
+            print(f"| + {item.name}  {state}")
+        if not items:
+            print("| + none")
+
+
 def _doctor(_rest):
     cfg, ok = config.load(), True
 
@@ -202,10 +220,7 @@ def _doctor(_rest):
         check("upstream", True, cfg["upstream"] + (f" (CONNECT through {hop.label} works)" if hop else ""))
     except OSError as exc:
         check("upstream", False, f"{cfg['upstream']} is unreachable: {exc}")
-    # not a failure: only skill scanning needs it
-    from . import skills
-    if not skills.scanner():
-        print(f"  note SkillSpector: not installed, so skills cannot be scanned. Install it with: {skills.INSTALL}")
+    print_tree(cfg)
     return 0 if ok else 1
 
 
@@ -431,37 +446,6 @@ def _cheatsheet(rest):
         print("usage: almnc cheatsheet [show [opus|sonnet|haiku|fable|agent] | path]", file=sys.stderr)
         return 2
     return 0
-def _skill(rest):
-    from . import skills
-
-    parser = argparse.ArgumentParser(prog="almnc skill")
-    sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("scan").add_argument("target", help="a local folder or SKILL.md, or an https:// git URL")
-    sub.add_parser("accept").add_argument("item", help="an installed skill or plugin, by name or path")
-    sub.add_parser("unaccept").add_argument("item")
-    audit = sub.add_parser("audit")
-    audit.add_argument("--again", action="store_true", help="scan everything, even unchanged items")
-    audit.add_argument("--pending", type=int, help=argparse.SUPPRESS)  # the background scan started at launch
-    args = parser.parse_args(rest)
-    if args.cmd in ("accept", "unaccept"):
-        return getattr(skills, args.cmd)(args.item, out=_print)
-    if args.cmd == "audit":
-        return skills.audit(args.pending, args.again, out=_print)
-    if os.path.exists(args.target):
-        res = skills.scan(args.target)
-    else:
-        box = skills.quarantine()
-        try:
-            res = skills.scan(skills.fetch(args.target, None, box)[0])
-        except (ValueError, OSError, subprocess.SubprocessError) as exc:
-            print(f"Almnc: could not fetch {args.target}: {exc}", file=sys.stderr)
-            return skills.ERROR
-        finally:
-            skills.remove(box)
-    _print(skills.render(res, args.target))
-    return skills.code(res)
-
-
 def _attempts(rest):
     from . import layers
 
@@ -585,7 +569,7 @@ def _code_mode(rest):
 
 COMMANDS = {"code-mode": _code_mode, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "cheatsheet": _cheatsheet, "mcp": _mcp,
-            "semantic": _semantic, "skill": _skill,
+            "semantic": _semantic,
             "library": _library, "attempts": _attempts, "lessons": _lessons,
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 

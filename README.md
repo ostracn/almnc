@@ -4,8 +4,7 @@ A local proxy for Claude Code. It makes each session start with less context,
 gives every project a memory, and keeps long conversations inside the context
 window. Nothing leaves your machine except the requests Claude Code was already
 sending to Anthropic. (The exceptions are things you choose to do: download a
-model, see [Search by meaning](#search-by-meaning), scan or fetch a skill, see
-[Installing skills safely](#installing-skills-safely).)
+model, see [Search by meaning](#search-by-meaning).)
 
 ```
 Claude Code  ──▶  Almnc (127.0.0.1)  ──▶  api.anthropic.com
@@ -525,44 +524,6 @@ Adopting skills and plugins is done by `almux adopt`, not Almnc. Almnc loads no 
 
 Run `almnc code-mode` in an interactive terminal, or `almnc code-mode --resume` to resume one of those sessions. To request it on ordinary launches too, set `almnc config set code_mode true`; set it to false to restore the default. The launcher requests Claude's experimental Code Mode over Almnc's existing HTTPS proxy, retaining memory and request processing. It needs OpenSSL, a direct Anthropic endpoint and an eligible Claude installation, model and account. Confirm the first-use prompt and check Claude's startup banner. Existing custom upstreams are preserved. Code Mode batches calls and filters intermediate output; prompt caching is separate.
 
-## Scanning skills safely
-
-Skills and plugins from other people run with your permissions. Almnc scans them, using NVIDIA's SkillSpector, which you install once:
-
-```bash
-uv tool install git+https://github.com/NVIDIA/skillspector.git
-```
-
-Almnc runs it as a separate program, always with `--no-llm`, so no file
-contents are sent to a model. SkillSpector still sends the names and versions of
-dependencies it finds to api.osv.dev to look up known vulnerabilities. Without
-SkillSpector nothing is scanned, and Almnc says so; it never treats a skill as
-fine because it could not check it.
-
-**Scan something**
-
-```bash
-almnc skill scan ~/.claude/skills/some-skill
-almnc skill scan https://github.com/someone/skills
-```
-
-It prints the score, the verdict and each issue with its file and line. The
-exit code is 0 for SAFE (score 0 to 20), 1 for CAUTION (21 to 50), 2 for
-DO_NOT_INSTALL (51 to 100) and 3 when the scanner is missing or failed. The
-verdict is a pattern check: a security skill that explains attacks can score
-high without doing anything harmful, so read the issues.
-
-**At start**
-
-Almnc no longer checks skills when it starts; that check belongs to almux.
-`almnc skill audit` scans every installed skill and plugin not scanned yet and
-prints a table (`--again` rescans everything).
-
-Once you have read an item's findings, `almnc skill accept NAME` marks it
-accepted. It prints what you are accepting and needs a stored scan of the
-item as it is now. The acceptance holds for those exact files only: any change
-brings the scan and the warning back. `almnc skill unaccept NAME` undoes it.
-
 ## Why the cache keeps working
 
 A proxy that rewrites requests can easily make every turn a cache miss. Almnc
@@ -666,9 +627,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `almnc errors [--since 24h] [--limit N] [--json]` | Recent errors Almnc carried on past, newest first; `almnc status` and `report` show a count; Claude reads them with the `errors` tool |
 | `almnc lessons [clear AGENT]` | Lessons per sub-agent type, from review verdicts; `clear` drops one type's |
 | `almnc cheatsheet path` | Where your own copies of the rules go |
-| `almnc skill scan PATH\|URL` | Scan a skill or plugin (exit 0 SAFE, 1 CAUTION, 2 DO_NOT_INSTALL, 3 not scanned) |
-| `almnc skill accept NAME` | Mark an item's findings as read at its current contents (`skill unaccept NAME` undoes it) |
-| `almnc skill audit` | Scan installed skills and plugins not scanned yet, then a table (`--again` for all) |
 | `almnc library list` | The prompt library's current entries: id, date, uses, the request's first 70 characters. `--project NAME` filters. Also `show ID` (the entry, its fixes and its history of replaced entries) and `forget ID` (deletes the entry and the older ones it replaced) |
 | `almnc projects` | Projects seen. `projects merge FROM INTO`, `projects rename NAME NEW` |
 | `almnc config [set KEY VALUE \| path]` | Show or change settings |
@@ -753,9 +711,6 @@ Everything is under `~/.almnc/` (or `ALMNC_HOME`):
 | `config.json` | Settings you changed |
 | `logs/requests.jsonl` | One line per request: sizes, token counts, timing. No message text, no credentials |
 | `mcp.json` | The entry that tells Claude Code how to start the memory tools |
-| `skill-scans.json` | The last scan of each installed skill and plugin, by content hash |
-| `quarantine/` | Fetched sources while they are scanned; removed when the command ends |
-| `logs/skill-scan.log` | Output of the background scans started at launch |
 
 The memory holds conversation text in plain SQLite on your disk. Delete any of
 it with `almnc memory forget`, or all of it by removing the folder. Forget

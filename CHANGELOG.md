@@ -2,7 +2,7 @@
 
 ## 0.3.3
 
-- Removed the skill check at launch (`skills.scan_on_launch`): it belongs to almux. `almnc skill scan`, `audit`, `accept` and `unaccept` still work.
+- Removed the skill check at launch (`skills.scan_on_launch`): it belongs to almux. Removed the skill scanner too: `almnc skill` and SkillSpector are gone from almnc (scanning belongs to almux). `almnc doctor` now prints an ASCII tree of the profile against ~/.claude: the off plugins, skills and hooks, and which skills, agents and commands are linked or off.
 
 - Fixed git through the HTTPS proxy for good: Claude Code's environment now sets `http.proxyAuthMethod=basic` for git (through `GIT_CONFIG_COUNT`, keeping any entries the user already set), so git sends the session credentials with its first CONNECT instead of waiting for a 407 challenge. Before, a push could fail with "CONNECT tunnel failed, response 407" even though the credentials were right.
 
