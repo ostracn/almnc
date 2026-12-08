@@ -30,7 +30,6 @@ from .pipeline import Pipeline
 
 PROTOCOL = 2
 KEEP = 256  # requests whose `observe` may still arrive
-from . import layerdata
 
 IDENTITY = ("role", "session", "parent", "lead", "feature", "profile", "project", "worktree", "config_home")
 
@@ -47,8 +46,7 @@ class Worker:
             if call == "hello":
                 self.host_version = str(msg.get("host_version") or "")
                 return {"ok": True, "name": "almnc", "version": __version__, "protocol": PROTOCOL,
-                        "capabilities": ["rewrite", "observe", "startup_only", "hints", "layers"],
-                        "layers_version": layerdata.VERSION}
+                        "capabilities": ["rewrite", "observe", "startup_only", "hints", "layers"]}
             if call == "rewrite":
                 return self.rewrite(msg)
             if call == "observe":
@@ -81,13 +79,6 @@ class Worker:
                 if msg.get("request_id"):
                     ident["request_id"] = str(msg["request_id"])[:64]  # keys the records this request writes, so a replay adds none
                 ctx.identity = ctx.stats["identity"] = ident
-                if self.pipeline.memory_store is not None:
-                    from . import layers
-                    try:
-                        layers.remember(self.pipeline.memory_store, ident)
-                    except Exception as exc:
-                        from . import report
-                        report.log_error("worker:identity", exc)
             if msg.get("request_id"):
                 ctx.stats["host_request_id"] = str(msg["request_id"])[:64]
         if refusal:

@@ -7,7 +7,7 @@ import os
 import sys
 import time
 
-from . import __version__, config, layers, library, logimport, report
+from . import __version__, config, library, logimport, report
 from .memory import _BREAK, QUOTED, READ_CHARS, READ_LINES, Memory, _quote, ended, unreviewed
 from .store import Store
 
@@ -79,58 +79,6 @@ TOOLS = [
          "since": {"type": "string", "description": "How far back: 30m, 24h or 7d (default 24h)"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 100}}}},
 ]
-ADMIN_TOOLS = [
-    {"name": "layer_define", "description": "Define a layer (admin).", "inputSchema": {"type": "object", "required": ["token", "name"], "properties": {
-        "token": {"type": "string"}, "name": {"type": "string"}, "write_rule": {"type": "string"}, "evidence": {"type": "array", "items": {"type": "string"}},
-        "promotes_to": {"type": "string"}, "readable_by": {}, "writable_by": {}}}},
-    {"name": "layer_list", "description": "List layers (admin).", "inputSchema": {"type": "object", "required": ["token"], "properties": {"token": {"type": "string"}}}},
-    {"name": "record_write", "description": "Write a record (admin).", "inputSchema": {"type": "object", "required": ["token", "role", "layer"], "properties": {
-        "token": {"type": "string"}, "role": {"type": "string"}, "layer": {"type": "string"}, "fields": {"type": "object"}}}},
-    {"name": "record_promote", "description": "Promote a record once (admin).", "inputSchema": {"type": "object", "required": ["token", "id"], "properties": {
-        "token": {"type": "string"}, "id": {"type": "integer"}}}},
-    {"name": "scope_register", "description": "Register a pane identity (admin).", "inputSchema": {"type": "object", "required": ["token", "identity"], "properties": {
-        "token": {"type": "string"}, "identity": {"type": "object"}}}},
-]
-ADMIN_NAMES = {t["name"] for t in ADMIN_TOOLS}
-
-
-def admin_token() -> str:
-    """The token only almux holds. Unset in every Claude session, so the admin tools are neither listed nor callable there."""
-    return os.environ.get("ALMNC_ADMIN_TOKEN", "")
-
-
-def admin_call(memory, name, args) -> str:
-    import hmac
-    token = admin_token()
-    if not token or not hmac.compare_digest(str(args.get("token") or ""), token):
-        raise PermissionError("admin token required")
-    from . import layerdata
-    store = memory.store
-    if name == "layer_define":
-        keys = ("name", "write_rule", "evidence", "promotes_to", "readable_by", "writable_by")
-        return json.dumps({"defined": layerdata.define(store, **{k: args[k] for k in keys if k in args})})
-    if name == "layer_list":
-        return json.dumps(layerdata.listing(store))
-    if name == "record_write":
-        if "role" not in args or "layer" not in args:
-            raise ValueError("record_write needs role and layer")
-        fields = dict(args.get("fields") or {})
-        allowed = {"session", "lead_session", "feature", "attempt", "project", "worktree", "config_home", "request_id", "title", "body", "payload", "status"}
-        return json.dumps({"id": layerdata.write(store, str(args["role"]), str(args["layer"]), **{k: v for k, v in fields.items() if k in allowed})})
-    if name == "record_promote":
-        if "id" not in args:
-            raise ValueError("record_promote needs id")
-        return json.dumps({"id": layerdata.promote(store, int(args["id"]))})
-    if name == "scope_register":
-        from .worker import identity
-        ident = identity(args.get("identity"))
-        if not ident:
-            raise ValueError("identity needs a session")
-        layers.remember(store, ident)
-        return json.dumps({"session": ident["session"]})
-    raise KeyError(name)
-
-
 for _tool in TOOLS:
     if _tool["name"] != "memory_review":
         _tool["annotations"] = {"readOnlyHint": True}
@@ -280,8 +228,6 @@ def search_kind(memory, kind, query, limit, cwd) -> str:
 
 
 def call(memory, name, args, cwd) -> str:
-    if name in ADMIN_NAMES:
-        return admin_call(memory, name, args)
     if name == "memory_search":
         convo_id, query = args.get("conversation"), str(args.get("query") or "")
         if convo_id is not None:
@@ -304,40 +250,18 @@ def call(memory, name, args, cwd) -> str:
         else:
             project = memory.projects.see(cwd, touch=False)
         limit = max(1, min(20, int(args.get("limit") or 8)))
-        who = layers.role()
+        who = memory.role()
         if who == "reviewer" and convo_id is not None and memory.store.run("select 1 from convo where id = ? and parent != 0", (convo_id,)):
             return "A reviewer reads the owner's conversations only, not sub-agent work."
         if convo_id is not None and not query.strip():
             return render_hits(memory.within(convo_id, limit))
         text = render_hits(memory.search(query, project=project, limit=limit, convo=convo_id, roots=who == "reviewer"))
-        if who == "lead" and convo_id is None:  # unproven work, kept apart and said to be so
-            build = layers.search(memory.store, query, project=project, limit=4)
-            if build:
-                text += "\n\nUnproven (build layer, not yet passed by the inspector):\n" + "\n".join(
-                    f"[{h['id']}] {_day(h['ts'])} {h['title']} (attempt {h['attempt']}, {h['strikes']} strikes)" for h in build)
         return text
     if name == "memory_read":
         if args.get("result"):
             return render_result(memory, str(args["result"]), int(args.get("start") or 1), int(args["end"]) if args.get("end") else None)
         node_id = int(args.get("id") or 0)
-        who = layers.role()
-        for _hop in range(2):  # an id printed before the work changed layers (work -> build on upgrade, build -> work on PASS)
-            if layers.is_build(node_id) and layers.read(memory.store, node_id):
-                break
-            if not layers.is_build(node_id) and memory.read(node_id):
-                break
-            new = layers.moved_to(memory.store, node_id)
-            if new is None:
-                break
-            node_id = new
-        if layers.is_build(node_id):
-            found = layers.read(memory.store, node_id)
-            if not found:
-                return "No stored item has that id."
-            if who != "lead":
-                return "Unproven work is read by the lead only."
-            return (f"[{node_id}] unproven build work (attempt {found['attempt']}), not passed by the inspector. {QUOTED}\n\n"
-                    + found["text"])
+        who = memory.role()
         if who == "reviewer" and memory.store.run("select 1 from node n join convo c on c.id = n.convo "
                                                   "where n.id = ? and c.parent != 0", (node_id,)):
             return "A reviewer reads the owner's conversations only, not sub-agent work."
@@ -382,7 +306,7 @@ def call(memory, name, args, cwd) -> str:
 def listed(cfg) -> list:
     """The tools to offer: memory_* and library_find, while memory.tools is on."""
     tools = TOOLS if cfg["memory"].get("tools", True) else []
-    return tools + ADMIN_TOOLS if admin_token() else tools
+    return tools
 
 
 def handle(memory, message, cwd):

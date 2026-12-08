@@ -28,7 +28,6 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc memory import PATH... store past Claude Code transcripts (a ~/.claude/projects folder name, folder or .jsonl; --days N, --dry-run)
   almnc memory forget        delete stored conversations (--project NAME | --conversation ID | --all; --force for open ones)
   almnc semantic [install|status|index|on|off]   search memory by meaning (optional model)
-  almnc attempts [--session S]    sub-agent work in the build layer: status, strikes and last verdict
   almnc library list|show|forget   the prompt library: how past prompts were solved (list --project NAME; show ID; forget ID)
   almnc projects             projects seen; `projects merge FROM INTO`, `projects rename NAME NEW`
   almnc errors [--since 24h] [--limit N] [--json]   recent errors the proxy carried on past
@@ -445,18 +444,6 @@ def _projects(rest):
     return 0
 
 
-def _attempts(rest):
-    from . import layers
-
-    parser = argparse.ArgumentParser(prog="almnc attempts")
-    parser.add_argument("--session", default="", help="only one Claude Code session")
-    args = parser.parse_args(rest)
-    rows = layers.status(_memory_handle().store, args.session or None)
-    if not rows:
-        _print("No sub-agent attempts recorded.")
-    for r in rows:
-        _print(f"{r['id']:>5} {r['status']:<8} strikes {r['strikes']}  last {r['last'] or '-':<5} {r['feature'][:70]}")
-    return 0
 
 
 def _library(rest):
@@ -556,7 +543,7 @@ def _code_mode(rest):
 COMMANDS = {"code-mode": _code_mode, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "mcp": _mcp,
             "semantic": _semantic,
-            "library": _library, "attempts": _attempts,
+            "library": _library,
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 
 
