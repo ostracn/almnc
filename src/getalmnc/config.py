@@ -24,7 +24,6 @@ DEFAULTS = {
         "always_full": [],  # skill names or plugin prefixes ("almnc:") never collapsed or dropped; on_demand wins
         "skill_window": 3,  # a skill stays listed only if one of the last this-many conversations of the same kind used it; 0 keeps every skill listed
         "on_demand": [],  # skill names or plugin prefixes ("interfaces:") never listed and never counted as used; they load when a message matches
-        "scan_on_launch": True,  # scan new or changed skills and plugins with SkillSpector in the background (skills.py)
     },
     # What `almnc` loads Claude Code with: the user's own settings minus what is off here (see profile.py)
     "profile": {
