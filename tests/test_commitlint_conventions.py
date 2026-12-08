@@ -1,5 +1,4 @@
-"""Inspector regression tests: commitlint (config-conventional, header <= 72) must accept the commits Almnc itself
-makes and the types the commit template offers."""
+"""Commitlint (config-conventional) must accept the types the commit template offers."""
 import re
 import unittest
 from pathlib import Path
@@ -19,20 +18,8 @@ def allowed_types():
     return {t.strip(" '\"") for t in rule.group(1).split(",")} if rule else CONVENTIONAL_TYPES
 
 
-def is_conventional(header):
-    # Subject: not sentence or upper case, no trailing period (config-conventional's subject-case and full-stop).
-    match = re.fullmatch(r"([a-z]+)(\([^)]+\))?!?: [^A-Z\s].*", header)
-    return bool(match) and match.group(1) in allowed_types() and not header.endswith(".") and len(header) <= 72
-
-
 
 class CommitlintConventions(unittest.TestCase):
-    def test_inspector_commit_messages_pass_commitlint(self):
-        text = (ROOT / "src/getalmnc/inspector/agents/inspector.md").read_text(encoding="utf-8")
-        message = re.search(r'with the message "([^"]+)"', text).group(1)
-        self.assertTrue(is_conventional(message), f"the inspector's commit message is not conventional: {message!r}")
-        self.assertNotIn("ignores", commitlint_setup(), "commitlint must not exempt any commit")
-
     def test_gitmessage_types_are_accepted_by_commitlint(self):
         text = (ROOT / ".gitmessage").read_text(encoding="utf-8")
         types = re.search(r"^#\s*types:(.*)$", text, re.M).group(1).split()

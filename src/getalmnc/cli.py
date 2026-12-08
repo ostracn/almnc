@@ -16,10 +16,6 @@ USAGE = """Almnc: a local proxy for Claude Code
 
   almnc [claude arguments]   run Claude Code through the proxy (the usual way)
   almnc code-mode [args]    launch native Claude Code Mode over Almnc HTTPS
-  almnc inspect-result TARGET BASE HEAD        read verified inspector evidence
-  almnc inspect-record TRANSCRIPT              save the inspector verdict for a revision
-  almnc inspect-fix TARGET BASE OLD NEW        accept a fix once the failing verdict's tests pass
-  almnc review-count SHA                       print 0 or 1: reviews recorded for this commit
   almnc claude [arguments]   the same, for arguments that clash with a command below
   almnc sandbox [--plugin PATH ...] [--list] [-- claude arguments]   plain Claude Code in ~/.claude-sandbox, no proxy and none of your plugins, loading only those plugins
   almnc serve [--port N]     run only the proxy, for clients you start yourself
@@ -584,36 +580,13 @@ def _version(_rest):
     return 0
 
 
-def _review_count(rest):
-    from .inspection import review_count
-
-    return review_count(rest)
-
-
-def _inspect_record(rest):
-    from .inspection import record_transcript
-    return record_transcript(rest)
-
-
-def _inspect_fix(rest):
-    from .inspection import fix
-
-    return fix(rest)
-
-
-def _inspect_result(rest):
-    from .inspection import result
-
-    return result(rest)
-
-
 def _code_mode(rest):
     cfg = config.load()
     cfg["code_mode"] = True
     return launcher.run(rest, cfg)
 
 
-COMMANDS = {"code-mode": _code_mode, "review-count": _review_count, "inspect-result": _inspect_result, "inspect-record": _inspect_record, "inspect-fix": _inspect_fix, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
+COMMANDS = {"code-mode": _code_mode, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "cheatsheet": _cheatsheet, "mcp": _mcp,
             "semantic": _semantic, "skill": _skill,
             "library": _library, "attempts": _attempts, "lessons": _lessons,

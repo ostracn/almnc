@@ -443,8 +443,7 @@ and Almnc sets when it happens:
   compaction plus `compaction.working_tokens` (120,000), it answers with a
   "prompt is too long" error, and Claude Code compacts and retries.
 - Almnc agents: their definitions carry `autoCompactWindow: 113000`, so they
-  compact near 100K. The inspector is the exception and keeps Claude Code's
-  default.
+  compact near 100K.
 
 On top of that, Almnc trims old tool results so a long turn stays small:
 
@@ -520,15 +519,11 @@ almnc config set lessons.enabled off
 
 ## Adopting skills and plugins
 
-Adopting skills and plugins is done by `almux adopt`, not Almnc. Almnc loads only its inspector plugin.
+Adopting skills and plugins is done by `almux adopt`, not Almnc. Almnc loads no plugins of its own.
 
 ### Native Code Mode
 
 Run `almnc code-mode` in an interactive terminal, or `almnc code-mode --resume` to resume one of those sessions. To request it on ordinary launches too, set `almnc config set code_mode true`; set it to false to restore the default. The launcher requests Claude's experimental Code Mode over Almnc's existing HTTPS proxy, retaining memory and request processing. It needs OpenSSL, a direct Anthropic endpoint and an eligible Claude installation, model and account. Confirm the first-use prompt and check Claude's startup banner. Existing custom upstreams are preserved. Code Mode batches calls and filters intermediate output; prompt caching is separate.
-
-### Independent PR inspection
-
-Run the inspector for a selected PR revision. The inspector plugin's hooks check its dispatch and record its verdict when it hands back (they run with the interpreter named in `ALMNC_PYTHON`). If a verdict was not recorded, save it from the inspector's JSONL transcript with `almnc inspect-record TRANSCRIPT`. Retrieve a passing verdict with `almnc inspect-result OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`.
 
 ## Scanning skills safely
 

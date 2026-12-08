@@ -176,12 +176,6 @@ class Layers(unittest.TestCase):
             layers.verdict(self.memory, "sess1", "proj", "d" * 40, "FAIL", [], [{"command": "t", "exit": 1, "output": ""}], ["src/parser.py"])
         self.assertEqual(self.store.run("select strikes from attempt where feature != 'lead edits'")[0]["strikes"], 1)
 
-    def test_runs_required(self):
-        from getalmnc import inspection
-        self.assertFalse(inspection.valid_runs([]))
-        self.assertFalse(inspection.valid_runs([{"command": "pytest", "exit": "0"}]))
-        self.assertTrue(inspection.valid_runs([{"command": "pytest", "exit": 0, "output": ""}]))
-
     def test_gate_and_note(self):
         self.memory.state.merge("main:sess1", lane="lane-main", answered="claude-opus-5-5")
         self.builder("lane-sub")
