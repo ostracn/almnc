@@ -29,7 +29,11 @@ def _off(name: str, names) -> bool:
     return any(name == n or name.startswith(n + ":") for n in names)
 
 
-def _cut_hooks(text: str, names, markers=()) -> str:
+def _has(needle: str, text: str) -> bool:
+    return re.search(re.escape(needle), text, re.I) is not None
+
+
+def _cut_hooks(text: str, names, markers=(), pairs=()) -> str:
     """The text without the hook output that mentions an off plugin (its first 400 characters decide) or opens with a marker (its first line)."""
     out, at = [], 0
     for m in _HOOK.finditer(text):
@@ -37,11 +41,13 @@ def _cut_hooks(text: str, names, markers=()) -> str:
             continue
         end = _END.search(text, m.end())
         stop = end.start() if end else len(text)
-        head = text[m.end():min(m.end() + 400, stop)].lower()
+        head = text[m.end():min(m.end() + 400, stop)]
         first = next((line for line in head.splitlines() if line.strip()), "")
-        if any(n in head for n in names) or any(k.lower() in first for k in markers) or "<logbook-notes>" in head:
-            if "<logbook-notes>" in head and "</logbook-notes>" in text[m.end():]:
-                stop = text.index("</logbook-notes>", m.end()) + len("</logbook-notes>")
+        pair = next((p for p in pairs if _has(p[0], head)), None)
+        if any(_has(n, head) for n in names) or any(_has(k, first) for k in markers) or pair:
+            close = re.compile(re.escape(pair[1]), re.I).search(text, m.end()) if pair else None
+            if close:
+                stop = close.end()
             out.append(text[at:m.start()])
             at = stop
     out.append(text[at:])
@@ -118,10 +124,11 @@ class StripLayer:
         if not ctx.cfg["profile"]["enabled"]:
             return
         names = off_names(ctx.cfg)
-        if not names:
+        pairs = tuple(tuple(p) for p in ctx.cfg["profile"].get("strip_markers") or ())
+        markers = tuple(ctx.cfg["profile"].get("off_hook_text") or ())
+        if not names and not pairs and not markers:
             return
         tool_prefix = tuple(f"mcp__plugin_{n}_" for n in names)
-        markers = tuple(ctx.cfg["profile"].get("off_hook_text") or ())
         if isinstance(body.get("tools"), list):
             body["tools"] = [t for t in body["tools"]
                              if not (isinstance(t, dict) and str(t.get("name", "")).startswith(tool_prefix))]
@@ -140,7 +147,7 @@ class StripLayer:
                 continue
             if isinstance(msg.get("content"), str):
                 was = msg["content"]
-                msg["content"] = self._text(was, names, tool_prefix, markers, _startup(msg, was)) if was.strip() else was
+                msg["content"] = self._text(was, names, tool_prefix, markers, _startup(msg, was), pairs) if was.strip() else was
                 if was.strip() and not msg["content"].strip():
                     msg["content"] = PLACEHOLDER
                 continue
@@ -148,7 +155,7 @@ class StripLayer:
             for block in rq.blocks(msg):
                 if block.get("type") == "text" and isinstance(block.get("text"), str):
                     was = block["text"]
-                    block["text"] = self._text(was, names, tool_prefix, markers, _startup(msg, was))
+                    block["text"] = self._text(was, names, tool_prefix, markers, _startup(msg, was), pairs)
                     if was.strip() and not block["text"].strip():
                         mark = mark or block.get("cache_control")
                         continue
@@ -168,8 +175,8 @@ class StripLayer:
                 msg["content"] = kept
 
     @staticmethod
-    def _text(text, names, tool_prefix, markers, startup):
-        text = _cut_hooks(text, names, markers)
+    def _text(text, names, tool_prefix, markers, startup, pairs=()):
+        text = _cut_hooks(text, names, markers, pairs)
         if not startup:  # a listing quoted in what a person or the model wrote is left as written
             return text
         text = _cut_listing(text, SKILL_MARK, names)

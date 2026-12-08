@@ -16,6 +16,7 @@ Hooks cannot be removed by a settings layer on top (hook lists from every source
 Login, plugins that stay on, MCP servers and history are not settings sources and are untouched.
 Hooks written into a repository's own `.claude/settings*.json` stay (see `leaks`).
 """
+import copy
 import filecmp
 import hashlib
 import tempfile
@@ -64,14 +65,14 @@ def folder() -> Path:
 
 
 def off_names(cfg) -> list:
-    """Short names of everything switched off: plugin names (`claude-mem`) and skill names."""
+    """Short names of everything switched off: plugin names (`example-plugin`) and skill names."""
     p = cfg["profile"]
     return sorted({x.split("@")[0] for x in p["off_plugins"]} | set(p["off_skills"]))  # the one list: adding a plugin there covers all of the profile
 
 
 def is_off_hook(hook, cfg) -> bool:
-    command = (hook.get("command", "") if isinstance(hook, dict) else "").lower()
-    return any(pattern.lower() in command for pattern in [*cfg["profile"]["off_hooks"], *off_names(cfg)])
+    target = "\n".join(str(hook.get(k) or "") for k in ("command", "url") if isinstance(hook, dict)).lower()
+    return any(pattern.lower() in target for pattern in [*cfg["profile"]["off_hooks"], *off_names(cfg)] if pattern)
 
 
 def strip_hooks(hooks, cfg):
@@ -113,7 +114,8 @@ def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
     p = cfg["profile"]
     out["enabledPlugins"] = {**out.get("enabledPlugins", {}), **{name: False for name in p["off_plugins"]}}  # false beats a project's true
     out["skillOverrides"] = {**out.get("skillOverrides", {}), **{name: "off" for name in p["off_skills"]}}
-    out["disableClaudeAiConnectors"] = True
+    if p["disable_claudeai_connectors"]:
+        out["disableClaudeAiConnectors"] = True
     if "hooks" in out:
         out["hooks"] = strip_hooks(out["hooks"], cfg)
     if cfg["memory"]["enabled"]:  # a systemMessage is shown to the person only, so the prompt bytes are untouched
@@ -122,6 +124,8 @@ def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
     if cfg["profile"]["agent_rules"]:
         rules = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmnc memory agent-rules', "timeout": 10}
         out["hooks"] = {**out.get("hooks", {}), "SubagentStart": [*out.get("hooks", {}).get("SubagentStart", []), {"hooks": [rules]}]}
+    for event, groups in p["hooks"].items():
+        out["hooks"] = {**out.get("hooks", {}), event: [*out.get("hooks", {}).get(event, []), *copy.deepcopy(groups)]}
     if md_path:  # the filtered CLAUDE.md is read from the profile folder instead: do not read the original too
         home_md = Path.home() / ".claude" / "CLAUDE.md"
         extra = [] if home_md == user_dir() / "CLAUDE.md" else [home_md.as_posix()]
@@ -138,7 +142,7 @@ def drop_sections(text: str, names) -> str:
     out, skip = [], 0
     for line in text.splitlines():
         if re.match(r"\s*<!--.*-->\s*$", line) and _names_word(names, line):
-            continue  # a marker such as <!-- logbook:start -->
+            continue  # a marker such as <!-- example:start -->
         head = re.match(r"(#+)\s+(.*)", line)
         if head:
             level = len(head.group(1))

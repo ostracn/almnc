@@ -2,6 +2,7 @@
 import copy
 import json
 import os
+import sys
 from pathlib import Path
 
 from . import migrate
@@ -28,15 +29,21 @@ DEFAULTS = {
     # What `almnc` loads Claude Code with: the user's own settings minus what is off here (see profile.py)
     "profile": {
         "enabled": True,
-        "off_plugins": ["claude-mem@thedotmack", "logbook@logbook", "pocketbook@pocketbook"],  # plugin ids switched off
-        "off_skills": ["logbook"],  # user skills switched off
+        "off_plugins": [],  # plugin ids switched off, such as "example-plugin@market"
+        "off_skills": [],  # user skills switched off
         # A user-settings hook is left out when its command contains one of these, or the name of anything in the two
         # lists above (the part of a plugin id before the @), so a new plugin under development is one line in off_plugins.
-        "off_hooks": ["getlogbook"],
+        "off_hooks": [],
         # Hook text of a plugin that is not off but whose job Almnc now does itself (a mode banner and its rules) is cut
         # from requests when its first line contains one of these (the banner's own name, such as "ZED MODE": never a
         # generic word, which would cut your own hooks too). The plugin stays installed. Empty: nothing is cut this way.
         "off_hook_text": [],
+        # Hook text between these [open, close] marker pairs is cut from requests, markers included (e.g. ["<notes>", "</notes>"]).
+        "strip_markers": [],
+        "disable_claudeai_connectors": False,  # true: sessions start with claude.ai connectors disabled
+        # Hooks only `almnc` sessions run, in Claude Code's settings format:
+        # {"SessionStart": [{"matcher": "startup", "hooks": [{"type": "command", "command": "..."}]}]}
+        "hooks": {},
         "agent_rules": True,  # a SubagentStart hook gives every sub-agent the working rules (agent_rules.md)
         "agent_rules_text": "",  # your own wording instead of the packaged rules ("" keeps them)
     },
@@ -153,8 +160,42 @@ def _file() -> dict:
         return {}
 
 
+_HOOK_NEEDS = {"command": ("command", "file"), "prompt": ("prompt",), "agent": ("prompt",), "http": ("url",),
+               "mcp_tool": ("server", "tool")}
+
+
+def _hook_ok(h) -> bool:
+    need = _HOOK_NEEDS.get(h.get("type")) if isinstance(h, dict) else None
+    if not need:
+        return False
+    given = [isinstance(h.get(k), str) and bool(h[k]) for k in need]
+    return any(given) if h["type"] == "command" else all(given)
+
+
+def _hooks_ok(value) -> bool:
+    return isinstance(value, dict) and all(
+        isinstance(event, str) and isinstance(groups, list) and all(
+            isinstance(g, dict) and isinstance(g.get("hooks"), list) and isinstance(g.get("matcher", ""), str)
+            and all(_hook_ok(h) for h in g["hooks"])
+            for g in groups)
+        for event, groups in value.items())
+
+
+def _markers_ok(value) -> bool:
+    return isinstance(value, list) and all(
+        isinstance(p, list) and len(p) == 2 and all(isinstance(s, str) and s for s in p) for p in value)
+
+
+_CHECKS = {"hooks": (_hooks_ok, "an object of events to lists of hook groups, each with an optional matcher string and a hooks list of command, prompt, agent, http or mcp_tool hooks"),
+           "strip_markers": (_markers_ok, "a list of [open, close] pairs of non-empty strings")}
+
+
 def load() -> dict:
     cfg = _merge(copy.deepcopy(DEFAULTS), _file())
+    for key, (ok, want) in _CHECKS.items():
+        if not ok(cfg["profile"][key]):
+            print(f"Almnc: profile.{key} in config.json is ignored: it must be {want}", file=sys.stderr)
+            cfg["profile"][key] = copy.deepcopy(DEFAULTS["profile"][key])
     if os.environ.get("ALMNC_UPSTREAM"):
         cfg["upstream"] = os.environ["ALMNC_UPSTREAM"]
     # ALMNC_DISABLE=skills,agents,... turns those off for one run; "all" is every name in _OFF
@@ -178,6 +219,9 @@ def set_value(dotted: str, raw: str) -> object:
         value = {"on": True, "off": False}.get(raw.lower(), raw) if isinstance(node, bool) else raw
     if type(value) is not type(node) and not (isinstance(node, (int, float)) and isinstance(value, (int, float))):
         raise TypeError(f"{dotted} expects {type(node).__name__}")
+    check = _CHECKS.get(dotted.split(".")[-1]) if dotted.startswith("profile.") else None
+    if check and not check[0](value):
+        raise TypeError(f"{dotted} must be {check[1]}")
     data = _file()
     target = data
     parts = dotted.split(".")
