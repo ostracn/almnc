@@ -552,25 +552,16 @@ DO_NOT_INSTALL (51 to 100) and 3 when the scanner is missing or failed. The
 verdict is a pattern check: a security skill that explains attacks can score
 high without doing anything harmful, so read the issues.
 
-**At every start**
+**At start**
 
-`almnc` hashes each skill folder and each installed plugin. Anything flagged
-by an earlier scan, and still unchanged, is shown in a warning block before
-Claude Code starts, with the command for the full report. It is not blocked or
-removed; that is your call. Anything new or changed is scanned by a background
-process, at most 5 per start, because one scan takes from about 15 seconds to
-several minutes. Its results show at the next start. On a machine with many
-skills the first starts work through them 5 at a time; `almnc skill audit`
-scans all of them now and prints a table (`--again` rescans everything).
-Hashing stops after 10 seconds, even part way through a folder, and what is
-left waits for the next start.
+Almnc no longer checks skills when it starts; that check belongs to almux.
+`almnc skill audit` scans every installed skill and plugin not scanned yet and
+prints a table (`--again` rescans everything).
 
-Once you have read an item's findings, `almnc skill accept NAME` stops its
-launch warning. It prints what you are accepting and needs a stored scan of the
+Once you have read an item's findings, `almnc skill accept NAME` marks it
+accepted. It prints what you are accepting and needs a stored scan of the
 item as it is now. The acceptance holds for those exact files only: any change
 brings the scan and the warning back. `almnc skill unaccept NAME` undoes it.
-Set
-`skills.scan_on_launch` to `false` to turn this off.
 
 ## Why the cache keeps working
 
@@ -676,7 +667,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `almnc lessons [clear AGENT]` | Lessons per sub-agent type, from review verdicts; `clear` drops one type's |
 | `almnc cheatsheet path` | Where your own copies of the rules go |
 | `almnc skill scan PATH\|URL` | Scan a skill or plugin (exit 0 SAFE, 1 CAUTION, 2 DO_NOT_INSTALL, 3 not scanned) |
-| `almnc skill accept NAME` | Stop the launch warning for an item at its current contents (`skill unaccept NAME` undoes it) |
+| `almnc skill accept NAME` | Mark an item's findings as read at its current contents (`skill unaccept NAME` undoes it) |
 | `almnc skill audit` | Scan installed skills and plugins not scanned yet, then a table (`--again` for all) |
 | `almnc library list` | The prompt library's current entries: id, date, uses, the request's first 70 characters. `--project NAME` filters. Also `show ID` (the entry, its fixes and its history of replaced entries) and `forget ID` (deletes the entry and the older ones it replaced) |
 | `almnc projects` | Projects seen. `projects merge FROM INTO`, `projects rename NAME NEW` |
@@ -712,7 +703,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `memory.sub_recall_chars` | `800` | Most characters of memory added to a sub-agent's first message |
 | `memory.finding_recall_lines` | `5` | Most past review and inspection findings listed in recall when the request names a file |
 | `startup.system_prefix` | `false` | Move the stable session sections to the end of the system prompt so new conversations read them from cache |
-| `skills.scan_on_launch` | `true` | Scan new or changed skills and plugins in the background at each start, and warn about flagged ones |
 | `tools.enabled` | `true` | Defer cold tool schemas |
 | `tools.cold` | six tools | Tools deferred unless called for |
 | `tools.hot` | `[]` | Tools never deferred |
