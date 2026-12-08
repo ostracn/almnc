@@ -66,6 +66,8 @@ create table if not exists layer (name text primary key, reads text not null def
 """
 TOPIC_BAR = 0.22  # cosine above which an exchange joins an existing topic
 # Apply the context window at read time so rewinding a lane can reveal still-open work.
+OLD_TABLES = {"buildnode_fts", "buildnode", "builddetail", "buildconvo", "reviewrun", "review", "moved", "attempt", "identity",
+              "layers", "roles", "records", "records_fts", "buildedit", "workedit"}  # the build layer and review tables, gone since memory version 5
 SHOWN_STATUS = f"""case when n.status = 'open' and (select count(*) from convo c2 join convo c1 on c1.id = n.convo
     where c2.project = c1.project and c2.parent = 0 and c2.started > c1.started) > {STALE_CONVOS} then 'stale'
     when n.status = 'open' and exists (
@@ -251,9 +253,8 @@ class Memory:
     """The stored conversations. `store` is the memory file (almnc.db); `state` is the per-conversation decisions file
     (state.db) beside it, opened here when not given. The two never share a transaction or a lock."""
 
-    def __init__(self, store, state=None, cfg=None):
+    def __init__(self, store, state=None):
         self.store = store
-        self.cfg = cfg or {}
         self.state = state or State(store.path.with_name(STATE_FILE), legacy=store.path)
         with store.lock:
             store.db.executescript(SCHEMA)
@@ -313,40 +314,46 @@ class Memory:
         self.stamps = None  # while importing: the time of each exchange, so stored dates are the transcript's
         with store.lock:
             if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 4:
-                    store.run("insert or replace into meta values ('memory_version', '4')")
-            if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 5:
-                have = {r[0] for r in store.run("select name from sqlite_master")}
-                if "buildconvo" in have:  # sub-agent work in the old build tables goes back into the main tree
-                    for bc in store.run("select * from buildconvo"):
-                        if store.run("select 1 from convo where lane = ?", (bc["lane"],)):
-                            continue
-                        cur = store.db.execute("insert into convo (lane, session, project, title, started, updated, turns, parent, agent_type) "
-                                               "values (?,?,?,?,?,?,?,?,?)", (bc["lane"], bc["session"], bc["project"], bc["title"], bc["started"],
-                                               bc["updated"], bc["turns"], bc["lead"], bc["agent_type"]))
-                        for bn in store.run("select * from buildnode where convo = ?", (bc["id"],)):
-                            c2 = store.db.execute("insert into node (convo, project, parent, kind, seq, ts, title, text, mark) values (?,?,?,?,?,?,?,?,?)",
-                                                  (cur.lastrowid, bn["project"], None, "leaf", bn["seq"], bn["ts"], bn["title"], bn["text"], bn["mark"]))
-                            store.db.execute("insert into node_fts (rowid, title, text) values (?, ?, ?)", (c2.lastrowid, bn["title"], bn["text"]))
-                            if "builddetail" in have:
-                                for bd in store.run("select text, search from builddetail where node = ?", (bn["id"],)):
-                                    store.db.execute("insert or replace into detail (node, text) values (?, ?)", (c2.lastrowid, bd["text"]))
-                                    store.db.execute("insert into detail_fts (rowid, text) values (?, ?)", (c2.lastrowid, bd["search"]))
-                for table in ("buildnode_fts", "buildnode", "builddetail", "buildconvo", "reviewrun", "review", "moved", "attempt", "identity",
-                              "layers", "roles", "records", "records_fts", "buildedit", "workedit"):
-                    store.run(f"drop table if exists {table}")
-                for view in ("attempts", "reviews"):
-                    store.run(f"drop view if exists {view}")
-                store.run("insert or replace into meta values ('memory_version', '5')")
-        with store.lock:
-            if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 6:
-                with store.db:
+                store.run("insert or replace into meta values ('memory_version', '4')")
+            old = {r[0] for r in store.run("select name from sqlite_master")} & OLD_TABLES
+            if old or int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 6:
+                with store.db:  # one transaction: a failure part way loses nothing and the next start repeats the whole step
                     store.run("begin immediate")
+                    if "buildconvo" in old and "buildnode" in old:  # sub-agent work in the old build tables goes back into the main tree
+                        self._move_build(old)
+                    for table in sorted(old):
+                        store.run(f"drop table if exists {table}")
+                    for view in ("attempts", "reviews"):
+                        store.run(f"drop view if exists {view}")
                     for row in store.run("select id, agent_type from convo where parent != 0"):
                         store.run("update convo set agent_type = ? where id = ?", (layer_name(row["agent_type"]), row["id"]))
                     store.run("update convo set agent_type = ? where parent = 0", (OWNER,))
+                    store.run("update node set status = 'done' where status in ('open', 'decision') "
+                              "and convo in (select id from convo where parent != 0)")
                     store.run("insert or ignore into layer (name, reads, source) select distinct agent_type, '', 'auto' from convo where parent != 0")
                     store.run("insert or replace into meta values ('memory_version', '6')")
         self._retitle()
+
+    def _move_build(self, have):
+        store = self.store
+        for bc in store.run("select * from buildconvo"):
+            found = store.run("select id from convo where lane = ?", (bc["lane"],))
+            if found:
+                cid = found[0]["id"]
+                store.run("update convo set turns = max(turns, ?) where id = ?", (bc["turns"], cid))
+            else:
+                cid = store.db.execute("insert into convo (lane, session, project, title, started, updated, turns, parent, agent_type) "
+                                       "values (?,?,?,?,?,?,?,?,?)", (bc["lane"], bc["session"], bc["project"], bc["title"], bc["started"],
+                                       bc["updated"], bc["turns"], bc["lead"], layer_name(bc["agent_type"]))).lastrowid
+            for bn in store.run("select * from buildnode where convo = ? and seq not in (select seq from node where convo = ? and kind = 'leaf')",
+                                (bc["id"], cid)):
+                node = store.db.execute("insert into node (convo, project, parent, kind, seq, ts, title, text, mark) values (?,?,?,?,?,?,?,?,?)",
+                                        (cid, bn["project"], None, "leaf", bn["seq"], bn["ts"], bn["title"], bn["text"], bn["mark"])).lastrowid
+                store.db.execute("insert into node_fts (rowid, title, text) values (?, ?, ?)", (node, bn["title"], bn["text"]))
+                if "builddetail" in have:
+                    for bd in store.run("select text, search from builddetail where node = ?", (bn["id"],)):
+                        store.db.execute("insert or replace into detail (node, text) values (?, ?)", (node, bd["text"]))
+                        store.db.execute("insert into detail_fts (rowid, text) values (?, ?)", (node, bd["search"]))
 
     # ---- writing -------------------------------------------------------------
 
@@ -627,7 +634,7 @@ class Memory:
             self._drop_nodes([r["id"] for r in old])
             leaf, topic = self._store_leaf(rows[0], rows[0]["project"], seq, record, group, texts)
             # open, and never offered to the summary model (it would be replaced before the summary came back)
-            self.store.run("update node set status = 'open', tries = 99 where id = ?", (leaf,))
+            self.store.run("update node set status = ?, tries = 99 where id = ?", (self._finished(rows[0]["id"], False, "open"), leaf))
             for node in {topic} | {r["parent"] for r in old}:
                 self._refresh_topic(node)
             self.state.put(f"partial:{lane}", {"seq": seq, "size": size})

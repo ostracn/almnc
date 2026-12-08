@@ -128,7 +128,12 @@ def rename_agent_prefix(memory) -> None:
                 old = new
             state.put(new_key, old)
             state.run("delete from state where key = ?", (old_key,))
-    memory.store.run("update convo set agent_type = 'almnc:' || substr(agent_type, 9) where agent_type like 'almanac:%'")
+    with memory.store.lock, memory.store.db:
+        memory.store.run("begin immediate")
+        memory.store.run("update convo set agent_type = 'almnc:' || substr(agent_type, 9) where agent_type like 'almanac:%'")
+        memory.store.run("insert or ignore into layer (name, reads, source) select 'almnc:' || substr(name, 9), reads, source from layer where name like 'almanac:%'")
+        memory.store.run("delete from layer where name like 'almanac:%'")
+        memory.store.run("update layer set reads = replace(reads, 'almanac:', 'almnc:') where reads like '%almanac:%'")
 
 
 PLAYBOOK_PREFIXES = ("playbook:", "playbooknudge:", "playbookskip:", "playbookoffer:", "playbookroute:",

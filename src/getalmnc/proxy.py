@@ -502,7 +502,7 @@ def build_layers(cfg):
 
     cfg = cfg or config.load()
     store = Store(config.home() / "almnc.db")
-    memory = Memory(store, cfg=cfg)  # opens state.db beside it
+    memory = Memory(store)  # opens state.db beside it
     migrate.rename_agent_prefix(memory)
     dropped = migrate.drop_playbooks(memory, config.home())
     if dropped:

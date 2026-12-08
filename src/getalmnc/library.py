@@ -95,9 +95,11 @@ def setup(store):
         have = {r["name"] for r in store.run("pragma table_info(library)")}
         for column, ddl in (("tools", "text not null default '[]'"), ("calls", "integer not null default 0")):
             if column not in have:  # a store written before every exchange was kept
-                store.run(f"alter table library add column {column} {ddl}")
-                if column == "calls":  # the entries it holds were written at the old minimum: they stay shown
-                    store.run("update library set calls = max(5, json_array_length(route))")
+                with store.db:
+                    store.run("begin immediate")
+                    store.run(f"alter table library add column {column} {ddl}")
+                    if column == "calls":  # the entries it holds were written at the old minimum: they stay shown
+                        store.run("update library set calls = max(5, json_array_length(route))")
         if not store.run("select 1 from library_fts limit 1") and store.run("select 1 from library where superseded_by = 0 and prompt != '' limit 1"):
             store.run("insert into library_fts (rowid, prompt, route) select id, prompt, route from library where superseded_by = 0 and prompt != ''")
         _carry_usage(store)
