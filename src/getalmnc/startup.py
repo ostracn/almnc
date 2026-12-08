@@ -7,7 +7,6 @@ still be invoked by name, and a deferred tool is loaded by the client's own tool
 search, which the API expands from the request's tool list.
 """
 import re
-import sys
 import time
 
 from . import request as rq
@@ -411,12 +410,7 @@ class ToolsLayer:
 
 FORCE_NOTE = ("\n\nAlmnc: subagent_type is required and must be one of the listed specialist agents; "
               "pick the one whose job fits the task.")
-SPAWN_RULE = ("**Do not spawn agents unless the user asks.** Each spawn starts cold and re-derives context you already have "
-              "— it's the expensive path on this plan. A task with \"multiple angles,\" \"thorough,\" or several parts is not a "
-              "request to spawn; handle it inline with your own tools. Only use this tool when the user explicitly says to use a "
-              "subagent, or names one of the available agent types. This does not cover the `web-fetch` agent type where it is "
-              "listed and you have no WebFetch tool of your own: it stands in for that tool, so calling it to read a page is "
-              "ordinary tool use.")
+SPAWN_RULE = re.compile(r"\*\*Do not spawn agents unless the user asks\.\*\*[^\n]*")
 
 
 class ForceAgentsLayer:
@@ -454,31 +448,17 @@ class ForceAgentsLayer:
             if not (isinstance(t, dict) and t.get("name") in ("Agent", "Task")):
                 continue
             desc = t.get("description")
-            if not isinstance(desc, str) or SPAWN_RULE not in desc:
+            found = SPAWN_RULE.search(desc) if isinstance(desc, str) else None
+            if not found:
                 ctx.stats.setdefault("strip_spawn_rule", 0)
-                ForceAgentsLayer._warn_miss(ctx)
                 continue
-            if SPAWN_RULE + "\n\n" in desc:
-                new = desc.replace(SPAWN_RULE + "\n\n", "", 1)
-            elif "\n\n" + SPAWN_RULE in desc:
-                new = desc.replace("\n\n" + SPAWN_RULE, "", 1)
-            else:
-                new = desc.replace(SPAWN_RULE, "", 1)
-            t["description"] = new
+            start, end = found.span()
+            if desc[end:end + 2] == "\n\n":
+                end += 2
+            elif desc[max(start - 2, 0):start] == "\n\n":
+                start -= 2
+            t["description"] = desc[:start] + desc[end:]
             ctx.stats["strip_spawn_rule"] = 1
-
-    _warned = False
-
-    @classmethod
-    def _warn_miss(cls, ctx):
-        if cls._warned:
-            return
-        cls._warned = True
-        msg = "almnc: strip_spawn_rule found no spawn-rule paragraph in the Agent tool; Claude Code may have reworded it"
-        print(msg, file=sys.stderr)
-        log = getattr(getattr(ctx, "proxy", None), "log", None)
-        if log is not None:
-            log.write({"ts": time.time(), "kind": "warn", "where": "strip_spawn_rule", "error": msg})
 
     @staticmethod
     def _allowed(body, cfg, tool) -> list:

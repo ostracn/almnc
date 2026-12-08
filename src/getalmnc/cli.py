@@ -230,6 +230,9 @@ def _doctor(_rest):
         check("upstream", True, cfg["upstream"] + (f" (CONNECT through {hop.label} works)" if hop else ""))
     except OSError as exc:
         check("upstream", False, f"{cfg['upstream']} is unreachable: {exc}")
+    if report.spawn_rule_stale(_log().tail(), cfg):
+        print("  note strip_spawn_rule: on, but no recent request had the spawn-rule paragraph in its Agent tool "
+              "(Claude Code 2.1.339 and later do not send it), so the rewrite does nothing")
     print_tree(cfg)
     return 0 if ok else 1
 

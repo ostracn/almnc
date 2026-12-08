@@ -613,6 +613,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `skills.skill_window` | `3` | A skill stays in the listing only if one of the last this-many conversations of the same kind used it; `0` lists every skill |
 | `skills.on_demand` | `[]` | Skill names or plugin prefixes (`"interfaces:"`) never listed and never counted as used; they show in full when a message matches |
 | `startup.agent_chars` | `160` | Characters kept for a listed agent type (`0` leaves the agent list alone) |
+| `startup.strip_spawn_rule` | `false` | Cuts "Do not spawn agents unless the user asks" from the Agent tool description. Claude Code sends that paragraph only on some plans, so it is opt-in; with it on, `almnc doctor` notes when no recent request had it |
 | `startup.sub_skill_chars` | `0` | Description characters kept per listed skill in a sub-agent thread (`0`: names only; the full text shows on a match) |
 | `startup.sub_cold` | `["Agent", "Task"]` | Tools also deferred in sub-agent threads |
 | `startup.sub_ttl` | `"1h"` | Cache life of a sub-agent's tools and system prompt (`""` keeps the client's 5 minutes) |

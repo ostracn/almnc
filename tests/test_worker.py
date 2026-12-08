@@ -16,7 +16,9 @@ import golden_rewrite  # noqa: E402  (sets ALMNC_HOME for this process; the chil
 
 class WorkerTest(unittest.TestCase):
     def setUp(self):
-        env = dict(os.environ, PYTHONUTF8="0", PYTHONIOENCODING="cp1252", ALMNC_HOME=tempfile.mkdtemp(prefix="almnc-worker-"), PYTHONPATH=str(HERE.parent / "src"))
+        home = tempfile.mkdtemp(prefix="almnc-worker-")
+        Path(home, "config.json").write_text('{"startup": {"strip_spawn_rule": true}}', encoding="utf-8")
+        env = dict(os.environ, PYTHONUTF8="0", PYTHONIOENCODING="cp1252", ALMNC_HOME=home, PYTHONPATH=str(HERE.parent / "src"))
         self.proc = subprocess.Popen([sys.executable, "-m", "getalmnc", "worker"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, env=env, text=True, encoding="utf-8")
         self.n = 0

@@ -1,4 +1,24 @@
 {
+ "agent_with_spawn_rule": {
+  "bytes": 645,
+  "changed": true,
+  "lane": "522470392a4daa0a1a55",
+  "sha256": "610dcfc83466c1cea365b22d9d5248526759102536f016c7c80b930229bc4bb7",
+  "stats": {
+   "strip_spawn_rule": 1
+  },
+  "thread": "main"
+ },
+ "agent_without_spawn_rule": {
+  "bytes": 672,
+  "changed": false,
+  "lane": "522470392a4daa0a1a55",
+  "sha256": "4473abe4d55fdf399cef2cfd905636d4d8949289edab896e825aa02ea4786f31",
+  "stats": {
+   "strip_spawn_rule": 0
+  },
+  "thread": "main"
+ },
  "empty_messages": {
   "bytes": 46,
   "changed": false,
