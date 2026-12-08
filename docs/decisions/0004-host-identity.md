@@ -1,5 +1,7 @@
 # 0004: Host pane identity
 
+Status: superseded by 0005-layers-as-data.md (2026-12-08). Attempts, features and the `identity` table were removed; The `identity` table, attempt linking and verdict matching were removed; `rewrite` still copies `identity` onto the request record (`ctx.stats["identity"]`, src/getalmnc/worker.py) and saves nothing else. Kept as history.
+
 A `rewrite` call to `almnc worker` may carry `identity`, the pane that sent the request:
 
     {"role": "builder", "session": "s2", "parent": "s1", "lead": "s1", "feature": "login-pool", "attempt": 2,

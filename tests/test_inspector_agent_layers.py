@@ -215,8 +215,8 @@ class LayerComesFromTheHeaderOnly(unittest.TestCase):
                             "messages": [{"role": "user", "content": "hi"}]}
                     pipe.rewrite(json.dumps(body).encode(), ctx)
                     self.assertEqual(ctx.thread, "sub")
-                    self.assertEqual(ctx.agent_type, given)
-                    self.assertEqual(agents.layer_name(ctx.agent_type), agents.layer_name(given))
+                    self.assertEqual(ctx.agent_type, "")
+                    self.assertEqual(agents.layer_name(ctx.agent_type), "agent")
 
 
 class NoHostOrReviewLeftovers(unittest.TestCase):

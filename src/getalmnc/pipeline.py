@@ -12,7 +12,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from . import compact, config
+from . import agents, compact, config
 from . import request as rq
 from . import sse
 from . import upstream, usage
@@ -181,6 +181,9 @@ class Pipeline:
             ctx.lane = rq.lane_key(ctx.session, ctx.agent, orig["messages"])
             ctx.thread = rq.thread(ctx, orig)
             ctx.frozen_lane = rq.lane_key(ctx.session, ctx.parent, orig["messages"]) if ctx.thread == "fork" else ctx.lane
+            if ctx.thread == "sub":
+                turns = rq.human_turns(orig["messages"])
+                ctx.agent_type = agents.resolve(ctx.state, ctx.session, ctx.lane, ctx.agent_type, rq.human_text(orig["messages"][turns[0]]) if turns else "")
             ctx.cwd = rq.working_dir(orig)
             ctx.after, ctx.orig = None, orig
             before = self.seen(ctx.lane) if ctx.lane else None  # the same gap `finish` logs as `idle`
@@ -336,6 +339,11 @@ class Pipeline:
         self.count += 1
         _tell(self, "outcome", ctx, orig, status)  # a few counters under a lock: no I/O
         if reply and orig:
+            if ctx.thread == "main":
+                try:
+                    agents.note_calls(ctx.state, ctx.session, reply)
+                except Exception as exc:
+                    log_error("agents", exc, ctx, self.log)
             for layer in self.layers:
                 if hasattr(layer, "observe"):
                     self._jobs.put((layer, ctx, orig, reply))

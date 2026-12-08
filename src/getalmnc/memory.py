@@ -24,6 +24,7 @@ import zlib
 from .text import redact  # noqa: F401  (the one redaction list; other modules import it from here)
 
 from . import embed, report, semantic
+from . import agents
 from .agents import OWNER, key as layer_key, layer_name
 from . import request as rq
 from .match import STOP, tokens
@@ -1504,9 +1505,10 @@ class MemoryLayer:
             if parent:  # the note's words are kept with the parent: turning the tools off later does not change them
                 def compose():
                     tools = cfg.get("tools", True)
+                    readable = self.memory.readable(ctx.agent_type)
                     pointer = (f'<system-reminder>\nYou are a subagent of conversation {parent["id"]}; search its memory with memory_search '
                                f'{{"conversation": {parent["id"]}}} before re-deriving earlier findings.\n</system-reminder>'
-                               if tools else "")  # the note names a tool: no tool, no note
+                               if tools and (readable is None or OWNER in readable) else "")  # names a tool and a conversation: only when the agent may read it
                     recalled = self.memory.recall(parent["project"], rq.human_text(messages[rq.human_turns(messages)[0]]), ctx.lane,
                                                   cfg.get("sub_recall_chars", cfg["recall_chars"]), tools_hint=tools, agent_type=ctx.agent_type,
                                                   finding_lines=cfg.get("finding_recall_lines", 5))
@@ -1530,6 +1532,8 @@ class MemoryLayer:
     def observe(self, ctx, orig, reply):
         if not ctx.cfg["memory"]["enabled"]:
             return
+        if ctx.thread == "main":
+            agents.note_calls(ctx.state, ctx.session, reply)
         if self._sub_thread(orig, ctx):
             parent = self._parent(ctx)
             if not parent:

@@ -6,6 +6,10 @@ from pathlib import Path
 OWNER = "lead"
 DEFAULT = "agent"
 NAME_CHARS = 64
+GENERIC = {"", "custom"}
+SPAWNERS = ("Agent", "Task")
+PROMPT = 500
+CALLS = 64
 
 
 def key(name) -> str:
@@ -17,6 +21,49 @@ def layer_name(name) -> str:
     """The layer a sub-agent writes to. The owner's name and an empty one are ordinary sub-agents: they share the layer `agent`."""
     found = key(name)
     return found if found and found != OWNER else DEFAULT
+
+
+def _text(value) -> str:
+    return " ".join(str(value or "").split())[:PROMPT]
+
+
+def note_calls(state, session, reply) -> None:
+    """Remember the Agent calls in the main thread's reply (subagent_type and the start of the prompt), once per call id."""
+    if state is None or not isinstance(reply, dict):
+        return
+    new = []
+    for block in reply.get("content") or []:
+        spec = block.get("input") if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") in SPAWNERS else None
+        if isinstance(spec, dict) and key(spec.get("subagent_type")) and _text(spec.get("prompt")):
+            new.append({"id": str(block.get("id")), "type": key(spec["subagent_type"]), "prompt": _text(spec["prompt"]), "lane": ""})
+    if new:
+        state.update(f"agentcalls:{session}", lambda old: ((old or []) + [c for c in new if c["id"] not in {o["id"] for o in old or []}])[-CALLS:])
+
+
+def resolve(state, session, lane, header, first_text) -> str:
+    """The agent type of a sub-agent request. A specific header is authoritative. A generic one ('custom' or empty, which
+    Claude Code sends for every agent defined by the user, a project or a plugin) takes the subagent_type of the main
+    thread's own Agent call whose prompt is this agent's first message, once per call; "" when no single call matches."""
+    if key(header) not in GENERIC:
+        return header
+    if state is None or not lane:
+        return ""
+    kept = state.get(f"agentname:{lane}")
+    if kept:
+        return kept
+    probe, found = _text(first_text), []
+
+    def claim(old):
+        free = [c for c in old or [] if not c["lane"] and c["prompt"] == probe]
+        if free and len({c["type"] for c in free}) == 1:
+            free[0]["lane"] = lane
+            found.append(free[0]["type"])
+        return old or []
+    if probe and state.get(f"agentcalls:{session}"):
+        state.update(f"agentcalls:{session}", claim)
+    if found:
+        state.put(f"agentname:{lane}", found[0])
+    return found[0] if found else ""
 
 
 def _name(path) -> str:
