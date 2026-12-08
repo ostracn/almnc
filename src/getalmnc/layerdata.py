@@ -4,6 +4,7 @@ Build, review and work records live here. This module is additive: nothing calls
 """
 
 import json
+import os
 import re
 import time
 
@@ -196,6 +197,112 @@ def promote(store, record_id) -> int:
             store.run("update records set status = 'passed', updated_at = ? where id = ?", (time.time(), record_id))
             store.run("commit")
             return new
+        except BaseException:
+            store.run("rollback")
+            raise
+
+
+# ---- migration from the 0.3 tables ----------------------------------------------------------------------------
+
+OLD_TABLES = ("buildconvo", "buildnode_fts", "builddetail", "buildnode", "buildedit", "workedit", "reviewrun", "review",
+              "attempt", "moved")
+
+
+def _has(store, table) -> bool:
+    return bool(store.run("select 1 from sqlite_master where name = ? and type in ('table')", (table,)))
+
+
+def backup(store):
+    import sqlite3
+    dest = str(store.path) + ".pre-0.4.0"
+    if os.path.exists(dest):
+        return dest
+    out = sqlite3.connect(dest)
+    try:
+        store.db.backup(out)
+    finally:
+        out.close()
+    return dest
+
+
+def migrate_old(store) -> dict:
+    """Copy the 0.3 attempt, build, review and work tables into records, check the counts, drop the old tables.
+    One transaction: a failed check leaves the old tables and the database as they were. Returns the counts."""
+    setup(store)
+    if not _has(store, "attempt") or store.run("select 1 from meta where key = 'layers_migrated'"):
+        return {}
+    backup(store)
+    q = lambda sql, a=(): [dict(r) for r in store.run(sql, a)]
+    with store.lock:
+        store.run("begin immediate")
+        try:
+            want = {"attempt": 0, "exchange": 0, "build_edit": 0, "work_edit": 0, "review": 0, "run": 0, "ref": 0}
+            feature = {a["id"]: a for a in q("select * from attempt")}
+            convos = {c["id"]: c for c in q("select * from buildconvo")} if _has(store, "buildconvo") else {}
+            ins = ("insert into records (id, layer, role, session, lead_session, feature, attempt, project, title, body, payload, "
+                   "status, strikes, promoted_from, created_at, updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+            for n in q("select * from buildnode order by id"):
+                c = convos.get(n["convo"], {})
+                a = feature.get(c.get("attempt"), {})
+                det = q("select text, search from builddetail where node = ?", (n["id"],))
+                pay = {"kind": "exchange", "lane": c.get("lane", ""), "seq": n["seq"], "mark": n["mark"], "convo": n["convo"],
+                       "lead": c.get("lead", 0), "agent_type": c.get("agent_type", ""),
+                       "detail": det[0]["text"] if det else n["text"], "search": det[0]["search"] if det else n["text"]}
+                store.db.execute(ins, (n["id"], "build", "builder", c.get("session", ""), c.get("session", ""), a.get("feature", ""),
+                                       c.get("attempt", 0), n["project"], n["title"], n["text"], json.dumps(pay), "open", 0, 0,
+                                       n["ts"], n["ts"]))
+                store.run("insert into records_fts (rowid, title, body) values (?,?,?)", (n["id"], n["title"], n["text"]))
+                want["exchange"] += 1
+            for a in feature.values():
+                pay = {"kind": "attempt", "branch": a["branch"], "agent_type": a["agent_type"], "told": a["told"], "try": a["try"],
+                       "lead": a["lead"]}
+                store.db.execute(ins.replace("(id, ", "(", 1).replace("values (?,", "values (", 1),
+                                 ("build", "lead", a["session"], a["session"], a["feature"], a["id"], a["project"], a["feature"][:300],
+                                  "", json.dumps(pay), a["status"], a["strikes"], 0, a["started"], a["updated"]))
+                want["attempt"] += 1
+            for tbl, layer, key in (("buildedit", "build", "build_edit"), ("workedit", "work", "work_edit")):
+                for e in q(f"select * from {tbl}"):
+                    pay = {"kind": "edit", "path": e["path"], "tool": e["tool"], "node": e["node"]}
+                    pay.update({"lead": e.get("lead", 0)} if tbl == "buildedit" else {"convo": e["convo"]})
+                    store.db.execute(ins.replace("(id, ", "(", 1).replace("values (?,", "values (", 1),
+                                     (layer, "builder", "", "", "", e["attempt"], "", e["path"][:300], "", json.dumps(pay),
+                                      "done", 0, 0, e["ts"], e["ts"]))
+                    want[key] += 1
+            for r in q("select * from review"):
+                runs = [{"command": x["command"], "exit": x["exit"], "output": x["output"]}
+                        for x in q("select * from reviewrun where review = ? order by id", (r["id"],))]
+                pay = {"kind": "review", "verdict": r["verdict"], "sha": r["sha"], "runs": runs, "lessoned": r["lessoned"],
+                       "commits": [r["sha"]] if r["sha"] else [], "tests_added": []}
+                store.db.execute(ins.replace("(id, ", "(", 1).replace("values (?,", "values (", 1),
+                                 ("review", "reviewer", "", "", "", r["attempt"], "", r["verdict"], r["findings"], json.dumps(pay),
+                                  "done", 0, 0, r["ts"], r["ts"]))
+                want["review"] += 1
+                want["run"] += len(runs)
+            for m in q("select * from moved"):
+                store.db.execute(ins.replace("(id, ", "(", 1).replace("values (?,", "values (", 1),
+                                 ("work", "", "", "", "", 0, "", "", "", json.dumps({"kind": "ref", "node": m["new"]}),
+                                  "done", 0, m["old"], time.time(), time.time()))
+                want["ref"] += 1
+            got = {
+                "attempt": q("select count(*) n from records where layer='build' and json_extract(payload,'$.kind')='attempt'")[0]["n"],
+                "exchange": q("select count(*) n from records where layer='build' and json_extract(payload,'$.kind')='exchange'")[0]["n"],
+                "build_edit": q("select count(*) n from records where layer='build' and json_extract(payload,'$.kind')='edit'")[0]["n"],
+                "work_edit": q("select count(*) n from records where layer='work' and json_extract(payload,'$.kind')='edit'")[0]["n"],
+                "review": q("select count(*) n from records where layer='review'")[0]["n"],
+                "run": sum(len(json.loads(r["payload"])["runs"]) for r in q("select payload from records where layer='review'")),
+                "ref": q("select count(*) n from records where layer='work' and json_extract(payload,'$.kind')='ref'")[0]["n"],
+            }
+            old = {"attempt": len(feature), "exchange": q("select count(*) n from buildnode")[0]["n"],
+                   "build_edit": q("select count(*) n from buildedit")[0]["n"], "work_edit": q("select count(*) n from workedit")[0]["n"],
+                   "review": q("select count(*) n from review")[0]["n"],
+                   "run": q("select count(*) n from reviewrun")[0]["n"], "ref": q("select count(*) n from moved")[0]["n"]}
+            if got != old or want != old:
+                raise LayerError(f"migration counts differ: old {old}, new {got}")
+            for t in OLD_TABLES:
+                store.run(f"drop table if exists {t}")
+            store.run("insert or replace into meta (key, value) values ('layers_migrated', ?)", (json.dumps(old),))
+            store.run("commit")
+            return old
         except BaseException:
             store.run("rollback")
             raise
