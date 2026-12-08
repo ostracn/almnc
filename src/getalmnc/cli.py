@@ -587,18 +587,16 @@ COMMANDS = {"code-mode": _code_mode, "sandbox": _sandbox, "serve": _serve, "work
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 
 
-REMOVED = {"cloud": "the cloud hand-off", "route": "model and effort routing", "skill": "the skill scanner", "pack": "pack", "playbook": "playbook",
-           "review-count": "review-count", "review-gate": "review-gate", "review-pass": "review-pass", "inspect-record": "inspect-record",
-           "inspect-fix": "inspect-fix", "inspect-merge": "inspect-merge", "inspect-result": "inspect-result", "ci-merge": "ci-merge", "red-check": "red-check"}
-
-
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] in (["-h"], ["--help"], ["help"]):
         print(USAGE)
         return 0
-    if argv and argv[0] in REMOVED:
-        print(f"almnc {argv[0]}: {REMOVED[argv[0]]} was removed", file=sys.stderr)
+    if argv[:1] == ["cloud"]:
+        print("almnc cloud: the cloud hand-off was removed", file=sys.stderr)
+        return 1
+    if argv[:1] == ["route"]:
+        print("almnc route: model and effort routing was removed", file=sys.stderr)
         return 1
     if argv[:1] == ["claude"]:
         return launcher.run(argv[1:], config.load())

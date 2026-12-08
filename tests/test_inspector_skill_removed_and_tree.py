@@ -1,4 +1,4 @@
-"""The removed `almnc skill` command never launches Claude Code, and doctor's tree says linked only when the profile holds the user's current item."""
+"""The old `almnc skill` words fall through to a Claude session, and doctor's tree says linked only when the profile holds the user's current item."""
 import contextlib
 import io
 import os
@@ -27,6 +27,7 @@ class _Isolated(unittest.TestCase):
         self.addCleanup(env.stop)
 
 
+# owner chose: removed commands are not blocked; unknown words start a session with them as the prompt
 class SkillCommandRemoved(_Isolated):
     OLD = (
         ["skill"],
@@ -38,15 +39,14 @@ class SkillCommandRemoved(_Isolated):
         ["skill", "unaccept", "some-skill"],
     )
 
-    def test_old_skill_commands_exit_nonzero_without_launching_claude(self):
+    def test_old_skill_commands_start_a_session_with_them_as_the_prompt(self):
         for argv in self.OLD:
             with self.subTest(argv=argv):
-                err = io.StringIO()
-                with mock.patch.object(launcher, "run", return_value=0) as run, contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                with mock.patch.object(launcher, "run", return_value=0) as run, contextlib.redirect_stdout(io.StringIO()):
                     code = cli.main(argv)
-                run.assert_not_called()
-                self.assertNotEqual(code, 0)
-                self.assertTrue(err.getvalue().strip())
+                run.assert_called_once()
+                self.assertEqual(run.call_args[0][0], argv)
+                self.assertEqual(code, 0)
 
 
 class TreeStateMatchesProfile(_Isolated):

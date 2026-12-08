@@ -13,25 +13,18 @@ import golden_rewrite  # noqa: E402,F401
 from getalmnc import cli, config, launcher, profile  # noqa: E402
 
 
-class RemovedCommands(unittest.TestCase):
-    def test_every_removed_command_exits_1_without_launching(self):
-        for name in cli.REMOVED:
+# owner chose: removed commands are not blocked; unknown words start a session with them as the prompt
+class RemovedCommandsFallThrough(unittest.TestCase):
+    def test_old_command_names_start_a_session(self):
+        for name in ("skill", "pack", "review-count", "inspect-record", "inspect-fix", "ci-merge", "review-gate",
+                     "red-check", "playbook", "inspect-merge", "review-pass", "inspect-result"):
             for argv in ([name], [name, "x", "--y"]):
                 with self.subTest(argv=argv):
-                    err = io.StringIO()
-                    with mock.patch.object(launcher, "run", return_value=0) as run, contextlib.redirect_stderr(err):
+                    with mock.patch.object(launcher, "run", return_value=0) as run:
                         code = cli.main(argv)
-                    run.assert_not_called()
-                    self.assertEqual(code, 1)
-                    self.assertIn(name, err.getvalue())
-
-    def test_removed_names_are_not_live_commands(self):
-        self.assertFalse(set(cli.REMOVED) & set(cli.COMMANDS))
-
-    def test_old_command_list_is_covered(self):
-        old = {"skill", "pack", "route", "review-count", "cloud", "inspect-record", "inspect-fix", "ci-merge", "review-gate",
-               "red-check", "playbook", "inspect-merge", "review-pass", "inspect-result"}
-        self.assertEqual(old - set(cli.REMOVED), set())
+                    run.assert_called_once()
+                    self.assertEqual(run.call_args[0][0], argv)
+                    self.assertEqual(code, 0)
 
 
 class TreeStates(unittest.TestCase):
