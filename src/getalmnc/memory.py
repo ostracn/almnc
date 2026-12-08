@@ -606,7 +606,8 @@ class Memory:
             self.state.put(f"partial:{lane}", {"seq": seq, "size": size})
             return True
 
-    def index(self, lane, session, project, messages, reply=None, finished=False, assign=None, stamps=None, parent=0, agent_type="") -> int:
+    def index(self, lane, session, project, messages, reply=None, finished=False, assign=None, stamps=None, parent=0, agent_type="",
+              identity=None) -> int:
         """Store the finished exchanges of a conversation. Returns how many were written.
 
         The last exchange counts as finished when `reply` ended the turn, or when the
@@ -620,7 +621,7 @@ class Memory:
             from . import layers
             if agent_type in layers.REVIEWERS:
                 return 0  # the reviewer's work is its verdict and runs, kept in the review layer by inspection.record
-            return self._index_build(lane, session, project, messages, reply, finished, parent, agent_type)
+            return self._index_build(lane, session, project, messages, reply, finished, parent, agent_type, identity)
         with self.store.lock:
             self.stamps = stamps
             try:
@@ -628,7 +629,7 @@ class Memory:
             finally:
                 self.stamps = None
 
-    def _index_build(self, lane, session, project, messages, reply, finished, parent, agent_type) -> int:
+    def _index_build(self, lane, session, project, messages, reply, finished, parent, agent_type, identity=None) -> int:
         from . import layers
         turns = rq.human_turns(messages)
         if not turns:
@@ -645,7 +646,7 @@ class Memory:
             return 0
         title = _first_line(clean(rq.human_text(messages[turns[0]])))
         with self.store.lock:
-            return layers.record(self, lane, session, project, title, parent, agent_type, exchanges)
+            return layers.record(self, lane, session, project, title, parent, agent_type, exchanges, identity)
 
     def _index(self, lane, session, project, messages, reply, finished, assign, parent=0, agent_type="") -> int:
         turns = rq.human_turns(messages)
@@ -1557,7 +1558,8 @@ class MemoryLayer:
             handed = self._handback(reply)
             if parent and (handed or reply.get("stop_reason") not in ("tool_use", None)):  # filed when it has answered; nothing is stored while it works
                 reply = handed or reply
-                self.memory.index(ctx.lane, ctx.session, parent["project"], orig["messages"], reply, parent=parent["id"], agent_type=ctx.agent_type[:40])
+                self.memory.index(ctx.lane, ctx.session, parent["project"], orig["messages"], reply, parent=parent["id"], agent_type=ctx.agent_type[:40],
+                                  identity=getattr(ctx, "identity", None))
                 from . import library
                 library.observe(self.memory, ctx, orig["messages"], reply)  # the row only feeds usage counts: no search shows it
                 self.memory.embed_pending()
@@ -1570,7 +1572,7 @@ class MemoryLayer:
         if own:  # the lead's own edits are unproven too, until a review passes them
             from . import layers
             layers.record_lead_edits(self.memory.store, ctx.session, ctx.project, own["id"],
-                                     [{"role": "assistant", "content": reply.get("content") or []}])
+                                     [{"role": "assistant", "content": reply.get("content") or []}], getattr(ctx, "identity", None))
         if reply.get("stop_reason") == "tool_use":  # a long turn: keep what it has done so far searchable
             self.memory.index_partial(ctx.lane, ctx.project, orig["messages"], reply)
         from . import library

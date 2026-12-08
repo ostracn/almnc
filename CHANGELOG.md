@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Version 0.3.1. Fixed git through the HTTPS proxy: the 407 on CONNECT now carries `Proxy-Authenticate: Basic realm="almnc"` and `Connection: close`, so git (libcurl) retries with the session credentials instead of failing with "CONNECT tunnel failed, response 407". curl and gh were not affected.
+- `almnc worker` reads the optional `identity` on `rewrite` (role, session, lead, feature, attempt, project, config home). It is kept on the request record and in a new `identity` table. A child pane's edits and build records link to the lead's feature and attempt (new `attempt.try` column), and an inspector verdict from a session with an identity matches open attempts by feature and attempt. Without `identity` nothing changes. See docs/decisions/0004-host-identity.md.
 - Removed model/effort routing: `routing.py`, the `routing.*` settings (old keys in config.json are ignored), `ALMNC_DISABLE=routing`, the routing status and report lines. `almnc route` now prints that it was removed and exits 1. A role's model and effort live in almux role settings. The helpers the library and statuses shared (`handwritten`, `person_text`, `CONTINUE` and the like) moved to `status.py`.
 - Removed the cloud hand-off (`almnc cloud`, `cloud.*`). Old `cloud` keys in config.json are ignored.
 - Published on PyPI as `almnc` (was `getalmnc`, never published): `pip install almnc`. A `v*` tag now also uploads to PyPI by trusted publishing. Version 0.3.0. Run `pip uninstall getalmnc` before installing `almnc`: both own the same files.
