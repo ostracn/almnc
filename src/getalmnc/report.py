@@ -150,6 +150,14 @@ def render_errors(records) -> str:
                      f"{'  agent ' + r['agent'] if r.get('agent') else ''}  {r.get('error', '')}" for r in records)
 
 
+def spawn_rule_stale(records, cfg, sample=20) -> bool:
+    """True when the spawn-rule rewrite is on and each of the last `sample` requests that carried an Agent tool left it unmatched."""
+    if not cfg["startup"].get("strip_spawn_rule"):
+        return False
+    seen = [r["strip_spawn_rule"] for r in records if r.get("kind") == "messages" and "strip_spawn_rule" in r][-sample:]
+    return len(seen) >= 5 and not any(seen)
+
+
 def error_line(log) -> str:
     """One status line for the last 24 hours' errors, or "" when there were none."""
     found = recent_errors(log, limit=10 ** 9)

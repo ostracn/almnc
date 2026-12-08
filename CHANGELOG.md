@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `startup.strip_spawn_rule` now matches the "Do not spawn agents unless the user asks" paragraph by its bold lead, with or without the `web-fetch` sentence. Claude Code sends that paragraph only on some plans (a non-pro capture had none), so the option now defaults to off; set it to `true` to cut it. The per-start stderr warning is gone; `almnc doctor` notes, with the option on, when the last 20 requests with an Agent tool all missed.
+
 - Neutral profile defaults: `profile.off_plugins`, `off_skills` and `off_hooks` now ship empty (they named the author's own plugins), and `disableClaudeAiConnectors` is no longer forced: set `profile.disable_claudeai_connectors` to `true` for it. New `profile.hooks` adds hooks only `almnc` sessions run, and `profile.strip_markers` (`[open, close]` pairs) replaces the built-in hook-text marker. To keep the old behaviour, put the old lists in config.json.
 
 - Removed the per-request cheatsheet (`almnc cheatsheet`, `cheatsheet.mode`), the lean rules (`startup.lean_*`) and lessons (`almnc lessons`, `lessons.*`; old `lesson:*` state is left unread). The lead and skills rules now sit in the profile CLAUDE.md. Sub-agents get the agent rules and a handover note from a `SubagentStart` hook (`profile.agent_rules`, `profile.agent_rules_text`). Model families are also read from the `model:` lines of your agent files.

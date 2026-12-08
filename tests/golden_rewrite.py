@@ -18,6 +18,12 @@ sys.path.insert(0, str(HERE.parent / "src"))
 from getalmnc import config  # noqa: E402
 
 
+SPAWN_PARAGRAPH = ("**Do not spawn agents unless the user asks.** Each spawn starts cold and re-derives context you already have "
+                   "— it's the expensive path on this plan. A task with \"multiple angles,\" \"thorough,\" or several parts is not a "
+                   "request to spawn; handle it inline with your own tools. Only use this tool when the user explicitly says to use a "
+                   "subagent, or names one of the available agent types.")
+
+
 def bodies():
     big = "x " * 3000
     tools = [{"name": n, "description": "d " * 20, "input_schema": {"type": "object", "properties": {}}}
@@ -32,6 +38,10 @@ def bodies():
     yield "main_first", {"model": "claude-sonnet-4-5", "system": system, "tools": tools, "messages": msgs[:1], "max_tokens": 1024}
     yield "title_no_tools", {"model": "claude-haiku-4-5", "system": "title", "messages": msgs[:1], "max_tokens": 64}
     yield "string_system", {"model": "claude-opus-4-5", "system": "plain", "tools": tools, "messages": msgs[:3], "max_tokens": 8}
+    for name, desc in (("agent_with_spawn_rule", "Launch a new agent.\n\n" + SPAWN_PARAGRAPH + "\n\nUsage notes."),
+                       ("agent_without_spawn_rule", "Launch a new agent.\n\nUsage notes.")):
+        agent = [{"name": "Agent", "description": desc, "input_schema": {"type": "object", "properties": {}}}]
+        yield name, {"model": "claude-sonnet-4-5", "system": system, "tools": agent, "messages": msgs[:1], "max_tokens": 1024}
     yield "empty_messages", {"model": "claude-sonnet-4-5", "messages": []}
 
 
@@ -39,6 +49,7 @@ def run():
     from getalmnc import proxy
     cfg = config.load()
     cfg["upstream"] = "http://127.0.0.1:9"
+    cfg["startup"]["strip_spawn_rule"] = True
     p = proxy.build(cfg)
     out = {}
     for name, body in bodies():

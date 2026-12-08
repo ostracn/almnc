@@ -50,7 +50,7 @@ DEFAULTS = {
     "startup": {
         "agent_chars": 160,  # characters of description kept for a listed agent type (enough to tell when to use it); 0 leaves the agent listing alone
         "force_agents": True,  # the sub-agent tool accepts only the listed specialist agent types (startup.ForceAgentsLayer)
-        "strip_spawn_rule": True,
+        "strip_spawn_rule": False,  # opt-in: cuts the spawn-rule paragraph some plans send in the Agent description
         "force_agents_skip": ["general-purpose", "claude"],  # agent types it may not pick: the generic ones
         "sub_skill_chars": 0,  # description characters kept per listed skill in a sub-agent thread (0: names only; the full text shows on a match)
         "sub_cold": ["Agent", "Task"],  # tools also deferred in sub-agent threads (none of 5,000 logged sub-agent requests spawned one)
