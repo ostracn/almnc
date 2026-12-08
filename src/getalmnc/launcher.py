@@ -60,7 +60,7 @@ def with_memory_tools(args, cfg):
         os.replace(draft, path)
     except OSError:
         return args
-    return ["--mcp-config", str(path), *args]
+    return [f"--mcp-config={path}", *args]
 
 
 def with_profile(args, cfg):

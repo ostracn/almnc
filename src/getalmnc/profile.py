@@ -341,7 +341,7 @@ def prepare(cfg, args, cwd=None):
         trust(mine)
     except (OSError, ValueError) as exc:  # unreadable or odd state: Claude Code just asks, as before
         notes.append(f"could not mark {mine} trusted ({exc}); Claude Code will ask about it")
-    # --add-dir takes every value up to the next flag, so it must not be the last one before the user's own arguments
-    flags = ["--add-dir", str(mine), "--setting-sources", "project,local", "--settings", str(mine / "settings.json")]
+    # --add-dir and --mcp-config take every value up to the next flag, so they are given as --flag=value and cannot swallow the user's own words
+    flags = [f"--add-dir={mine}", "--setting-sources", "project,local", "--settings", str(mine / "settings.json")]
     notes += [f"{path} runs a hook this profile leaves out; it will still run here" for path in leaks(cwd or os.getcwd(), cfg)]
     return flags, notes
