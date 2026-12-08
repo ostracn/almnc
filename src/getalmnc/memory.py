@@ -929,12 +929,12 @@ class Memory:
         own = self.convo_of(lane)
         if not own or family(main.get("answered") or "") != "opus":
             return ""
-        pending = [dict(r) for r in self.store.run("select id from convo where parent = ? and review = 'pending'", (own["id"],))]
+        pending = [dict(r) for r in self.store.run("select id, title from convo where parent = ? and review = 'pending'", (own["id"],))]
         held = self.state.get(f"gateheld:{lane}") or 0
         if not pending or held >= holds:
             return ""
         self.state.put(f"gateheld:{lane}", held + 1)
-        names = "; ".join(f"{a['id']}: {a['feature'][:60]}" for a in pending)
+        names = "; ".join(f"{a['id']}: {a['title'][:60]}" for a in pending)
         return (f"Sub-agent work in this conversation is unproven ({names}). It stays out of memory until the inspector "
                 "runs it and passes its commit: commit it on a branch and ask the inspector before you finish.")
 
