@@ -78,7 +78,10 @@ class Worker:
                 ctx.identity = ctx.stats["identity"] = ident
                 if self.pipeline.memory_store is not None:
                     from . import layers
-                    layers.remember(self.pipeline.memory_store, ident)
+                    try:
+                        layers.remember(self.pipeline.memory_store, ident)
+                    except Exception:
+                        pass
             if msg.get("request_id"):
                 ctx.stats["host_request_id"] = str(msg["request_id"])[:64]
         if refusal:
@@ -99,10 +102,18 @@ class Worker:
         return {"ok": True, "hints": {}}
 
 
+def _encodable(s):
+    try:
+        s.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def identity(raw):
     if not isinstance(raw, dict) or not isinstance(raw.get("session"), str) or not raw["session"]:
         return None
-    out = {k: str(raw[k])[:200] for k in IDENTITY if isinstance(raw.get(k), str) and raw[k]}
+    out = {k: str(raw[k])[:200] for k in IDENTITY if isinstance(raw.get(k), str) and raw[k] and _encodable(raw[k])}
     if type(raw.get("attempt")) is int and 0 < raw["attempt"] <= 999_999_999:
         out["attempt"] = raw["attempt"]
     return out

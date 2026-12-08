@@ -95,9 +95,13 @@ def is_build(node_id) -> bool:
 
 def remember(store, ident):
     """Keep a host pane's identity, so a verdict filed from that session keys on its feature and attempt."""
-    store.run("insert or replace into identity (session, lead, feature, try, role, ts) values (?,?,?,?,?,?)",
-              (ident["session"], ident.get("lead") or "", ident.get("feature") or "", ident.get("attempt") or 0,
-               ident.get("role") or "", time.time()))
+    store.db.execute("pragma busy_timeout=0")
+    try:
+        store.run("insert or replace into identity (session, lead, feature, try, role, ts) values (?,?,?,?,?,?)",
+                  (ident["session"], ident.get("lead") or "", ident.get("feature") or "", ident.get("attempt") or 1,
+                  ident.get("role") or "", time.time()))
+    finally:
+        store.db.execute("pragma busy_timeout=5000")
 
 
 def _linked(ident):
