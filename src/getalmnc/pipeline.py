@@ -181,10 +181,10 @@ class Pipeline:
             ctx.lane = rq.lane_key(ctx.session, ctx.agent, orig["messages"])
             ctx.thread = rq.thread(ctx, orig)
             ctx.frozen_lane = rq.lane_key(ctx.session, ctx.parent, orig["messages"]) if ctx.thread == "fork" else ctx.lane
+            ctx.cwd = rq.working_dir(orig)
             if ctx.thread == "sub":
                 turns = rq.human_turns(orig["messages"])
-                ctx.agent_type = agents.resolve(ctx.state, ctx.session, ctx.lane, ctx.agent_type, rq.human_text(orig["messages"][turns[0]]) if turns else "")
-            ctx.cwd = rq.working_dir(orig)
+                ctx.agent_type = agents.resolve(ctx.state, ctx.session, ctx.agent or ctx.lane, ctx.agent_type, rq.human_text(orig["messages"][turns[0]]) if turns else "", orig.get("system"), ctx.cwd)
             ctx.after, ctx.orig = None, orig
             before = self.seen(ctx.lane) if ctx.lane else None  # the same gap `finish` logs as `idle`
             ctx.cold = ctx.hint_cold if ctx.hint_cold is not None else (
