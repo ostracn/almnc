@@ -141,8 +141,11 @@ def write(store, role, layer, *, session="", lead_session="", feature="", attemp
     missing = [e for e in spec["evidence"] if e not in payload]
     if missing:
         raise LayerError(f"layer {layer} needs evidence: {', '.join(missing)}")
-    if spec["name"] in ("build", "work") and attempt < 1 and not system:
+    if (spec["evidence"] or spec["name"] in ("build", "work")) and attempt < 1 and not system:
         raise LayerError(f"layer {layer} needs an attempt")
+    if isinstance(payload.get("runs"), list):  # invariant 8: run output is capped here, whatever the caller
+        payload["runs"] = [dict(r, output=str(r["output"])[-4000:]) if isinstance(r, dict) and "output" in r else r
+                           for r in payload["runs"]]
     now = time.time()
     with store.lock:
         if request_id:
@@ -250,13 +253,24 @@ def migrate_old(store) -> dict:
     """Copy the 0.3 attempt, build, review and work tables into records, check the counts, drop the old tables.
     One transaction: a failed check leaves the old tables and the database as they were. Returns the counts."""
     setup(store)
-    if not _has(store, "attempt") or store.run("select 1 from meta where key = 'layers_migrated'"):
+    if not _has(store, "attempt"):  # old tables that reappear (a 0.3 run after a downgrade) are migrated again
         return {}
     backup(store)
     q = lambda sql, a=(): [dict(r) for r in store.run(sql, a)]
     with store.lock:
         store.run("begin immediate")
         try:
+            def counts():
+                return {
+                    "attempt": q("select count(*) n from records where layer='build' and json_extract(payload,'$.kind')='attempt'")[0]["n"],
+                    "exchange": q("select count(*) n from records where layer='build' and json_extract(payload,'$.kind')='exchange'")[0]["n"],
+                    "build_edit": q("select count(*) n from records where layer='build' and json_extract(payload,'$.kind')='edit'")[0]["n"],
+                    "work_edit": q("select count(*) n from records where layer='work' and json_extract(payload,'$.kind')='edit'")[0]["n"],
+                    "review": q("select count(*) n from records where layer='review'")[0]["n"],
+                    "run": sum(len(json.loads(r["payload"])["runs"]) for r in q("select payload from records where layer='review'")),
+                    "ref": q("select count(*) n from records where layer='work' and json_extract(payload,'$.kind')='ref'")[0]["n"],
+                    }
+            before = counts()
             want = {"attempt": 0, "exchange": 0, "build_edit": 0, "work_edit": 0, "review": 0, "run": 0, "ref": 0}
             feature = {a["id"]: a for a in q("select * from attempt")}
             convos = {c["id"]: c for c in q("select * from buildconvo")} if _has(store, "buildconvo") else {}
@@ -304,19 +318,11 @@ def migrate_old(store) -> dict:
                                  ("work", "", "", "", "", 0, "", "", "", json.dumps({"kind": "ref", "node": m["new"]}),
                                   "done", 0, m["old"], time.time(), time.time()))
                 want["ref"] += 1
-            got = {
-                "attempt": q("select count(*) n from records where layer='build' and json_extract(payload,'$.kind')='attempt'")[0]["n"],
-                "exchange": q("select count(*) n from records where layer='build' and json_extract(payload,'$.kind')='exchange'")[0]["n"],
-                "build_edit": q("select count(*) n from records where layer='build' and json_extract(payload,'$.kind')='edit'")[0]["n"],
-                "work_edit": q("select count(*) n from records where layer='work' and json_extract(payload,'$.kind')='edit'")[0]["n"],
-                "review": q("select count(*) n from records where layer='review'")[0]["n"],
-                "run": sum(len(json.loads(r["payload"])["runs"]) for r in q("select payload from records where layer='review'")),
-                "ref": q("select count(*) n from records where layer='work' and json_extract(payload,'$.kind')='ref'")[0]["n"],
-            }
             old = {"attempt": len(feature), "exchange": q("select count(*) n from buildnode")[0]["n"],
                    "build_edit": q("select count(*) n from buildedit")[0]["n"], "work_edit": q("select count(*) n from workedit")[0]["n"],
                    "review": q("select count(*) n from review")[0]["n"],
                    "run": q("select count(*) n from reviewrun")[0]["n"], "ref": q("select count(*) n from moved")[0]["n"]}
+            got = {k: v - before[k] for k, v in counts().items()}
             if got != old or want != old:
                 raise LayerError(f"migration counts differ: old {old}, new {got}")
             for t in OLD_TABLES:

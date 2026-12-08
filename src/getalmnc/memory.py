@@ -1339,7 +1339,7 @@ class Memory:
             self.store.run("insert into node_fts(node_fts) values ('optimize')")
             self.store.run("insert into detail_fts(detail_fts) values ('optimize')")
             self.store.run("insert into fact_fts(fact_fts) values ('optimize')")
-            self.store.run("insert into buildnode_fts(buildnode_fts) values ('optimize')")
+            self.store.run("insert into records_fts(records_fts) values ('optimize')")
             self.store.run("pragma wal_checkpoint(TRUNCATE)")
             self.state.run("pragma wal_checkpoint(TRUNCATE)")  # state.db holds copies of the same text (stubs, recall notes)
         except Exception:  # a locked or busy file is cleaned by the next merge; the rows themselves are gone
