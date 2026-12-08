@@ -2,14 +2,12 @@
 
 The one plugin kept in this package, `almnc` (its skills and the inspector), is loaded into every session with
 `--plugin-dir` (turn it off, with your own bundle, by `almnc config set bundle.enabled false`).
-To install additional skills, use
-`almnc skill add --bundle`, and they are kept in `<almnc home>/bundle/`, each
-with a row in that folder's own `SOURCES.md`.
+Skills you adopt with `almux adopt` are not kept here.
 
 | Folder | From | Commit | Licence | Changed |
 |---|---|---|---|---|
-| `almnc` | written here | n/a | MIT | the `adopt` skill and the manifest |
-| `almnc/skills/find-skills` | github.com/vercel-labs/skills (`skills/find-skills`) | 57217cf8 | MIT (its `LICENSE` kept beside it) | description leads with what it does; installs go through `adopt` instead of `npx skills add`; search kept |
+| `almnc` | written here | n/a | MIT | the manifest |
+| `almnc/skills/find-skills` | github.com/vercel-labs/skills (`skills/find-skills`) | 57217cf8 | MIT (its `LICENSE` kept beside it) | description leads with what it does; installs go through `almux adopt` instead of `npx skills add`; search kept |
 | `almnc/agents/inspector.md` | github.com/affaan-m/ECC | d2ef2680 | MIT | adapted for Almnc |
 | `almnc/skills/error-handling` | github.com/affaan-m/ECC (via the owner's `crew-extra` and `crew-skills` bundles) | d2ef2680 | MIT | adapted for Almnc |
 | review criteria folded into `almnc/agents/inspector.md` | ponytail plugin 5.3.3 (the owner's installed copy) | n/a | MIT | adopted and scanned SAFE; descriptions cut to what and when; session-mode, slash-command and level text removed; review checks memory first |

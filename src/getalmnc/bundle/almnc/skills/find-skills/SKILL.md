@@ -1,6 +1,6 @@
 ---
 name: find-skills
-description: Finds installable agent skills for a task and adopts the chosen one into Almnc. Use when the user asks "how do I do X", "find a skill for X", "is there a skill that can...", or wants to extend capabilities.
+description: Finds installable agent skills for a task and points the owner to `almux adopt` for the chosen one. Use when the user asks "how do I do X", "find a skill for X", "is there a skill that can...", or wants to extend capabilities.
 ---
 
 # Find Skills
@@ -26,7 +26,7 @@ The Skills CLI (`npx skills`) is the package manager for the open agent skills e
 
 - `npx skills find [query] [--owner <owner>]` - Search for skills interactively or by keyword, optionally scoped to a GitHub owner
 
-Search only with this CLI. Never install with it (`npx skills add` or `update`): every install goes through Almnc (Step 6), so the skill is scanned and rewired.
+Search only with this CLI. Never install with it (`npx skills add` or `update`): every install goes through `almux adopt` (Step 6).
 
 **Browse skills at:** https://skills.sh/
 
@@ -86,22 +86,19 @@ I found a skill that might help! The "react-best-practices" skill provides
 React and Next.js performance optimization guidelines from Vercel Engineering.
 (185K installs)
 
-To adopt it into Almnc:
-almnc skill add --bundle https://github.com/vercel-labs/agent-skills.git --skill react-best-practices
+To adopt it:
+almux adopt vercel-labs/agent-skills
 
 Learn more: https://skills.sh/vercel-labs/agent-skills/react-best-practices
 ```
 
-### Step 6: Adopt Through Almnc
+### Step 6: Adopt With Almux
 
-If the user wants it, adopt it with the `almnc:adopt` skill: load it and
-follow it in full. A result `owner/repo@skill` maps to
-`almnc skill add --bundle https://github.com/owner/repo.git --skill skill`.
-That fetches and scans it, installs a copy into the user's Almnc bundle, and
-the adopt skill then rewires the copy to use Almnc memory. It
-loads in the next session started through `almnc`.
+If the user wants it, give them the command `almux adopt owner/repo` for the
+result `owner/repo@skill`; `almux adopt` fetches, scans and pins it. It loads
+in the next session.
 
-Never use `npx skills add`; it skips the scan and the rewiring.
+Never use `npx skills add`; it skips the scan.
 
 ## Common Skill Categories
 

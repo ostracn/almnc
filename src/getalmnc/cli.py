@@ -35,15 +35,8 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc cheatsheet show [opus|sonnet|haiku|fable|agent]   the rules added for that model (agent: for a sub-agent), and their size
   almnc cheatsheet path      where your own copies go (lead.md, skills.md, agent.md, lean.md)
   almnc skill scan PATH|URL  scan a skill or plugin with SkillSpector (exit 0 SAFE, 1 CAUTION, 2 DO_NOT_INSTALL, 3 error)
-  almnc skill add URL|PATH   fetch, scan, and install its skills only if SAFE (--skill NAME, --ref SHA)
-  almnc skill add --bundle URL|PATH   the same, installed as a plugin in your Almnc bundle (the adopt skill continues)
-  almnc skill import-bundle PATH      copy plugin folders from an old bundle into your Almnc bundle
-  almnc skill integrate NAME check an adopted plugin for outside links, overlaps and layout (exit 1 while open)
-  almnc skill update [NAME]  list adopted skills with a newer upstream commit and the command to re-adopt (exit 1 if any)
   almnc skill audit          scan installed skills and plugins not scanned yet (--again: all), then a table
   almnc skill accept ITEM    stop the launch warning for this item at its current contents (`unaccept` undoes it)
-  almnc pack list            the pack: third-party skills and plugins, each pinned to a commit
-  almnc pack install [NAME]  install the pack's skills through the scan; plugins and programs are only shown
   almnc attempts [--session S]    sub-agent work in the build layer: status, strikes and last verdict
   almnc library list|show|forget   the prompt library: how past prompts were solved (list --project NAME; show ID; forget ID)
   almnc lessons [clear AGENT]   lessons per sub-agent type, from review verdicts; clear drops one type's
@@ -216,12 +209,10 @@ def _doctor(_rest):
         check("upstream", True, cfg["upstream"] + (f" (CONNECT through {hop.label} works)" if hop else ""))
     except OSError as exc:
         check("upstream", False, f"{cfg['upstream']} is unreachable: {exc}")
-    # not a failure: only skill scanning and adopting need it
+    # not a failure: only skill scanning needs it
     from . import skills
     if not skills.scanner():
-        print(f"  note SkillSpector: not installed, so skills cannot be scanned or adopted. Install it with: {skills.INSTALL}")
-    if todo := skills.pending():
-        print(f"  note integration pending: {', '.join(todo)}. Run: almnc skill integrate NAME")
+        print(f"  note SkillSpector: not installed, so skills cannot be scanned. Install it with: {skills.INSTALL}")
     return 0 if ok else 1
 
 
@@ -453,44 +444,16 @@ def _skill(rest):
     parser = argparse.ArgumentParser(prog="almnc skill")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("scan").add_argument("target", help="a local folder or SKILL.md, or an https:// git URL")
-    add = sub.add_parser("add")
-    add.add_argument("source", help="an https:// git URL or a local folder")
-    add.add_argument("--skill", action="append", help="install only this skill folder (repeatable)")
-    add.add_argument("--ref", help="a full commit SHA to fetch instead of the default branch")
-    add.add_argument("--accept-caution", action="store_true", help="install even when the verdict is CAUTION")
-    add.add_argument("--accept-danger", action="store_true",
-                     help="owner override: after the findings, offer to install a DO_NOT_INSTALL item (type yes); implies --accept-caution. A failed scan is still refused. Exit code stays 2 after a successful override")
-    add.add_argument("--replace", action="store_true", help="overwrite a skill with the same name")
-    add.add_argument("--bundle", action="store_true", help="install as a plugin in your Almnc bundle (folder, manifest, SOURCES.md row)")
-    add.add_argument("--hooks", action="store_true", help="with --bundle: keep the plugin's hooks (they run code in every session)")
-    add.add_argument("--name", help="with --bundle: the folder and plugin name (default: the source's name)")
-    sub.add_parser("import-bundle").add_argument("path", help="a folder of plugin folders, such as an old copy of the bundle")
     sub.add_parser("accept").add_argument("item", help="an installed skill or plugin, by name or path")
     sub.add_parser("unaccept").add_argument("item")
-    sub.add_parser("integrate").add_argument("name", help="a plugin folder in your bundle")
-    sub.add_parser("update").add_argument("name", nargs="?", help="check only this adopted skill (its folder name in SOURCES.md)")
     audit = sub.add_parser("audit")
     audit.add_argument("--again", action="store_true", help="scan everything, even unchanged items")
     audit.add_argument("--pending", type=int, help=argparse.SUPPRESS)  # the background scan started at launch
     args = parser.parse_args(rest)
     if args.cmd in ("accept", "unaccept"):
         return getattr(skills, args.cmd)(args.item, out=_print)
-    if args.cmd == "import-bundle":
-        return skills.import_bundle(args.path, out=_print)
-    if args.cmd == "integrate":
-        return skills.integrate(args.name, out=_print)
-    if args.cmd == "update":
-        return skills.update(args.name, out=_print)
     if args.cmd == "audit":
         return skills.audit(args.pending, args.again, out=_print)
-    if args.cmd == "add":
-        ask = _yes if sys.stdin.isatty() else None
-        skills.offer_scanner(ask, out=_print)
-        if args.accept_danger and not ask:
-            _print("Almnc: --accept-danger needs a terminal to type yes in; a DO_NOT_INSTALL item will be refused.")
-        return skills.add(args.source, args.skill, args.ref, args.accept_caution or args.accept_danger, args.replace,
-                          out=_print, bundle=args.bundle, name=args.name, ask=ask, hooks=args.hooks,
-                          confirm=_yes if args.accept_danger and ask else None)
     if os.path.exists(args.target):
         res = skills.scan(args.target)
     else:
@@ -504,38 +467,6 @@ def _skill(rest):
             skills.remove(box)
     _print(skills.render(res, args.target))
     return skills.code(res)
-
-
-def _pack(rest):
-    from . import skills
-
-    parser = argparse.ArgumentParser(prog="almnc pack")
-    parser.add_argument("--file", help="a pack.json other than the one in the Almnc folder")
-    sub = parser.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("list")
-    install = sub.add_parser("install")
-    install.add_argument("name", nargs="?", help="one entry; default: all of them")
-    install.add_argument("--accept-caution", action="store_true")
-    install.add_argument("--replace", action="store_true")
-    args = parser.parse_args(rest)
-    try:
-        entries = skills.load_pack(args.file)
-    except ValueError as exc:
-        print(f"Almnc: {exc}", file=sys.stderr)
-        return 2
-    if not entries:
-        print(f"Almnc: no entries in {skills.pack_file(args.file)}; pass --file PATH", file=sys.stderr)
-        return 2
-    if args.cmd == "list":
-        for e in entries:
-            _print(f"{e['name']:<20} {e['kind']:<8} {e.get('source', '')} @ {str(e.get('ref', ''))[:12]}\n    {e.get('note', '')}")
-        return 0
-    if args.name:
-        entries = [e for e in entries if e["name"] == args.name]
-        if not entries:
-            print(f"Almnc: the pack has no entry called {args.name!r}; see `almnc pack list`", file=sys.stderr)
-            return 2
-    return skills.pack_install(entries, args.accept_caution, args.replace, out=_print)
 
 
 def _attempts(rest):
@@ -632,17 +563,6 @@ def _sandbox(rest):
     return sandbox.run(rest)
 
 
-def _yes(question) -> bool:
-    """A yes typed at the terminal. No answer is a no: on Windows an empty input such as NUL still says it is a terminal."""
-    try:
-        return input(question).strip().lower() in ("y", "yes")
-    except EOFError:
-        return False
-
-
-
-
-
 def _banner(_rest):
     """Show the current memory summary. Never fails, prints nothing when there is none."""
     try:
@@ -662,7 +582,6 @@ def _banner(_rest):
 def _version(_rest):
     print(f"Almnc {__version__}")
     return 0
-
 
 
 def _review_count(rest):
@@ -696,7 +615,7 @@ def _code_mode(rest):
 
 COMMANDS = {"code-mode": _code_mode, "review-count": _review_count, "inspect-result": _inspect_result, "inspect-record": _inspect_record, "inspect-fix": _inspect_fix, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "cheatsheet": _cheatsheet, "mcp": _mcp,
-            "semantic": _semantic, "skill": _skill, "pack": _pack,
+            "semantic": _semantic, "skill": _skill,
             "library": _library, "attempts": _attempts, "lessons": _lessons,
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 

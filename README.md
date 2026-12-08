@@ -526,37 +526,8 @@ crew-skills to avoid loading overlapping agents, skills and hooks on each launch
 Their installed files stay available. Run `almnc config set bundle.exclude_plugins "[]"`
 to load them all again, or set the list to just the names to skip.
 
-To add a skill, plugin or agent pack, in any domain, ask Claude (it uses the
-`adopt` skill), or run it yourself:
-
-```
-almnc skill add --bundle https://github.com/someone/skills --ref <full commit SHA> [--skill NAME] [--name FOLDER]
-```
-
-It goes through the same scan as `skill add`: fetched into quarantine, scanned
-with SkillSpector, refused on DO_NOT_INSTALL, and on CAUTION installed only with
-`--accept-caution` or a yes at the terminal. Nothing fetched is ever run. The
-skills and agents are copied as plain text into `<almnc home>/bundle/<name>`
-with a manifest, the licence file, and the `disable-model-invocation` flag
-removed so Claude can start them without a slash command. Hooks are listed and
-not installed, unless you add `--hooks`: then `hooks/hooks.json` and the plugin
-files its commands name through `${CLAUDE_PLUGIN_ROOT}` are kept, scanned like
-the rest, and run in every session. The scan result for each folder is
-remembered by content hash in `<almnc home>/scan-cache.json`, so a reinstall
-only scans what is new or changed; a failed scan is never remembered. An MCP server is kept only when pinned to an exact version;
-others are left out and named. A row with the source, commit, licence and
-changes is added to `bundle/SOURCES.md`, and the command prints the folder.
-
-The `adopt` skill then rewires the copy to work through Almnc: its own notes
-and state become Almnc memory, shipped agents get a model and a "Skills to use" section, descriptions are
-shortened to fit Almnc's short listing, and references to the original's own
-commands, install steps and outside services are removed. Each edit is logged
-in that row.
-
-`almnc skill import-bundle PATH` copies plugin folders (and a `SOURCES.md` or
-`pack.json` next to them, when you have none) from an older bundle into yours,
-keeping any already there. `almnc config set bundle.enabled false` turns the
-whole bundle off, the package plugin too.
+Adopting skills and plugins is done by `almux adopt`, not Almnc. `almnc config set bundle.enabled false`
+turns the whole bundle off, the package plugin too.
 
 ### Native Code Mode
 
@@ -566,10 +537,9 @@ Run `almnc code-mode` in an interactive terminal, or `almnc code-mode --resume` 
 
 Run the bundled inspector for a selected PR revision. The bundled hooks check its dispatch and record its verdict when it hands back (they run with the interpreter named in `ALMNC_PYTHON`). If a verdict was not recorded, save it from the inspector's JSONL transcript with `almnc inspect-record TRANSCRIPT`. Retrieve a passing verdict with `almnc inspect-result OWNER/REPO#NUMBER BASE_SHA HEAD_SHA`.
 
-## Installing skills safely
+## Scanning skills safely
 
-Skills and plugins from other people run with your permissions. Almnc puts a
-scan in front of them, using NVIDIA's SkillSpector, which you install once:
+Skills and plugins from other people run with your permissions. Almnc scans them, using NVIDIA's SkillSpector, which you install once:
 
 ```bash
 uv tool install git+https://github.com/NVIDIA/skillspector.git
@@ -594,27 +564,6 @@ DO_NOT_INSTALL (51 to 100) and 3 when the scanner is missing or failed. The
 verdict is a pattern check: a security skill that explains attacks can score
 high without doing anything harmful, so read the issues.
 
-**Install a skill**
-
-```bash
-almnc skill add https://github.com/someone/skills --skill their-skill --ref <full commit SHA>
-```
-
-The source is fetched into `~/.almnc/quarantine/` with git hooks, links,
-submodules and LFS turned off, and nothing in it is run. Each folder with a
-`SKILL.md` that would be installed is scanned. Only if every one is SAFE are
-they copied (without links or `.git`) to `~/.claude/skills/<name>`, or under
-`CLAUDE_CONFIG_DIR` when that is set. CAUTION is refused unless you add
-`--accept-caution`. DO_NOT_INSTALL or a failed scan is always refused; there is
-no flag to override it. An existing skill is kept unless you add `--replace`.
-Each install is recorded in `~/.almnc/skills.json` with its source, commit,
-content hash, score and verdict. Skill names with `..`, a drive or an absolute
-path are refused.
-
-A repo that is a Claude Code plugin with hooks or MCP servers is not installed.
-Almnc scans it, lists the hooks and MCP commands it declares, and prints the
-`claude plugin` commands for you to run yourself.
-
 **At every start**
 
 `almnc` hashes each skill folder and each installed plugin. Anything flagged
@@ -632,18 +581,8 @@ Once you have read an item's findings, `almnc skill accept NAME` stops its
 launch warning. It prints what you are accepting and needs a stored scan of the
 item as it is now. The acceptance holds for those exact files only: any change
 brings the scan and the warning back. `almnc skill unaccept NAME` undoes it.
-Accepting changes nothing in `skill add`, where DO_NOT_INSTALL still has no
-override. Set
+Set
 `skills.scan_on_launch` to `false` to turn this off.
-
-**The pack**
-
-`pack.json` (in your Almnc folder; the package ships none) lists third-party skills and plugins, each pinned to a
-full commit SHA. `almnc pack list` shows them. `almnc pack install [NAME]`
-installs the skill entries through the same scan as `skill add`, at the pinned
-commit. Plugin entries are only scanned and shown with their manual commands,
-and program entries (the scanner, a secret scanner) are only listed. `--file
-PATH` reads another pack file.
 
 ## Why the cache keeps working
 
@@ -749,12 +688,8 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `almnc lessons [clear AGENT]` | Lessons per sub-agent type, from review verdicts; `clear` drops one type's |
 | `almnc cheatsheet path` | Where your own copies of the rules go |
 | `almnc skill scan PATH\|URL` | Scan a skill or plugin (exit 0 SAFE, 1 CAUTION, 2 DO_NOT_INSTALL, 3 not scanned) |
-| `almnc skill add URL\|PATH` | Fetch into quarantine, scan, install the skills only if SAFE (`--skill`, `--ref`, `--accept-caution`, `--replace`). With `--bundle` (and `--name`, `--hooks`): install as a plugin in your Almnc bundle instead |
-| `almnc skill import-bundle PATH` | Copy plugin folders from an older bundle into your Almnc bundle |
 | `almnc skill accept NAME` | Stop the launch warning for an item at its current contents (`skill unaccept NAME` undoes it) |
 | `almnc skill audit` | Scan installed skills and plugins not scanned yet, then a table (`--again` for all) |
-| `almnc pack list` | The pinned third-party skills and plugins in `pack.json` |
-| `almnc pack install [NAME]` | Install the pack's skills through the scan; plugins and programs are only shown |
 | `almnc library list` | The prompt library's current entries: id, date, uses, the request's first 70 characters. `--project NAME` filters. Also `show ID` (the entry, its fixes and its history of replaced entries) and `forget ID` (deletes the entry and the older ones it replaced) |
 | `almnc projects` | Projects seen. `projects merge FROM INTO`, `projects rename NAME NEW` |
 | `almnc config [set KEY VALUE \| path]` | Show or change settings |
@@ -841,7 +776,6 @@ Everything is under `~/.almnc/` (or `ALMNC_HOME`):
 | `logs/requests.jsonl` | One line per request: sizes, token counts, timing. No message text, no credentials |
 | `mcp.json` | The entry that tells Claude Code how to start the memory tools |
 | `bundle/` | Your adopted plugins, one folder each, and `SOURCES.md` listing where each came from |
-| `skills.json` | Skills installed by `almnc skill add`: source, commit, content hash, score, verdict, date |
 | `skill-scans.json` | The last scan of each installed skill and plugin, by content hash |
 | `quarantine/` | Fetched sources while they are scanned; removed when the command ends |
 | `logs/skill-scan.log` | Output of the background scans started at launch |
