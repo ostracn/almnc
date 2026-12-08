@@ -1,8 +1,5 @@
 import math
-import time
 
-HOUR = 3600
-WINDOW = 5 * HOUR
 TOKEN_FIELDS = ("input", "output", "cache_write", "cache_read")
 
 
@@ -79,44 +76,3 @@ def score(memory, convo_id):
         text = verdict + "\n" + note[:max(0, 500 - len(verdict) - 1)]
     memory.store.run("update convo set review_note = ?, lessoned = 0 where id = ?", (text, convo_id))
     return note
-
-
-def window(state, account, now, tokens, hit_limit=False):
-    key = f"window:{account}"
-    cur = state.get(key)
-    if cur and now - cur["start"] > WINDOW:
-        state.update(f"windows:{account}", lambda closed: ((closed or []) + [cur])[-50:])
-        cur = None
-    cur = cur or {"start": now, "tokens": 0, "hit_limit": False}
-    cur["tokens"] += tokens
-    cur["hit_limit"] = cur["hit_limit"] or hit_limit
-    state.put(key, cur)
-
-
-def forecast(state, account, now):
-    cur = state.get(f"window:{account}")
-    closed = state.get(f"windows:{account}") or []
-    if not cur or not closed:
-        return ""
-    hits = [w["tokens"] for w in closed if w["hit_limit"]]
-    limit = p90(hits or [w["tokens"] for w in closed])
-    elapsed = (now - cur["start"]) / 60
-    tokens = cur["tokens"]
-    burn = tokens / elapsed if elapsed > 0 else 0
-    if burn <= 0 or limit <= 0 or tokens + burn * (WINDOW / 60 - elapsed) <= limit:
-        return ""
-    hit = now + (limit - tokens) / burn * 60
-    fmt = lambda t: time.strftime("%H:%M", time.localtime(t))
-    return (f"[usage] {tokens * 100 // limit}% of window; on pace to hit limit ~{fmt(hit)} "
-            f"(reset {fmt(cur['start'] + WINDOW)}).")
-
-
-def append_note(messages, line):
-    for message in reversed(messages):
-        if message.get("role") == "user":
-            content = message["content"]
-            if isinstance(content, str):
-                message["content"] = content + "\n\n" + line
-            else:
-                message["content"] = [*content, {"type": "text", "text": line}]
-            return

@@ -378,8 +378,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception:  # a setting that is not a number turns the wait off, never the request
             pass
         try:
-            if ctx:
-                sent = proxy.forecast_note(ctx, sent)
             resp = self._send(sent, identity=ctx is not None)
             if ctx and sent is not raw and (resp.status == 400):
                 detail = resp.read()[:400].decode("utf-8", "replace")
