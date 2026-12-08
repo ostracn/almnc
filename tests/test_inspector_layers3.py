@@ -45,20 +45,41 @@ class InspectorLayers3(unittest.TestCase):
         self.stores.append(store)
         return store
 
-    def test_second_connection_writing_between_id_pick_and_insert_does_not_break_write(self):
-        a, b = self.open("coalesce(max(id), 0) n from records"), self.open()
+    def test_second_connection_writes_never_break_write(self):
+        import threading
+        a, b = self.open(), self.open()
         self.ld.define(a, "notes", writable_by=["lead"])
-        a.hook = lambda: self.ld.write(b, "lead", "notes", title="other process")
-        first = self.ld.write(a, "lead", "notes", title="mine")
-        ids = [r["id"] for r in a.run("select id from records where layer = 'notes'")]
-        self.assertEqual(len(ids), 2)
-        self.assertIn(first, ids)
+        errs = []
+
+        def go(s, tag):
+            try:
+                for i in range(25):
+                    self.ld.write(s, "lead", "notes", title=f"{tag}{i}")
+            except Exception as e:
+                errs.append(e)
+        ts = [threading.Thread(target=go, args=(s, n)) for s, n in ((a, "a"), (b, "b"))]
+        [x.start() for x in ts]
+        [x.join() for x in ts]
+        self.assertEqual(errs, [])
+        self.assertEqual(a.run("select count(*) n from records where layer = 'notes'")[0]["n"], 50)
 
     def test_concurrent_attempt_creation_never_shares_an_attempt_id(self):
-        s = self.open("coalesce(max(id), 0) + 1 n from attempts")
-        s.hook = lambda: self.layers._attempt(s, "feature two", "s2", 1, "p", time.time())
-        self.layers._attempt(s, "feature one", "s1", 1, "p", time.time())
-        self.assertEqual(s.run("select count(distinct id) n from attempts")[0]["n"], s.run("select count(*) n from attempts")[0]["n"])
+        import threading
+        a, b = self.open(), self.open()
+        errs = []
+
+        def go(s, tag):
+            try:
+                for i in range(20):
+                    self.layers._attempt(s, f"{tag}{i}", f"{tag}{i}", 1, "p", time.time())
+            except Exception as e:
+                errs.append(e)
+        ts = [threading.Thread(target=go, args=(s, n)) for s, n in ((a, "a"), (b, "b"))]
+        [x.start() for x in ts]
+        [x.join() for x in ts]
+        self.assertEqual(errs, [])
+        self.assertEqual(a.run("select count(distinct id) n from attempts")[0]["n"], a.run("select count(*) n from attempts")[0]["n"])
+        self.assertEqual(a.run("select count(*) n from attempts")[0]["n"], 40)
 
     def test_unreadable_matches_do_not_hide_readable_ones_from_search(self):
         s = self.open()

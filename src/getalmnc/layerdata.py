@@ -130,6 +130,25 @@ def can_write(layer, role) -> bool:
     return layer["writable_by"] == "*" or role in layer["writable_by"]
 
 
+import contextlib
+
+
+@contextlib.contextmanager
+def txn(store):
+    """A write transaction that also excludes other processes. Joins one already open."""
+    with store.lock:
+        if store.db.in_transaction:
+            yield
+            return
+        store.run("begin immediate")
+        try:
+            yield
+        except BaseException:
+            store.run("rollback")
+            raise
+        store.run("commit")
+
+
 def write(store, role, layer, *, session="", lead_session="", feature="", attempt=0, project="", worktree="",
           config_home="", request_id="", title="", body="", payload=None, status="open", promoted_from=0, system=False,
           strikes=0, index=True):
@@ -149,7 +168,7 @@ def write(store, role, layer, *, session="", lead_session="", feature="", attemp
         payload["runs"] = [dict(r, output=str(r["output"])[-4000:]) if isinstance(r, dict) and "output" in r else r
                            for r in payload["runs"]]
     now = time.time()
-    with store.lock:
+    with txn(store):
         if request_id:
             hit = store.run("select id from records where layer = ? and request_id = ?", (layer, request_id))
             if hit:
@@ -193,11 +212,11 @@ def search(store, role, query, layer=None, project=None, limit=6):
         sql, args = sql + " and r.layer = ?", args + [_name(layer, "layer")]
     if project:
         sql, args = sql + " and r.project = ?", args + [project]
-    out = []
-    for r in store.run(sql + " order by rank limit ?", args + [limit * 4]):
-        if can_read(get(store, r["layer"]), role):
-            out.append(dict(r))
-    return out[:limit]
+    ok = [x["name"] for x in listing(store) if can_read(x, role)]
+    if not ok:
+        return []
+    sql += " and r.layer in (" + ",".join("?" * len(ok)) + ")"
+    return [dict(r) for r in store.run(sql + " order by rank limit ?", args + ok + [limit])]
 
 
 def promote(store, record_id) -> int:

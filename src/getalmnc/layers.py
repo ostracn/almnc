@@ -88,6 +88,11 @@ def _attempt(store, feature, session, lead, project, now, agent_type="", try_=0)
         sql, args = sql + " and try = ?", args + [try_]
     if feature == "lead edits":  # each lead conversation owns its own edits, so forgetting one never touches another's
         sql, args = sql + " and lead = ?", args + [lead]
+    with layerdata.txn(store):
+        return _new_attempt(store, sql, args, feature, session, lead, project, agent_type, try_)
+
+
+def _new_attempt(store, sql, args, feature, session, lead, project, agent_type, try_):
     rows = store.run(sql + " order by id desc limit 1", args)
     if rows:
         return rows[0]["id"]
