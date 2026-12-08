@@ -1308,9 +1308,7 @@ class Memory:
         for child in self.store.run("select id, lane from convo where parent = ?", (row["id"],)):  # a sub-agent's work goes with its parent
             self._remove(child)
         from . import layers
-        owned = [r["id"] for r in self.store.run("select id from attempt where lead = ?", (row["id"],))]
-        self.store.run("delete from workedit where convo = ?", (row["id"],))
-        self.store.many("delete from workedit where convo = 0 and attempt = ?", [(a,) for a in owned])  # the lead's own edits
+        layers.forget_work(self.store, row["id"])  # work edits, and the lead's own
         for lane in layers.forget(self.store, row["id"]):  # unpromoted sub-agent work lives in build
             self._drop_lane(lane)
         self._drop_nodes([r["id"] for r in self.store.run("select id from node where convo = ?", (row["id"],))])

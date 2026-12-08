@@ -65,7 +65,7 @@ class Review(unittest.TestCase):
         layers.record_lead_edits(self.store, "lead-s", "proj", 7, edit("C:/r/a.py"), lead)
         layers.record_lead_edits(self.store, "child-s", "proj", 8, edit("C:/r/b.py"), ident("child-s", "lead-s"))
         layers.verdict(self.memory, "lead-s", "proj", "a" * 40, "PASS", [], RUN, ["a.py", "b.py"])
-        left = [dict(r) for r in self.store.run("select feature, session from attempt where status = 'open'")]
+        left = [dict(r) for r in self.store.run("select feature, session from attempts where status = 'open'")]
         self.assertEqual(left, [])
 
     def test_verdict_stays_inside_its_own_lead(self):
@@ -75,7 +75,7 @@ class Review(unittest.TestCase):
         layers.record_lead_edits(self.store, "child-a", "pa", 1, edit("C:/pa/README.md"), ident("child-a", "lead-a"))
         layers.record_lead_edits(self.store, "child-b", "pb", 2, edit("C:/pb/README.md"), ident("child-b", "lead-b"))
         layers.verdict(self.memory, "lead-a", "pa", "a" * 40, "PASS", [], RUN, ["README.md"])
-        other = self.store.run("select status from attempt where session = 'lead-b'")
+        other = self.store.run("select status from attempts where session = 'lead-b'")
         self.assertEqual([r["status"] for r in other], ["open"])
 
     def test_forget_one_child_pane_keeps_the_other_panes_edits(self):
@@ -83,7 +83,7 @@ class Review(unittest.TestCase):
         layers.record_lead_edits(self.store, "child-a", "proj", 10, edit("C:/r/a.py"), ident("child-a", "lead-s"))
         layers.record_lead_edits(self.store, "child-b", "proj", 11, edit("C:/r/b.py"), ident("child-b", "lead-s"))
         layers.forget(self.store, 10)
-        paths = sorted(r["path"] for r in self.store.run("select path from buildedit"))
+        paths = sorted(r["path"] for r in self.store.run("select path from buildedits"))
         self.assertEqual(paths, ["C:/r/b.py"])
 
 

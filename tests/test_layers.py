@@ -55,7 +55,7 @@ class Layers(unittest.TestCase):
         self.assertNotIn("Wrote quokkaword", note)
         from getalmnc import layers
         self.assertEqual(len(layers.search(self.store, "quokkaword", project="proj")), 1)
-        self.assertEqual(self.store.run("select path from buildedit")[0]["path"], "C:/repo/src/parser.py")
+        self.assertEqual(self.store.run("select path from buildedits")[0]["path"], "C:/repo/src/parser.py")
 
     def test_mcp_scopes_by_role(self):
         from getalmnc import layers, mcp
@@ -77,12 +77,12 @@ class Layers(unittest.TestCase):
         out = layers.verdict(self.memory, "sess1", "proj", "a" * 40, "PASS", [], [{"command": "pytest", "exit": 0, "output": "ok"}],
                              ["src/parser.py"])
         self.assertEqual(out["promoted"], 1)
-        self.assertEqual(self.store.run("select count(*) n from buildnode")[0]["n"], 0)
+        self.assertEqual(self.store.run("select count(*) n from buildnodes")[0]["n"], 0)
         hits = self.node_hits("quokkaword")
         self.assertEqual(len(hits), 1)
         self.assertEqual(self.store.run("select review from convo where parent != 0")[0]["review"], "reviewed")
         self.assertIn("quokkaword", mcp.call(self.memory, "memory_read", {"id": build_id}, ""))  # the old id still reads
-        self.assertEqual(self.store.run("select count(*) n from workedit")[0]["n"], 1)
+        self.assertEqual(self.store.run("select count(*) n from workedits")[0]["n"], 1)
         os.environ["ALMNC_ROLE"] = "reviewer"
         self.assertEqual(self.memory.search("quokkaword", project="proj", roots=True), [])
         self.assertIn("not sub-agent work", mcp.call(self.memory, "memory_read", {"id": hits[0]["id"]}, ""))
@@ -96,11 +96,11 @@ class Layers(unittest.TestCase):
                                       ["src/parser.py"])
         self.builder("lane-a")
         fail(), fail()
-        self.assertEqual(self.store.run("select status, strikes from attempt where feature != 'lead edits'")[0]["strikes"], 2)
+        self.assertEqual(self.store.run("select status, strikes from attempts where feature != 'lead edits'")[0]["strikes"], 2)
         out = fail()
         self.assertEqual(out["dropped"], ["Implement the zebrafish parser"])
-        self.assertEqual(self.store.run("select count(*) n from buildnode")[0]["n"], 0)
-        self.assertEqual(self.store.run("select count(*) n from review where verdict = 'FAIL'")[0]["n"], 3)
+        self.assertEqual(self.store.run("select count(*) n from buildnodes")[0]["n"], 0)
+        self.assertEqual(self.store.run("select count(*) n from reviews where verdict = 'FAIL'")[0]["n"], 3)
         note = layers.fresh_note(self.store, "proj", "Implement the zebrafish parser")
         self.assertIn("pytest tests/test_parser.py (exit 1)", note)
         self.assertNotIn("crashes on empty input", note)  # the runs, not the reviewer's theories
@@ -126,7 +126,7 @@ class Layers(unittest.TestCase):
         msgs = turn("INSPECT o/r#1 a b", "{}")
         self.assertEqual(self.memory.index("lane-insp", "sess1", "proj", msgs[:1], {"content": msgs[1]["content"], "stop_reason": "end_turn"},
                                            parent=self.lead, agent_type="almnc:inspector"), 0)
-        self.assertEqual(self.store.run("select count(*) n from attempt")[0]["n"], 0)
+        self.assertEqual(self.store.run("select count(*) n from attempts")[0]["n"], 0)
 
     def test_forget_drops_build_work(self):
         from getalmnc import layers
@@ -143,9 +143,9 @@ class Layers(unittest.TestCase):
         self.assertEqual(L.search(self.store, "betaword"), [])
         self.assertEqual(len(L.search(self.store, "quokkaword")), 1)  # the first lead's work stays
         self.memory.forget(convo_id=self.lead, force=True)
-        self.assertEqual(self.store.run("select count(*) n from buildnode")[0]["n"], 0)
-        self.assertEqual(self.store.run("select count(*) n from review")[0]["n"], 0)
-        self.assertEqual(self.store.run("select count(*) n from attempt")[0]["n"], 0)
+        self.assertEqual(self.store.run("select count(*) n from buildnodes")[0]["n"], 0)
+        self.assertEqual(self.store.run("select count(*) n from reviews")[0]["n"], 0)
+        self.assertEqual(self.store.run("select count(*) n from attempts")[0]["n"], 0)
         self.assertEqual(layers.search(self.store, "quokkaword"), [])
 
     def test_forget_after_pass_drops_workedit(self):
@@ -155,7 +155,7 @@ class Layers(unittest.TestCase):
                                  "name": "Edit", "input": {"file_path": "C:/repo/src/lead.py", "old_string": "a", "new_string": "b"}}]}])
         layers.verdict(self.memory, "sess1", "proj", "8" * 40, "PASS", [], [{"command": "t", "exit": 0, "output": ""}], ["src/parser.py"])
         self.memory.forget(convo_id=self.lead, force=True)
-        self.assertEqual(self.store.run("select count(*) n from workedit")[0]["n"], 0)
+        self.assertEqual(self.store.run("select count(*) n from workedits")[0]["n"], 0)
 
     def test_lead_edits_are_per_lead(self):
         from getalmnc import layers
@@ -167,14 +167,14 @@ class Layers(unittest.TestCase):
         edits(self.lead, "C:/repo/l1.py"), edits(l2, "C:/repo/l2.py")
         layers.verdict(self.memory, "sess1", "proj", "7" * 40, "PASS", [], [{"command": "t", "exit": 0, "output": ""}], [])
         self.memory.forget(convo_id=l2, force=True)
-        self.assertEqual([r["path"] for r in self.store.run("select path from workedit")], ["C:/repo/l1.py"])
+        self.assertEqual([r["path"] for r in self.store.run("select path from workedits")], ["C:/repo/l1.py"])
 
     def test_same_verdict_twice_is_one_strike(self):
         from getalmnc import layers
         self.builder("lane-a")
         for _ in range(3):
             layers.verdict(self.memory, "sess1", "proj", "d" * 40, "FAIL", [], [{"command": "t", "exit": 1, "output": ""}], ["src/parser.py"])
-        self.assertEqual(self.store.run("select strikes from attempt where feature != 'lead edits'")[0]["strikes"], 1)
+        self.assertEqual(self.store.run("select strikes from attempts where feature != 'lead edits'")[0]["strikes"], 1)
 
     def test_gate_and_note(self):
         self.memory.state.merge("main:sess1", lane="lane-main", answered="claude-opus-5-5")
@@ -182,7 +182,7 @@ class Layers(unittest.TestCase):
         self.assertIn("unproven", self.memory.gate("sess1"))
         from getalmnc import layers
         self.assertEqual(layers.note(self.store, "sess1", self.lead, "looked fine"), 1)
-        self.assertEqual(self.store.run("select count(*) n from buildnode")[0]["n"], 1)  # a note never promotes
+        self.assertEqual(self.store.run("select count(*) n from buildnodes")[0]["n"], 1)  # a note never promotes
 
     def test_upgrade_moves_pending_work_to_build(self):
         self.store.run("update meta set value = '3' where key = 'memory_version'")
@@ -202,7 +202,7 @@ class Layers(unittest.TestCase):
         self.store.run("insert into convo (lane, session, project, title, started, updated, parent, agent_type, review) "
                        "values ('old-insp', 'sess1', 'proj', 'INSPECT', 1, 1, ?, 'almnc:inspector', 'pending')", (self.lead,))
         self.Memory(self.store)
-        self.assertEqual(self.store.run("select count(*) n from attempt")[0]["n"], 0)
+        self.assertEqual(self.store.run("select count(*) n from attempts")[0]["n"], 0)
 
 
 if __name__ == "__main__":

@@ -38,14 +38,14 @@ class Identity(unittest.TestCase):
     def test_child_pane_edits_link_to_lead_feature_and_attempt(self):
         from getalmnc import layers
         layers.record_lead_edits(self.store, "child-s", "proj", 0, edit("C:/r/a.py"), self.ident("child-s", "builder", 2))
-        row = dict(self.store.run("select feature, session, try from attempt")[0])
+        row = dict(self.store.run("select feature, session, try from attempts")[0])
         self.assertEqual(row, {"feature": "login-pool", "session": "lead-s", "try": 2})
 
     def test_lead_pane_and_no_identity_keep_lead_edits(self):
         from getalmnc import layers
         layers.record_lead_edits(self.store, "lead-s", "proj", 0, edit("C:/r/a.py"), self.ident("lead-s", "lead"))
         layers.record_lead_edits(self.store, "other", "proj", 0, edit("C:/r/b.py"))
-        self.assertEqual([r["feature"] for r in self.store.run("select feature from attempt")], ["lead edits", "lead edits"])
+        self.assertEqual([r["feature"] for r in self.store.run("select feature from attempts")], ["lead edits", "lead edits"])
 
     def test_verdict_keys_on_feature_and_attempt(self):
         from getalmnc import layers
@@ -53,7 +53,7 @@ class Identity(unittest.TestCase):
         layers.record_lead_edits(self.store, "child-t", "proj", 0, edit("C:/r/a.py"), self.ident("child-t", "builder", 2))
         layers.remember(self.store, self.ident("review-s", "reviewer", 2))
         out = layers.verdict(self.memory, "review-s", "proj", "a" * 40, "FAIL", [], RUN, ["a.py"])
-        hit = self.store.run("select try from attempt where id = ?", (out["attempts"][0],))[0]["try"]
+        hit = self.store.run("select try from attempts where id = ?", (out["attempts"][0],))[0]["try"]
         self.assertEqual((len(out["attempts"]), hit), (1, 2))
 
     def test_worker_records_identity_and_ignores_bad_shapes(self):

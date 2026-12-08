@@ -27,9 +27,27 @@ create unique index if not exists records_request on records (layer, request_id)
 create index if not exists records_scope on records (layer, project, feature, attempt);
 create index if not exists records_role on records (layer, role);
 create index if not exists records_status on records (layer, status);
+create index if not exists records_kind on records (layer, json_extract(payload, '$.kind'), attempt);
+create index if not exists records_lane on records (layer, json_extract(payload, '$.lane'), json_extract(payload, '$.seq'));
 create virtual table if not exists records_fts using fts5(title, body, tokenize='porter unicode61');
+create view if not exists attempts as select id rid, attempt id, feature, session, project, status, strikes, created_at started,
+    updated_at updated, json_extract(payload, '$.lead') lead, json_extract(payload, '$.agent_type') agent_type,
+    json_extract(payload, '$.told') told, json_extract(payload, '$.try') try, json_extract(payload, '$.branch') branch
+    from records where layer = 'build' and json_extract(payload, '$.kind') = 'attempt';
+create view if not exists reviews as select id, attempt, json_extract(payload, '$.verdict') verdict, json_extract(payload, '$.sha') sha,
+    body findings, created_at ts, json_extract(payload, '$.lessoned') lessoned, payload from records where layer = 'review';
+create view if not exists buildnodes as select id, attempt, json_extract(payload, '$.lane') lane, json_extract(payload, '$.seq') seq,
+    project, title, body text, json_extract(payload, '$.mark') mark, session, json_extract(payload, '$.lead') lead, created_at ts, payload
+    from records where layer = 'build' and json_extract(payload, '$.kind') = 'exchange';
+create view if not exists buildedits as select id, attempt, json_extract(payload, '$.node') node, json_extract(payload, '$.path') path,
+    json_extract(payload, '$.tool') tool, created_at ts, json_extract(payload, '$.lead') lead
+    from records where layer = 'build' and json_extract(payload, '$.kind') = 'edit';
+create view if not exists workedits as select id, attempt, json_extract(payload, '$.convo') convo, json_extract(payload, '$.node') node,
+    json_extract(payload, '$.path') path, json_extract(payload, '$.tool') tool, created_at ts
+    from records where layer = 'work' and json_extract(payload, '$.kind') = 'edit';
 """
 VERSION = 1
+BUILD_BASE = 1_000_000_000  # record ids start here, so one integer names one row in the memory layer or in records
 NAME = re.compile(r"^[a-z_]{1,32}$")
 BODY_LIMIT = 30000
 BUILTIN = (
@@ -113,7 +131,8 @@ def can_write(layer, role) -> bool:
 
 
 def write(store, role, layer, *, session="", lead_session="", feature="", attempt=0, project="", worktree="",
-          config_home="", request_id="", title="", body="", payload=None, status="open", promoted_from=0, system=False):
+          config_home="", request_id="", title="", body="", payload=None, status="open", promoted_from=0, system=False,
+          strikes=0, index=True):
     """Insert a record and return its id. Same (layer, request_id) returns the id already stored."""
     spec = get(store, layer)
     if not system and not can_write(spec, role):
@@ -130,13 +149,15 @@ def write(store, role, layer, *, session="", lead_session="", feature="", attemp
             hit = store.run("select id from records where layer = ? and request_id = ?", (layer, request_id))
             if hit:
                 return hit[0]["id"]
-        rid = store.db.execute(
-            "insert into records (layer, role, session, lead_session, feature, attempt, project, worktree, config_home, "
-            "request_id, title, body, payload, status, promoted_from, created_at, updated_at) "
-            "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (layer, role, session, lead_session, feature, attempt, project, worktree, config_home, request_id,
-             title[:300], body[:BODY_LIMIT], json.dumps(payload), status, promoted_from, now, now)).lastrowid
-        store.run("insert into records_fts (rowid, title, body) values (?,?,?)", (rid, title[:300], body[:BODY_LIMIT]))
+        rid = max(BUILD_BASE, store.run("select coalesce(max(id), 0) n from records")[0]["n"]) + 1
+        store.db.execute(
+            "insert into records (id, layer, role, session, lead_session, feature, attempt, project, worktree, config_home, "
+            "request_id, title, body, payload, status, strikes, promoted_from, created_at, updated_at) "
+            "values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (rid, layer, role, session, lead_session, feature, attempt, project, worktree, config_home, request_id,
+             title[:300], body[:BODY_LIMIT], json.dumps(payload), status, strikes, promoted_from, now, now))
+        if index:
+            store.run("insert into records_fts (rowid, title, body) values (?,?,?)", (rid, title[:300], body[:BODY_LIMIT]))
     return rid
 
 
@@ -246,7 +267,7 @@ def migrate_old(store) -> dict:
                 a = feature.get(c.get("attempt"), {})
                 det = q("select text, search from builddetail where node = ?", (n["id"],))
                 pay = {"kind": "exchange", "lane": c.get("lane", ""), "seq": n["seq"], "mark": n["mark"], "convo": n["convo"],
-                       "lead": c.get("lead", 0), "agent_type": c.get("agent_type", ""),
+                       "lead": c.get("lead", 0), "agent_type": c.get("agent_type", ""), "ctitle": c.get("title", ""),
                        "detail": det[0]["text"] if det else n["text"], "search": det[0]["search"] if det else n["text"]}
                 store.db.execute(ins, (n["id"], "build", "builder", c.get("session", ""), c.get("session", ""), a.get("feature", ""),
                                        c.get("attempt", 0), n["project"], n["title"], n["text"], json.dumps(pay), "open", 0, 0,

@@ -83,7 +83,7 @@ class Third(unittest.TestCase):
         from getalmnc.worker import identity
         ident = identity(json.loads('{"session": "\ud800", "role": "builder", "feature": "fix"}'))
         layers.record_lead_edits(self.store, "s", "proj", 1, edit("C:/r/a.py"), ident)
-        self.assertEqual([r["path"] for r in self.store.run("select path from buildedit")], ["C:/r/a.py"])
+        self.assertEqual([r["path"] for r in self.store.run("select path from buildedits")], ["C:/r/a.py"])
 
 
 if __name__ == "__main__":

@@ -66,7 +66,7 @@ class Inspect(unittest.TestCase):
         layers.record_lead_edits(self.store, "child-s", "proj", 1, edit("C:/r/README.md"),
                                  {"session": "child-s", "lead": "lead-s", "feature": "fix"})
         layers.record_lead_edits(self.store, "other-s", "proj", 2, edit("C:/r/README.md"))
-        mine = self.store.run("select id from attempt where feature = 'fix'")[0]["id"]
+        mine = self.store.run("select id from attempts where feature = 'fix'")[0]["id"]
         layers.remember(self.store, {"session": "review-s", "lead": "lead-s", "feature": "fix", "role": "reviewer"})
         out = layers.verdict(self.memory, "review-s", "proj", "a" * 40, "FAIL", [], RUN, ["README.md"])
         self.assertEqual(out["attempts"], [mine])

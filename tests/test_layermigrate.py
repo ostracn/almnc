@@ -9,18 +9,64 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 
+OLD = """
+create table if not exists attempt (
+    id integer primary key, feature text not null, session text not null default '', lead integer not null default 0,
+    project text not null default '', branch text not null default '', status text not null default 'open',
+    strikes integer not null default 0, started real not null, updated real not null, agent_type text not null default '',
+    told integer not null default 0, try integer not null default 0
+);
+create table if not exists identity (
+    session text primary key, lead text not null default '', feature text not null default '',
+    try integer not null default 0, role text not null default '', ts real not null
+);
+create index if not exists attempt_session on attempt (session, status);
+create table if not exists buildconvo (
+    id integer primary key, lane text unique not null, session text not null default '', project text not null default '',
+    title text not null default '', lead integer not null default 0, agent_type text not null default '',
+    attempt integer not null, started real not null, updated real not null, turns integer not null default 0
+);
+create table if not exists buildnode (
+    id integer primary key autoincrement, convo integer not null, project text not null default '', seq integer not null,
+    ts real not null, title text not null default '', text text not null default '', mark text not null default ''
+);
+create index if not exists buildnode_convo on buildnode (convo, seq);
+create virtual table if not exists buildnode_fts using fts5(title, text, tokenize='porter unicode61');
+create table if not exists builddetail (node integer primary key, text text not null, search text not null);
+create table if not exists buildedit (
+    id integer primary key, attempt integer not null, node integer not null default 0, path text not null,
+    tool text not null default '', ts real not null
+);
+create index if not exists buildedit_attempt on buildedit (attempt);
+create table if not exists workedit (
+    id integer primary key, attempt integer not null, convo integer not null default 0, node integer not null default 0,
+    path text not null, tool text not null default '', ts real not null
+);
+create table if not exists review (
+    id integer primary key, attempt integer not null, verdict text not null, sha text not null default '',
+    findings text not null default '', ts real not null, lessoned integer not null default 0
+);
+create index if not exists review_attempt on review (attempt);
+create table if not exists reviewrun (
+    id integer primary key, review integer not null, command text not null, exit integer not null, output text not null default ''
+);
+create table if not exists moved (old integer primary key, new integer not null);
+"""
+
+
 class Migrate(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         os.environ["ALMNC_HOME"] = self.home.name
-        from getalmnc import layerdata, layers
+        from getalmnc import layerdata
         from getalmnc.memory import Memory
         from getalmnc.store import Store
         self.ld = layerdata
         self.store = Store(Path(self.home.name) / "almnc.db")
         Memory(self.store)
         s = self.store
-        s.db.executescript(layers.SCHEMA)  # the 0.3 tables
+        s.db.executescript(OLD)  # the 0.3 tables
+        s.run("alter table buildedit add column lead integer not null default 0")
         s.run("insert into attempt (id, feature, session, lead, project, status, strikes, started, updated, agent_type, told, try) "
               "values (1,'feat a','S1',5,'p','open',1,10,11,'builder',0,2), (2,'feat b','S1',5,'p','passed',0,12,13,'builder',1,1)")
         s.run("insert into buildconvo (id, lane, session, project, title, lead, agent_type, attempt, started, updated, turns) "
