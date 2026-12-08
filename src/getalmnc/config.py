@@ -96,10 +96,6 @@ DEFAULTS = {
         "stub_after_calls": 3,
     },
     # "on" appends the working rules for the answering model (Opus, Sonnet or Haiku) to each thread's system prompt
-    "bundle": {
-        "exclude_plugins": [],  # names of folders in <almnc home>/bundle not to load
-        "enabled": True,  # load the package's own plugin and the plugins in <almnc home>/bundle into every session
-    },
     "cheatsheet": {"mode": "on"},
     # lessons per sub-agent type, distilled from memory_review verdicts by memory.summary_model, added to that type's threads
     "lessons": {"enabled": True},
@@ -122,7 +118,6 @@ _OFF = {
     "compaction": [("compaction", "enabled", False)],
     "library": [("library", "enabled", False)],
     "profile": [("profile", "enabled", False)],
-    "bundle": [("bundle", "enabled", False)],
     "cheatsheet": [("cheatsheet", "mode", "off")],
     "lessons": [("lessons", "enabled", False)],
     "keepalive": [("keepalive", "enabled", False)],

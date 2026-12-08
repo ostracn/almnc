@@ -249,10 +249,6 @@ def save_json(path, data):
     os.replace(tmp, path)
 
 
-def bundle_dir() -> Path:
-    return config.home() / "bundle"
-
-
 # The launch check. A scan takes 15 s for a one-file skill and minutes for a plugin, so launch only
 # hashes and reads stored results; new or changed items are scanned by a background process, and
 # what it finds is shown at the next start.
@@ -286,10 +282,6 @@ def installed_items():
             # what Claude Code loads: <name>/SKILL.md, not hidden folders (a trash, a half-done install)
             if os.path.isfile(os.path.join(real, "SKILL.md")) and not entry.name.startswith("."):
                 items.append((entry.name, "skill", real))
-    mine = bundle_dir()
-    for entry in sorted(mine.iterdir()) if mine.is_dir() else []:
-        if (entry / ".claude-plugin" / "plugin.json").is_file():
-            items.append((f"bundle/{entry.name}", "plugin", os.path.realpath(entry)))
     # the plugin list, not plugins/cache: the cache also holds old versions and half-finished downloads
     plugins = load_json(root / "plugins" / "installed_plugins.json", {}).get("plugins") or {}
     for name, installs in sorted(plugins.items()) if isinstance(plugins, dict) else []:
