@@ -1,5 +1,4 @@
-"""A usage limit on one login's summary call must hold back that login only, until its reset, with no account fallback
-configured. Under a host's login pool another login still gets its summaries."""
+"""A usage limit on one login's summary call must hold back that login only, until its reset. Under a host's login pool another login still gets its summaries."""
 import copy
 import json
 import sys
