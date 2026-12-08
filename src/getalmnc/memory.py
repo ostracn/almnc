@@ -323,6 +323,12 @@ class Memory:
         with store.lock:
             if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 4:
                     store.run("insert or replace into meta values ('memory_version', '4')")
+            if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 5:
+                for table in ("layers", "roles", "records", "records_fts", "identity", "attempt", "attempts", "reviews", "build", "buildedit", "workedit"):
+                    store.run(f"drop table if exists {table}")  # sub-agent work now lives in the main tree (convo.parent, agent_type, review)
+                for view in ("attempts", "reviews"):
+                    store.run(f"drop view if exists {view}")
+                store.run("insert or replace into meta values ('memory_version', '5')")
         self._retitle()
 
     # ---- writing -------------------------------------------------------------
