@@ -15,7 +15,8 @@ from .layerdata import BUILD_BASE
 IDENTITY_SCHEMA = """
 create table if not exists identity (
     session text primary key, lead text not null default '', feature text not null default '',
-    try integer not null default 0, role text not null default '', ts real not null
+    try integer not null default 0, role text not null default '', ts real not null,
+    worktree text not null default '', config_home text not null default ''
 );
 """
 DROP_AT = 3  # strikes on one attempt before it is dropped and a fresh builder starts
@@ -33,6 +34,9 @@ WEDIT = "layer = 'work' and json_extract(payload, '$.kind') = 'edit'"
 def setup(store):
     with store.lock:
         store.db.executescript(IDENTITY_SCHEMA)
+        for col in ("worktree", "config_home"):
+            if col not in {r["name"] for r in store.run("pragma table_info(identity)")}:
+                store.run(f"alter table identity add column {col} text not null default ''")
         layerdata.setup(store)
         layerdata.migrate_old(store)  # a 0.3 database: its build, review and work tables become records
 
@@ -63,9 +67,10 @@ def remember(store, ident):
     with store.lock:
         store.db.execute("pragma busy_timeout=0")
         try:
-            store.run("insert or replace into identity (session, lead, feature, try, role, ts) values (?,?,?,?,?,?)",
+            store.run("insert or replace into identity (session, lead, feature, try, role, ts, worktree, config_home) "
+                      "values (?,?,?,?,?,?,?,?)",
                       (ident["session"], ident.get("lead") or "", ident.get("feature") or "", ident.get("attempt") or 1,
-                      ident.get("role") or "", time.time()))
+                      ident.get("role") or "", time.time(), ident.get("worktree") or "", ident.get("config_home") or ""))
         finally:
             store.db.execute("pragma busy_timeout=5000")
 
