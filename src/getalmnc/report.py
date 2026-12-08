@@ -9,7 +9,7 @@ from pathlib import Path
 from .text import redact
 
 from . import config
-from .cheatsheet import family
+from .family import family
 
 LOG_LIMIT = 20 * 1024 * 1024
 

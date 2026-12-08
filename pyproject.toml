@@ -36,4 +36,4 @@ almnc = "getalmnc.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-getalmnc = ["cheatsheets/*.md"]
+getalmnc = ["agent_rules.md"]

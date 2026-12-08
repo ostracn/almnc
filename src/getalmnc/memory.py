@@ -24,7 +24,7 @@ import zlib
 from .text import redact  # noqa: F401  (the one redaction list; other modules import it from here)
 
 from . import embed, report, semantic
-from .cheatsheet import family
+from .family import family
 from . import request as rq
 from .match import STOP, tokens
 from .project import Projects, describe, normalize, tool_paths
