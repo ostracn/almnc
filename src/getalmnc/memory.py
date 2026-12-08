@@ -338,11 +338,16 @@ class Memory:
                             for bn in store.run("select * from buildnode where convo = ?", (bc["id"],)):
                                 c2 = store.db.execute("insert into node (convo, project, parent, kind, seq, ts, title, text, mark) values (?,?,?,?,?,?,?,?,?)",
                                                       (cur.lastrowid, bn["project"], None, "leaf", bn["seq"], bn["ts"], bn["title"], bn["text"], bn["mark"]))
-                                store.db.execute("insert into node_fts (rowid, title, text) values (?, ?, ?)", (c2.lastrowid, bn["title"], bn["text"]))
+                                new = c2.lastrowid
+                                store.db.execute("insert into node_fts (rowid, title, text) values (?, ?, ?)", (new, bn["title"], bn["text"]))
+                                store.db.execute("create table if not exists idmap (old integer primary key, new integer not null)")
+                                store.db.execute("insert or replace into idmap values (?, ?)", (bn["id"], new))
+                                if "moved" in have:  # ids printed while the work sat in the work layer
+                                    store.db.execute("insert or replace into idmap select old, ? from moved where new = ?", (new, bn["id"]))
                                 if "builddetail" in have:
                                     for bd in store.run("select text, search from builddetail where node = ?", (bn["id"],)):
-                                        store.db.execute("insert or replace into detail (node, text) values (?, ?)", (c2.lastrowid, bd["text"]))
-                                        store.db.execute("insert into detail_fts (rowid, text) values (?, ?)", (c2.lastrowid, bd["search"]))
+                                        store.db.execute("insert or replace into detail (node, text) values (?, ?)", (new, bd["text"]))
+                                        store.db.execute("insert into detail_fts (rowid, text) values (?, ?)", (new, bd["search"]))
                             if "review" in have and "attempt" in have:
                                 fails = [r["findings"] for r in store.run("select findings from review where attempt = ? and verdict = 'FAIL' and lessoned = 0", (bc["attempt"],))]
                                 if fails:
@@ -1553,7 +1558,7 @@ class MemoryLayer:
                 st = self.memory.store
                 kids = "review = 'pending' and parent = ?"
                 if verdict.upper().startswith("PASS"):  # promotion: the lead's PASS signs off its sub-agents' pending work
-                    st.run(f"update convo set review = 'reviewed', review_note = ?, lessoned = 0 where {kids}", (verdict[:500], own["id"]))
+                    st.run(f"update convo set review = 'reviewed', review_note = case when review_note like 'FAIL:%' then review_note else ? end, lessoned = 0 where {kids}", (verdict[:500], own["id"]))
                 else:
                     st.run(f"update convo set review_note = ? where {kids}", (verdict[:500], own["id"]))
 
