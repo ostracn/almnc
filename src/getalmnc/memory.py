@@ -24,7 +24,7 @@ import zlib
 from .text import redact  # noqa: F401  (the one redaction list; other modules import it from here)
 
 from . import embed, report, semantic
-from .family import family
+from .agents import OWNER, key as layer_key, layer_name
 from . import request as rq
 from .match import STOP, tokens
 from .project import Projects, describe, normalize, tool_paths
@@ -37,7 +37,7 @@ create table if not exists convo (
     title text not null default '', started real not null, updated real not null, turns integer not null default 0,
     summary text not null default '', sumturns integer not null default 0,
     last_user text not null default '', last_reply text not null default '', parent integer not null default 0,
-    agent_type text not null default '', review text not null default '', review_note text not null default ''
+    agent_type text not null default ''
 );
 create table if not exists node (
     id integer primary key, convo integer not null, project text not null, parent integer,
@@ -62,6 +62,7 @@ create table if not exists raw (
 );
 create index if not exists raw_ts on raw (ts);
 create table if not exists meta (key text primary key, value text not null);
+create table if not exists layer (name text primary key, reads text not null default '', source text not null);
 """
 TOPIC_BAR = 0.22  # cosine above which an exchange joins an existing topic
 # Apply the context window at read time so rewinding a lane can reveal still-open work.
@@ -227,11 +228,6 @@ def ended(convo, summary=220) -> str:
     return out
 
 
-def unreviewed(hit) -> str:
-    """The label for a hit from a sub-agent's work that no review has signed off."""
-    return f" (unreviewed: memory_review conversation {hit['convo']})" if hit.get("cparent") and hit.get("creview") == "pending" else ""
-
-
 def snippet(text: str, terms: set, limit=230) -> str:
     """The stretch of `text` that holds the most query words."""
     pieces = [" ".join(p.split()) for p in re.split(r"(?<=[.!?])\s+|\n+", text) if p.strip()]
@@ -255,8 +251,9 @@ class Memory:
     """The stored conversations. `store` is the memory file (almnc.db); `state` is the per-conversation decisions file
     (state.db) beside it, opened here when not given. The two never share a transaction or a lock."""
 
-    def __init__(self, store, state=None):
+    def __init__(self, store, state=None, cfg=None):
         self.store = store
+        self.cfg = cfg or {}
         self.state = state or State(store.path.with_name(STATE_FILE), legacy=store.path)
         with store.lock:
             store.db.executescript(SCHEMA)
@@ -279,14 +276,9 @@ class Memory:
                                 ("last_user", "text not null default ''"), ("last_reply", "text not null default ''"),
                                 ("parent", "integer not null default 0"),  # parent: the conversation a sub-agent's work is filed under
                                 ("agent_type", "text not null default ''"),
-                                ("review", "text not null default ''"),  # '' main thread; 'pending' sub-agent work; 'reviewed' once a review signed it off
-                                ("review_note", "text not null default ''"),
-                                ("closecheck", "integer not null default 0"),  # closecheck: exchanges the model last judged for closed open work
-                                ("lessoned", "integer not null default 0")):  # lessoned: 1 once its review verdict was distilled into lessons
+                                ("closecheck", "integer not null default 0")):  # closecheck: exchanges the model last judged for closed open work
                 if column not in have:  # a database written before conversation summaries
                     store.run(f"alter table convo add column {column} {ddl}")
-                    if column == "review":  # sub-agent work stored before reviews existed is unreviewed too
-                        store.run("update convo set review = 'pending' where parent != 0")
             store.run("create index if not exists convo_project_started on convo (project, parent, started)")
             row = store.run("select value from meta where key = 'memory_version'")
             if int(row[0][0] if row else store.run("pragma user_version")[0][0]) < 2:  # a store from before the meta row kept it in user_version
@@ -310,11 +302,10 @@ class Memory:
                     for table in ("pin_item", "pin", "work_goal", "goal_session"):
                         store.run(f"drop table if exists {table}")
                     store.run("insert or replace into meta values ('memory_version', '3')")
-        from . import layers, library, logimport
+        from . import library, logimport
         with store.lock:
             library.setup(store)
             logimport.setup(store)
-            layers.setup(store)
             for table in ("codeedit", "codesync", "coderel", "codepurpose", "codepurpose_fts", "codeedit_fts"):
                 store.run(f"drop table if exists {table}")  # the code memory was removed: buildedit and workedit replace it
         self.projects = Projects(store)
@@ -322,10 +313,39 @@ class Memory:
         self.stamps = None  # while importing: the time of each exchange, so stored dates are the transcript's
         with store.lock:
             if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 4:
-                with store.db:  # sub-agent work still pending review leaves the work layer for the build layer
-                    store.run("begin immediate")
-                    layers.migrate(self)
                     store.run("insert or replace into meta values ('memory_version', '4')")
+            if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 5:
+                have = {r[0] for r in store.run("select name from sqlite_master")}
+                if "buildconvo" in have:  # sub-agent work in the old build tables goes back into the main tree
+                    for bc in store.run("select * from buildconvo"):
+                        if store.run("select 1 from convo where lane = ?", (bc["lane"],)):
+                            continue
+                        cur = store.db.execute("insert into convo (lane, session, project, title, started, updated, turns, parent, agent_type) "
+                                               "values (?,?,?,?,?,?,?,?,?)", (bc["lane"], bc["session"], bc["project"], bc["title"], bc["started"],
+                                               bc["updated"], bc["turns"], bc["lead"], bc["agent_type"]))
+                        for bn in store.run("select * from buildnode where convo = ?", (bc["id"],)):
+                            c2 = store.db.execute("insert into node (convo, project, parent, kind, seq, ts, title, text, mark) values (?,?,?,?,?,?,?,?,?)",
+                                                  (cur.lastrowid, bn["project"], None, "leaf", bn["seq"], bn["ts"], bn["title"], bn["text"], bn["mark"]))
+                            store.db.execute("insert into node_fts (rowid, title, text) values (?, ?, ?)", (c2.lastrowid, bn["title"], bn["text"]))
+                            if "builddetail" in have:
+                                for bd in store.run("select text, search from builddetail where node = ?", (bn["id"],)):
+                                    store.db.execute("insert or replace into detail (node, text) values (?, ?)", (c2.lastrowid, bd["text"]))
+                                    store.db.execute("insert into detail_fts (rowid, text) values (?, ?)", (c2.lastrowid, bd["search"]))
+                for table in ("buildnode_fts", "buildnode", "builddetail", "buildconvo", "reviewrun", "review", "moved", "attempt", "identity",
+                              "layers", "roles", "records", "records_fts", "buildedit", "workedit"):
+                    store.run(f"drop table if exists {table}")
+                for view in ("attempts", "reviews"):
+                    store.run(f"drop view if exists {view}")
+                store.run("insert or replace into meta values ('memory_version', '5')")
+        with store.lock:
+            if int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 6:
+                with store.db:
+                    store.run("begin immediate")
+                    for row in store.run("select id, agent_type from convo where parent != 0"):
+                        store.run("update convo set agent_type = ? where id = ?", (layer_name(row["agent_type"]), row["id"]))
+                    store.run("update convo set agent_type = ? where parent = 0", (OWNER,))
+                    store.run("insert or ignore into layer (name, reads, source) select distinct agent_type, '', 'auto' from convo where parent != 0")
+                    store.run("insert or replace into meta values ('memory_version', '6')")
         self._retitle()
 
     # ---- writing -------------------------------------------------------------
@@ -336,9 +356,11 @@ class Memory:
 
     def _convo(self, lane, session, project, title, parent=0, agent_type="") -> dict:
         now = self._at(0)
-        self.store.run("insert or ignore into convo (lane, session, project, title, started, updated, parent, agent_type, review) "
-                       "values (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                       (lane, session, project, title, now, now, parent, agent_type if parent else "", "pending" if parent else ""))
+        layer = layer_name(agent_type) if parent else OWNER
+        self.store.run("insert or ignore into convo (lane, session, project, title, started, updated, parent, agent_type) "
+                       "values (?, ?, ?, ?, ?, ?, ?, ?)", (lane, session, project, title, now, now, parent, layer))
+        if parent:
+            self.add_layer(layer)
         return dict(self.store.run("select * from convo where lane = ?", (lane,))[0])
 
     def _drop_nodes(self, ids):
@@ -571,9 +593,14 @@ class Memory:
         self.store.run("insert or replace into raw (lane, tool_use_id, size, ts, data) values (?, ?, ?, ?, ?)",
                        (lane, tool_use_id, len(text), ts or time.time(), zlib.compress(text.encode("utf-8", "replace"))))
 
-    def raw(self, tool_use_id):
-        """The saved text of the newest tool result with this call id, or None."""
-        rows = self.store.run("select data from raw where tool_use_id = ? order by ts desc limit 1", (tool_use_id,))
+    def raw(self, tool_use_id, layers=None):
+        """The saved text of the newest tool result with this call id in a readable layer, or None."""
+        if layers is None:
+            rows = self.store.run("select data from raw where tool_use_id = ? order by ts desc limit 1", (tool_use_id,))
+        else:
+            more, extra = self._within(layers)
+            rows = self.store.run("select r.data from raw r join convo c on c.lane = r.lane "
+                                  f"where r.tool_use_id = ?{more} order by r.ts desc limit 1", [tool_use_id, *extra])
         return zlib.decompress(rows[0]["data"]).decode("utf-8", "replace") if rows else None
 
     def index_partial(self, lane, project, messages, reply=None) -> bool:
@@ -606,8 +633,7 @@ class Memory:
             self.state.put(f"partial:{lane}", {"seq": seq, "size": size})
             return True
 
-    def index(self, lane, session, project, messages, reply=None, finished=False, assign=None, stamps=None, parent=0, agent_type="",
-              identity=None) -> int:
+    def index(self, lane, session, project, messages, reply=None, finished=False, assign=None, stamps=None, parent=0, agent_type="") -> int:
         """Store the finished exchanges of a conversation. Returns how many were written.
 
         The last exchange counts as finished when `reply` ended the turn, or when the
@@ -617,11 +643,6 @@ class Memory:
         `parent` is a conversation's id when this lane is a sub-agent's: it is stored as a conversation of its own,
         linked to that one, left out of the lists of conversations and never open. `agent_type` is that sub-agent's kind.
         """
-        if parent:  # sub-agent work goes to the build layer until a review passes it (layers.py)
-            from . import layers
-            if agent_type in layers.REVIEWERS:
-                return 0  # the reviewer's work is its verdict and runs, kept in the review layer by inspection.record
-            return self._index_build(lane, session, project, messages, reply, finished, parent, agent_type, identity)
         with self.store.lock:
             self.stamps = stamps
             try:
@@ -629,24 +650,35 @@ class Memory:
             finally:
                 self.stamps = None
 
-    def _index_build(self, lane, session, project, messages, reply, finished, parent, agent_type, identity=None) -> int:
-        from . import layers
-        turns = rq.human_turns(messages)
-        if not turns:
-            return 0
-        finished = finished or (reply is not None and reply.get("stop_reason") not in ("tool_use", None))
-        done = len(turns) if finished else len(turns) - 1
-        exchanges = []
-        for seq in range(max(0, done - BACKFILL), done):
-            last = seq == len(turns) - 1
-            group = messages[turns[seq]:turns[seq + 1] if not last else len(messages)] + (
-                [{"role": "assistant", "content": reply["content"]}] if last and reply else [])
-            exchanges.append((seq, exchange(group), self._leaf_texts(group), group))
-        if not exchanges:
-            return 0
-        title = _first_line(clean(rq.human_text(messages[turns[0]])))
+    @staticmethod
+    def _within(layers, alias="c"):
+        """The SQL and arguments that limit rows to the readable layers; none for the owner (layers is None)."""
+        if layers is None:
+            return "", []
+        return f" and {alias}.agent_type in ({','.join('?' * len(layers))})", sorted(layers)
+
+    def readable(self, agent=None):
+        """The layers a reader may see: None (every layer) for the owner, the main thread (agent is None), else the agent's own
+        layer and those its read list names; a list holding * is every layer."""
+        if agent is None:
+            return None
+        own = layer_name(agent)
+        row = self.store.run("select reads from layer where name = ?", (own,))
+        named = {n.strip().lower() for n in (row[0]["reads"] if row else "").split(",") if n.strip()}
+        return None if "*" in named else {own} | {layer_key(n) for n in named}
+
+    def add_layer(self, name, source="auto", reads=None):
+        """Create the layer `name` with the default reads (its own layer only). `reads` and `source` change a layer only when
+        given; scan and the first write never touch a layer that exists."""
+        name = layer_name(name)
         with self.store.lock:
-            return layers.record(self, lane, session, project, title, parent, agent_type, exchanges, identity)
+            self.store.run("insert or ignore into layer (name, reads, source) values (?, '', ?)", (name, source))
+            if reads is not None:
+                self.store.run("update layer set reads = ?, source = ? where name = ?", (reads, source, name))
+        return name
+
+    def layers(self) -> list:
+        return [dict(r) for r in self.store.run("select name, reads, source from layer order by name")]
 
     def _index(self, lane, session, project, messages, reply, finished, assign, parent=0, agent_type="") -> int:
         turns = rq.human_turns(messages)
@@ -729,7 +761,7 @@ class Memory:
                 memo["v"] = None
         return memo["v"]
 
-    def _near(self, query, project, exclude_lane, lane=None, convo=None, roots=False, memo=None) -> list:
+    def _near(self, query, project, exclude_lane, lane=None, convo=None, layers=None, memo=None) -> list:
         """[(id, cosine)] of the exchanges nearest to `query` by meaning, nearest first; [] when that search is off."""
         model = semantic.active()
         if not model:
@@ -744,8 +776,8 @@ class Memory:
             sql, args = sql + " and c.lane = ?", args + [lane]
         if convo:
             sql, args = sql + " and (c.id = ? or c.parent = ?)", args + [convo, convo]
-        if roots:
-            sql += " and c.parent = 0"
+        more, extra = self._within(layers)
+        sql, args = sql + more, args + extra
         # shortcut: reads every vector of the project for each search, fine to about 20,000 exchanges; past that, use a vector index
         rows = self.store.run(sql, args)
         if not rows:
@@ -757,10 +789,10 @@ class Memory:
         near = [(r["id"], round(score, 4)) for r, score in zip(rows, scores) if score >= DENSE_MIN]
         return sorted(near, key=lambda p: (-p[1], p[0]))[:DENSE_TOP]
 
-    def _deep(self, words, terms, need, project, exclude_lane, known, lane=None, convo=None, roots=False) -> list:
+    def _deep(self, words, terms, need, project, exclude_lane, known, lane=None, convo=None, layers=None) -> list:
         """Exchanges the title-and-text search missed whose transcript (tool output included) holds the query, best first,
         each with the matching line as its snippet."""
-        sql = ("select n.id, n.kind, n.title, n.text, n.ts, n.project, n.convo, c.title ctitle, c.parent cparent, c.review creview, c.agent_type cagent, detail_fts.text dtext "
+        sql = ("select n.id, n.kind, n.title, n.text, n.ts, n.project, n.convo, c.title ctitle, c.parent cparent, c.agent_type cagent, detail_fts.text dtext "
                "from detail_fts join node n on n.id = detail_fts.rowid join convo c on c.id = n.convo "
                "where detail_fts match ? and n.kind = 'leaf'")
         args = [" OR ".join(f'"{w}"' for w in words)]
@@ -772,8 +804,8 @@ class Memory:
             sql, args = sql + " and c.lane = ?", args + [lane]
         if convo:
             sql, args = sql + " and (c.id = ? or c.parent = ?)", args + [convo, convo]
-        if roots:
-            sql += " and c.parent = 0"
+        more, extra = self._within(layers)
+        sql, args = sql + more, args + extra
         found = []
         for row in self.store.run(sql + " order by bm25(detail_fts) limit 20", args):
             if row["id"] in known:
@@ -786,7 +818,7 @@ class Memory:
             found.append(hit)
         return found
 
-    def _facts(self, query, words, terms, need, project, exclude_lane, lane=None, convo=None, roots=False, memo=None) -> tuple:
+    def _facts(self, query, words, terms, need, project, exclude_lane, lane=None, convo=None, layers=None, memo=None) -> tuple:
         """The facts that match `query`: (by words, by meaning). Each is a list of (exchange id, fact text), best first."""
         where, args = "", []
         for clause, value in ((" and n.project = ?", project), (" and c.lane != ?", exclude_lane), (" and c.lane = ?", lane)):
@@ -794,8 +826,8 @@ class Memory:
                 where, args = where + clause, args + [value]
         if convo:
             where, args = where + " and (c.id = ? or c.parent = ?)", args + [convo, convo]
-        if roots:
-            where += " and c.parent = 0"
+        more, extra = self._within(layers)
+        where, args = where + more, args + extra
         join = "join node n on n.id = f.node join convo c on c.id = n.convo where n.kind = 'leaf'" + where
         by_words, by_meaning = [], []
         if words and terms:
@@ -813,21 +845,21 @@ class Memory:
             by_meaning = [(node, text) for _, node, text in near]
         return by_words, by_meaning
 
-    def search(self, query, project=None, exclude_lane=None, limit=8, kind="leaf", lane=None, deep=True, convo=None, roots=False) -> list:
+    def search(self, query, project=None, exclude_lane=None, limit=8, kind="leaf", lane=None, deep=True, convo=None, layers=None) -> list:
         """Stored exchanges that match `query`, best first. Needs two of its words (one if it has one).
 
         With a model installed, exchanges near the query by meaning are added, and the two rankings are
         merged by reciprocal rank fusion. `deep=False` leaves out exchanges only their transcript (tool output,
         web pages) matches: what is printed unmarked into a conversation must not carry that text.
-        `convo` limits it to one conversation (by id) and the sub-agent work filed under it; `roots` leaves sub-agent work out.
+        `convo` limits it to one conversation (by id) and the sub-agent work filed under it; `layers` (a set of layer names; None is every layer) limits it to the layers a reader may see.
         """
         words = sorted({w for w in re.findall(r"[a-z0-9_]{2,}", query.lower()) if w not in STOP})[:24]
         terms = set(tokens(query))
         memo = {}  # the query's vector, shared by the exchange search and the fact search
-        near = self._near(query, project, exclude_lane, lane, convo, roots, memo) if kind == "leaf" else []
+        near = self._near(query, project, exclude_lane, lane, convo, layers, memo) if kind == "leaf" else []
         if (not words or not terms) and not near:
             return []
-        sql = ("select n.id, n.kind, n.title, n.text, n.ts, n.vec, n.project, n.convo, c.title ctitle, c.parent cparent, c.review creview, c.agent_type cagent, "
+        sql = ("select n.id, n.kind, n.title, n.text, n.ts, n.vec, n.project, n.convo, c.title ctitle, c.parent cparent, c.agent_type cagent, "
                "bm25(node_fts, 3.0, 1.0) rank from node_fts join node n on n.id = node_fts.rowid "
                "join convo c on c.id = n.convo where node_fts match ? and n.kind = ?")
         args = [" OR ".join(f'"{w}"' for w in words), kind]
@@ -839,8 +871,8 @@ class Memory:
             sql, args = sql + " and c.lane = ?", args + [lane]
         if convo:
             sql, args = sql + " and (c.id = ? or c.parent = ?)", args + [convo, convo]
-        if roots:
-            sql += " and c.parent = 0"
+        more, extra = self._within(layers)
+        sql, args = sql + more, args + extra
         vector, need, hits = embed.embed(query), min(2, len(terms)), []
         for row in self.store.run(sql + " order by rank limit 60", args) if words and terms else []:
             overlap = len(terms & set(tokens(row["title"] + " " + row["text"])))
@@ -851,8 +883,8 @@ class Memory:
         hits.sort(key=lambda h: (-h["score"], -h["ts"], h["id"]))
         for hit in hits:
             hit.pop("vec", None)
-        deep = self._deep(words, terms, need, project, exclude_lane, {hit["id"] for hit in hits}, lane, convo, roots) if deep and kind == "leaf" and words and terms else []
-        facts = self._facts(query, words, terms, need, project, exclude_lane, lane, convo, roots, memo) if kind == "leaf" else ([], [])
+        deep = self._deep(words, terms, need, project, exclude_lane, {hit["id"] for hit in hits}, lane, convo, layers) if deep and kind == "leaf" and words and terms else []
+        facts = self._facts(query, words, terms, need, project, exclude_lane, lane, convo, layers, memo) if kind == "leaf" else ([], [])
         if not near and not deep and not any(facts):
             return hits[:limit]
         fused = {hit["id"]: 1 / (RRF_K + rank) for rank, hit in enumerate(hits, 1)}
@@ -872,7 +904,7 @@ class Memory:
         hits += deep
         known = {hit["id"] for hit in hits}
         extra = [n for n in dict.fromkeys([n for n, _ in near] + list(said)) if n not in known]
-        for row in self.store.run("select n.id, n.kind, n.title, n.text, n.ts, n.project, n.convo, c.title ctitle, c.parent cparent, c.review creview, c.agent_type cagent "
+        for row in self.store.run("select n.id, n.kind, n.title, n.text, n.ts, n.project, n.convo, c.title ctitle, c.parent cparent, c.agent_type cagent "
                                   "from node n join convo c on c.id = n.convo "
                                   f"where n.id in ({','.join('?' * len(extra))})", extra) if extra else []:
             hits.append(dict(row, snippet=snippet(row["text"], terms)))
@@ -891,37 +923,22 @@ class Memory:
         except Exception:
             return []
 
-    def within(self, convo_id, limit=20) -> list:
+    def within(self, convo_id, limit=20, layers=None) -> list:
         """The exchanges stored under one conversation, its sub-agents' work included, newest first, shaped like search hits."""
+        more, extra = self._within(layers)
         return [dict(r, snippet=snippet(r["text"], set())) for r in self.store.run(
-            "select n.id, n.convo, n.title, n.text, n.ts, c.parent cparent, c.review creview, c.agent_type cagent from node n join convo c on c.id = n.convo "
-            "where n.kind = 'leaf' and (c.id = ? or c.parent = ?) order by n.ts desc, n.id desc limit ?", (convo_id, convo_id, limit))]
+            "select n.id, n.convo, n.title, n.text, n.ts, c.parent cparent, c.agent_type cagent from node n join convo c on c.id = n.convo "
+            f"where n.kind = 'leaf' and (c.id = ? or c.parent = ?){more} order by n.ts desc, n.id desc limit ?", [convo_id, convo_id, *extra, limit])]
 
     def convo_of(self, lane):
         """{"id", "project"} of the conversation stored for this lane, or None while it is not stored yet."""
         rows = self.store.run("select id, project from convo where lane = ? and parent = 0", (lane,)) if lane else []
         return dict(rows[0]) if rows else None
 
-    def gate(self, session, holds=2) -> str:
-        """The reason to keep an Opus main thread from ending its turn while its sub-agents' work is unreviewed, or "".
-        Each conversation is held at most `holds` times, so a model that cannot review is never stuck."""
-        main = self.state.get(f"main:{session}") or {}
-        lane = main.get("lane") or ""
-        own = self.convo_of(lane)
-        if not own or family(main.get("answered") or "") != "opus":
-            return ""
-        from . import layers
-        pending = [a for a in layers.open_attempts(self.store, lead=own["id"]) if a["feature"] != "lead edits"]
-        held = self.state.get(f"gateheld:{lane}") or 0
-        if not pending or held >= holds:
-            return ""
-        self.state.put(f"gateheld:{lane}", held + 1)
-        names = "; ".join(f"{a['id']}: {a['feature'][:60]}" for a in pending)
-        return (f"Sub-agent work in this conversation is unproven ({names}). It stays out of memory until the inspector "
-                "runs it and passes its commit: commit it on a branch and ask the inspector before you finish.")
-
-    def recent(self, project=None, exclude_lane=None, limit=3, since=None, until=None) -> list:
-        sql, args = "select * from convo where turns > 0 and parent = 0", []
+    def recent(self, project=None, exclude_lane=None, limit=3, since=None, until=None, layers=None) -> list:
+        sql, args = "select * from convo c where turns > 0 and parent = 0", []
+        more, extra = self._within(layers)
+        sql, args = sql + more, args + extra
         if since:
             sql, args = sql + " and updated >= ?", args + [since]
         if until:
@@ -994,7 +1011,7 @@ class Memory:
                         "asked": asked(r["text"]), "said": said(r["text"])})
         return out
 
-    def user_messages(self, project=None, convo_id=None, since=None, until=None, query="", limit=30) -> list:
+    def user_messages(self, project=None, convo_id=None, since=None, until=None, query="", limit=30, layers=None) -> list:
         """What the person typed, oldest first: the newest `limit` that fit the filters. Words in `query` must all appear."""
         sql, args = ("select n.id, n.seq, n.ts, n.text, n.convo, c.title ctitle from node n join convo c on c.id = n.convo "
                      "where n.kind = 'leaf' and n.status != 'noise'"), []
@@ -1004,6 +1021,8 @@ class Memory:
                 sql, args = sql + clause, args + [value]
         if convo_id is None:
             sql += " and c.parent = 0"  # a sub-agent's prompt is not something the person typed
+        more, extra = self._within(layers)
+        sql, args = sql + more, args + extra
         words = re.findall(r"[a-z0-9_]{2,}", query.lower())
         found = []
         # shortcut: reads every matching exchange of the range and filters in Python; narrow it with `since` on a big store
@@ -1043,10 +1062,11 @@ class Memory:
             f"select {SHOWN_STATUS} as status, count(*) n from node n where n.kind = 'leaf' group by 1")}
         return {name: found.get(name, 0) for name in SHOWN}
 
-    def read(self, node_id: int):
-        """One node with what is under it: a topic's exchanges, or an exchange's full text."""
+    def read(self, node_id: int, layers=None):
+        """One node with what is under it: a topic's exchanges, or an exchange's full text. None when it is not in a readable layer."""
+        more, extra = self._within(layers)
         rows = self.store.run(f"select n.*, {SHOWN_STATUS} as shown, c.title ctitle, c.started from node n join convo c on c.id = n.convo "
-                              "where n.id = ?", (node_id,))
+                              f"where n.id = ?{more}", [node_id, *extra])
         if not rows:
             return None
         node = dict(rows[0])
@@ -1125,17 +1145,15 @@ class Memory:
         One budget (limit_chars) is shared in order: a day-grouped timeline of the project's recent conversations (one line each, then its
         decisions and still-open work), then the exchanges related to this
         message. Exchanges with the same text are shown once, under the newest id. Nothing passes the budget.
-        `agent_type` is set for a sub-agent's note: earlier sub-agents' work is then searched too, and that of the same type comes first."""
+        `agent_type` is set for a sub-agent's note, which reads only the layers its layer may read (its own by default); the owner's note reads every layer."""
         if not project:
             return ""
-        from . import layers
         sub = agent_type is not None
-        who = layers.role(agent_type, sub)
-        # work (promoted sub-agent rows) is for leads and builders; the reviewer sees only the owner's own conversations
-        hits = self.search(first_text, project=project, exclude_lane=lane, limit=12 if sub else 6, deep=False,
-                           roots=who == "reviewer" or not sub)  # a sub-agent's prompt is not the person's request
-        if sub:  # a boost, not a filter: other work stays, in its own order
-            hits = sorted(hits, key=lambda h: not (agent_type and h.get("cagent") == agent_type))[:6]
+        own = layer_name(agent_type) if sub else OWNER
+        layers = self.readable(agent_type) if sub else None
+        hits = self.search(first_text, project=project, exclude_lane=lane, limit=12 if sub else 6, deep=False, layers=layers)
+        if sub:  # a boost, not a filter: other readable work stays, in its own order
+            hits = sorted(hits, key=lambda h: h.get("cagent") != own)[:6]
         one = lambda text, n: " ".join(text.split())[:n]  # noqa: E731
         head = (f"Almnc memory for this project ({self.projects.name(project)}), from earlier conversations on "
                 "this machine. It can be out of date: check it against the code before relying on it. " + QUOTED)
@@ -1148,7 +1166,7 @@ class Memory:
             return text if len(text) <= n else text[:n - 1].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
 
         lines, room = [head], limit_chars - len(head) - 1 - (len(hint) + 1 if hint else 0)
-        name, found = self.findings_for(project, first_text, finding_lines)
+        name, found = ("", []) if sub else self.findings_for(project, first_text, finding_lines)
         if found:
             block = "\n".join([f"Past review findings for {name}:"] + [
                 f"  {r['file']}:{r['line']} {' '.join((r['text'] or '').split())} ({r['pr'] or 'review'} {(r['sha'] or '')[:7]})"
@@ -1224,12 +1242,12 @@ class Memory:
                 room -= len(body) + 1
             return chosen
 
-        main = self.recent(project=project, exclude_lane=lane, limit=STANDING_CONVOS)
+        main = self.recent(project=project, exclude_lane=lane, limit=STANDING_CONVOS, layers=layers)
         if sub:
             mine = [dict(r) for r in self.store.run(
                 "select * from convo where turns > 0 and parent != 0 and project = ? and agent_type = ? and lane != ? "
-                "order by updated desc, id desc limit ?", (project, agent_type, lane, AGENT_CONVOS))]
-            chosen = block(units(mine), f"Earlier {agent_type} work in this project:", True)
+                "order by updated desc, id desc limit ?", (project, own, lane, AGENT_CONVOS))]
+            chosen = block(units(mine), f"Earlier {own} work in this project:", True)
             chosen += block(units(main, only_open=3), "Main thread, latest:", not chosen)
         else:
             chosen = block(units(main), "", True)
@@ -1239,7 +1257,7 @@ class Memory:
             key = one(h["title"], 90).lower()[:80]
             if h["id"] not in shown and key not in seen:
                 seen.add(key)
-                related.append(f"{h['id']} {time.strftime('%Y-%m-%d', time.localtime(h['ts']))} {one(h['title'], 90)}{unreviewed(h)}: {one(h['snippet'], 120)}")
+                related.append(f"{h['id']} {time.strftime('%Y-%m-%d', time.localtime(h['ts']))} {one(h['title'], 90)}: {one(h['snippet'], 120)}")
         title, cap, spent = "Related to this message:", min(900, room), 0
         spent = len(title) + 1
         body = []
@@ -1250,21 +1268,6 @@ class Memory:
             spent += len(item) + 1
         if body:
             lines.extend([title, *body])
-        try:
-            extra = ""
-            if who == "reviewer":
-                extra = layers.reviewer_note(self.store, project, max(0, room - 1))
-            elif who == "builder":  # a fresh builder after a dropped attempt: the failing runs, not the old reasoning
-                extra = layers.fresh_note(self.store, project, _first_line(clean(first_text)), max(0, room - 1))
-            elif who == "lead":
-                attempts = [a for a in layers.open_attempts(self.store) if a["project"] == project]
-                if attempts:
-                    extra = (f"Unproven sub-agent work: {len(attempts)} open attempt(s) in the build layer, not in memory "
-                             "until the inspector passes their commit.")
-            if extra and len(extra) + 1 <= room:
-                lines.append(extra)
-        except Exception as exc:  # the note is extra: a failure must not cost the recall
-            report.log_error("memory:layers", exc)
         if len(lines) == 1:
             return ""
         if hint:
@@ -1307,12 +1310,6 @@ class Memory:
         self._drop_lane(row["lane"])
         for child in self.store.run("select id, lane from convo where parent = ?", (row["id"],)):  # a sub-agent's work goes with its parent
             self._remove(child)
-        from . import layers
-        owned = [r["id"] for r in self.store.run("select id from attempt where lead = ?", (row["id"],))]
-        self.store.run("delete from workedit where convo = ?", (row["id"],))
-        self.store.many("delete from workedit where convo = 0 and attempt = ?", [(a,) for a in owned])  # the lead's own edits
-        for lane in layers.forget(self.store, row["id"]):  # unpromoted sub-agent work lives in build
-            self._drop_lane(lane)
         self._drop_nodes([r["id"] for r in self.store.run("select id from node where convo = ?", (row["id"],))])
         library.drop(self.store, [row["id"]])
         self.store.run("delete from convo where id = ?", (row["id"],))
@@ -1341,7 +1338,6 @@ class Memory:
             self.store.run("insert into node_fts(node_fts) values ('optimize')")
             self.store.run("insert into detail_fts(detail_fts) values ('optimize')")
             self.store.run("insert into fact_fts(fact_fts) values ('optimize')")
-            self.store.run("insert into buildnode_fts(buildnode_fts) values ('optimize')")
             self.store.run("pragma wal_checkpoint(TRUNCATE)")
             self.state.run("pragma wal_checkpoint(TRUNCATE)")  # state.db holds copies of the same text (stubs, recall notes)
         except Exception:  # a locked or busy file is cleaned by the next merge; the rows themselves are gone
@@ -1515,13 +1511,6 @@ class MemoryLayer:
             return
         if not main:
             return
-        try:  # strikes act: the lead hears once when an attempt was dropped or must go to the owner
-            from . import layers
-            told = layers.actions(self.memory.store, ctx.session)
-            if told and messages and messages[-1].get("role") == "user":
-                self._add(messages[-1], "<system-reminder>\n" + told + "\n</system-reminder>")
-        except Exception as exc:
-            report.log_error("memory:strikes", exc)
         first = messages[rq.human_turns(messages)[0]]
         note = ctx.state.frozen(f"recall:{ctx.lane}", lambda: self.memory.recall(
             ctx.project, rq.human_text(first), ctx.lane, cfg["recall_chars"], tools_hint=cfg.get("tools", True),
@@ -1531,50 +1520,22 @@ class MemoryLayer:
         self._add(first, note)
         ctx.stats["memory"] = {"recall_chars": len(note)}
 
-    @staticmethod
-    def _model(ctx, orig) -> str:
-        """The model that really answered, after any rewrite."""
-        return str((getattr(ctx, "after", None) or orig).get("model") or "").lower()
-
-    def _review(self, ctx, orig, reply):
-        """File the note of a memory_review call in the reply, in the review layer. The tool itself only acknowledges.
-        A note never promotes work: only an inspector PASS does (layers.verdict)."""
-        from . import layers
-        for block in reply.get("content") or []:
-            if not (isinstance(block, dict) and block.get("type") == "tool_use" and str(block.get("name") or "").endswith("memory_review")
-                    and isinstance(block.get("input"), dict)):
-                continue
-            verdict = str(block["input"].get("verdict") or "")[:500]
-            own = self.memory.convo_of(ctx.lane)
-            if verdict and own:
-                layers.note(self.memory.store, ctx.session, own["id"], verdict)
-
     def observe(self, ctx, orig, reply):
         if not ctx.cfg["memory"]["enabled"]:
             return
-        self._review(ctx, orig, reply)
         if self._sub_thread(orig, ctx):
             parent = self._parent(ctx)
-            handed = self._handback(reply)
-            if parent and (handed or reply.get("stop_reason") not in ("tool_use", None)):  # filed when it has answered; nothing is stored while it works
-                reply = handed or reply
-                self.memory.index(ctx.lane, ctx.session, parent["project"], orig["messages"], reply, parent=parent["id"], agent_type=ctx.agent_type[:40],
-                                  identity=getattr(ctx, "identity", None))
-                from . import library
-                library.observe(self.memory, ctx, orig["messages"], reply)  # the row only feeds usage counts: no search shows it
-                self.memory.embed_pending()
+            if not parent:
+                return
+            reply = self._handback(reply) or reply
+            project, owner = parent["project"], {"parent": parent["id"], "agent_type": ctx.agent_type}
+        elif self._main_thread(orig, ctx):
+            project, owner = ctx.project, {}
+        else:
             return
-        if not self._main_thread(orig, ctx):
-            return
-        self.memory.state.merge(f"main:{ctx.session}", answered=self._model(ctx, orig))  # what the review gate checks
-        self.memory.index(ctx.lane, ctx.session, ctx.project, orig["messages"], reply)
-        own = self.memory.convo_of(ctx.lane)
-        if own:  # the lead's own edits are unproven too, until a review passes them
-            from . import layers
-            layers.record_lead_edits(self.memory.store, ctx.session, ctx.project, own["id"],
-                                     [{"role": "assistant", "content": reply.get("content") or []}], getattr(ctx, "identity", None))
+        self.memory.index(ctx.lane, ctx.session, project, orig["messages"], reply, **owner)
         if reply.get("stop_reason") == "tool_use":  # a long turn: keep what it has done so far searchable
-            self.memory.index_partial(ctx.lane, ctx.project, orig["messages"], reply)
+            self.memory.index_partial(ctx.lane, project, orig["messages"], reply)
         from . import library
         library.observe(self.memory, ctx, orig["messages"], reply)
         self.memory.embed_pending()

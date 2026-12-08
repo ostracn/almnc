@@ -6,14 +6,13 @@ from . import config, report
 
 SCHEMA = """
 create virtual table if not exists inspection using fts5(name unindexed, request unindexed, verdict, evidence);
-create virtual table if not exists review_pass using fts5(sha, red);
 create virtual table if not exists logerror using fts5("where", error);
 create table if not exists logerror_key (ts real not null, "where" text not null, error text not null, primary key (ts, "where", error));
 create table if not exists logimport_state (path text primary key, offset integer not null);
 create table if not exists finding (id integer primary key, project text, agent text, pr text, sha text, base text, file text, line integer, severity text, verdict text, text text, ts real, node integer);
 create virtual table if not exists finding_fts using fts5(file, text, pr, sha);
 """
-INSPECTOR = "almnc:inspector"
+REPORTS = "almnc:report"
 
 
 def text(value):
@@ -23,6 +22,8 @@ def text(value):
 def setup(store):
     with store.lock:
         store.db.executescript(SCHEMA)
+        store.db.execute("update finding set agent = ? where agent like 'almnc:%' and agent != ?", (REPORTS, REPORTS))
+        store.db.execute("drop table if exists review_pass")
 
 
 def _key(request, head):
@@ -89,7 +90,7 @@ def import_errors(store, path, offset):
 def run(store):
     setup(store)
     home = config.home()
-    counts = {"inspection": 0, "review": 0, "error": 0}
+    counts = {"inspection": 0, "error": 0}
     with store.lock:
         for path in sorted((home / "inspections" / "v3").glob("*.json")):
             try:
@@ -101,7 +102,7 @@ def run(store):
             changed = stored is None or tuple(stored) != row[1:]
             if changed:
                 if stored is not None:
-                    _forget(store, INSPECTOR, *_key(stored["request"], ""))
+                    _forget(store, REPORTS, *_key(stored["request"], ""))
                     store.db.execute("delete from inspection where name=?", (path.name,))
                 store.db.execute("insert into inspection (name, request, verdict, evidence) values (?,?,?,?)", row)
                 counts["inspection"] += 1
@@ -109,19 +110,9 @@ def run(store):
             if isinstance(findings, list) and findings:
                 pr, base, sha = _key(row[1], "")
                 indexed = store.db.execute("select 1 from finding where agent=? and pr=? and base=? and sha=? limit 1",
-                                           (INSPECTOR, pr, base, sha)).fetchone()
+                                           (REPORTS, pr, base, sha)).fetchone()
                 if changed or indexed is None:
-                    index_report(store, INSPECTOR, report_, "", project=_project(pr), node=0)
-        reviews = home / "reviews"
-        for path in sorted(reviews.glob("*")) if reviews.is_dir() else []:
-            if path.name.endswith(".red") or not path.is_file():
-                continue
-            flag = "red" if (reviews / (path.name + ".red")).exists() else ""
-            row = store.db.execute("select red from review_pass where sha=?", (path.name,)).fetchone()
-            if row is None or row["red"] != flag:
-                store.db.execute("delete from review_pass where sha=?", (path.name,))
-                store.db.execute("insert into review_pass (sha, red) values (?,?)", (path.name, flag))
-                counts["review"] += 1
+                    index_report(store, REPORTS, report_, "", project=_project(pr), node=0)
         current = home / "logs" / "requests.jsonl"
         rotated = home / "logs" / "requests.jsonl.1"
         size = current.stat().st_size if current.exists() else 0
@@ -162,13 +153,10 @@ def find(store, kind, query, limit=8):
             if row["name"] not in seen and len(seen) < limit:
                 seen.add(row["name"])
                 lines.append(f"{row['request']}: {row['verdict']} ({row['name']})")
-        lines += _finding_lines(store, INSPECTOR, match, limit)
+        lines += _finding_lines(store, REPORTS, match, limit)
     elif kind == "error":
         rows = store.run('select "where", error from logerror where logerror match ? limit ?', (match, limit))
         lines = [f"{row['where']}: {row['error']}" for row in rows]
-    elif kind == "review":
-        rows = store.run("select sha, red from review_pass where review_pass match ? limit ?", (match, limit))
-        lines = [f"review {row['sha'][:7]}" + (" with a red record" if row["red"] else "") for row in rows]
     else:
         lines = []
     return "\n".join(lines) if lines else "Nothing stored matches."

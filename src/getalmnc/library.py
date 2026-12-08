@@ -19,6 +19,7 @@ import time
 from . import steps as _steps
 
 from . import config
+from .agents import layer_name
 from . import request as rq
 from .match import STOP, tokens
 from .memory import QUOTED, _first_line, clean, exchange, redact
@@ -325,7 +326,7 @@ def _score(query, prompt) -> float:
     return round(shared / len(words), 3) if words and shared >= (MIN_SHARED_LONG if len(words) > LONG else MIN_SHARED) else 0.0
 
 
-def search(store, text, project="", limit=3, floor=0.0, min_tools=MIN_TOOLS) -> list:
+def search(store, text, project="", limit=3, floor=0.0, min_tools=MIN_TOOLS, layers=None) -> list:
     """Current entries that match `text`, as (score, entry) best first: those of `project` before any other project's,
     then by score, then the newer. The score is the word overlap of the text with the entry's request. Deterministic."""
     query = set(tokens(text))
@@ -333,10 +334,12 @@ def search(store, text, project="", limit=3, floor=0.0, min_tools=MIN_TOOLS) -> 
     if not query or not words:
         return []
     match, found = " OR ".join(f'"{w}"' for w in words), {}
+    more, extra = ("", ()) if layers is None else (
+        f" and exists (select 1 from convo g where g.id = l.convo and g.agent_type in ({','.join('?' * len(layers))}))", tuple(sorted(layers)))
     try:
         for scope in ([project] if project else []) + [None]:
-            rows = store.run(_SQL + (" and l.project = ?" if scope else "") + " order by bm25(library_fts), l.id limit ?",
-                             (match, min_tools, *([scope] if scope else []), CANDIDATES))
+            rows = store.run(_SQL + more + (" and l.project = ?" if scope else "") + " order by bm25(library_fts), l.id limit ?",
+                             (match, min_tools, *extra, *([scope] if scope else []), CANDIDATES))
             found.update({r["id"]: dict(r) for r in rows})
     except sqlite3.OperationalError:  # a store opened without the library tables
         return []
@@ -354,7 +357,7 @@ def find(store, text, project="", floor=0.0, min_tools=MIN_TOOLS):
 
 def _kind_scope(agent_type) -> tuple:
     if agent_type is not None:
-        return "exists (select 1 from convo c where c.id = l.convo and c.parent != 0 and c.agent_type = ?)", (agent_type,)
+        return "exists (select 1 from convo c where c.id = l.convo and c.parent != 0 and c.agent_type = ?)", (layer_name(agent_type),)
     return "not exists (select 1 from convo c where c.id = l.convo and c.parent != 0)", ()
 
 

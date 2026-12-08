@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import limits, profile, report, usage
+from . import limits, profile, report
 from .memory import SHOWN_STATUS, MemoryLayer, clean
 from .status import STATUSES
 
@@ -464,13 +464,6 @@ class SummaryLayer:
         if reply.get("stop_reason") in ("tool_use", None) or not ctx.project:  # nothing finished yet (None: cut off)
             return
         self._arm(ctx, orig)
-        own = self.memory.convo_of(ctx.lane)
-        if own:
-            try:
-                for child in self.memory.store.run("select id from convo where parent = ?", (own["id"],)):
-                    usage.score(self.memory, child["id"])
-            except Exception as exc:  # scoring is extra: this turn's summaries still run
-                report.log_error("usage", exc, ctx)
         store = ctx.state
         # Only this conversation's exchanges: the login on this request must not carry another conversation's text.
         rows = self.memory.store.run("select id from node where kind = 'leaf' and convo = (select id from convo where lane = ?) "

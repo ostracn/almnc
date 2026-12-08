@@ -502,14 +502,12 @@ def build_layers(cfg):
 
     cfg = cfg or config.load()
     store = Store(config.home() / "almnc.db")
-    memory = Memory(store)  # opens state.db beside it
+    memory = Memory(store, cfg=cfg)  # opens state.db beside it
     migrate.rename_agent_prefix(memory)
     dropped = migrate.drop_playbooks(memory, config.home())
     if dropped:
         print(f"Almnc: removed the playbook data: {', '.join(dropped)}", file=sys.stderr, flush=True)
     memory.prune(cfg["memory"]["keep_days"])
-    from . import layers
-    layers.prune(store)  # open sub-agent attempts nobody reviewed for weeks
     from . import logimport
     logimport.start_sync(cfg, store)
     threading.Thread(target=semantic.active, daemon=True).start()  # the first recall should not wait a second for the model
