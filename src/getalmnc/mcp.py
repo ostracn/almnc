@@ -79,6 +79,54 @@ TOOLS = [
          "since": {"type": "string", "description": "How far back: 30m, 24h or 7d (default 24h)"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 100}}}},
 ]
+ADMIN_TOOLS = [
+    {"name": "layer_define", "description": "Define a layer (admin).", "inputSchema": {"type": "object", "required": ["token", "name"], "properties": {
+        "token": {"type": "string"}, "name": {"type": "string"}, "write_rule": {"type": "string"}, "evidence": {"type": "array", "items": {"type": "string"}},
+        "promotes_to": {"type": "string"}, "readable_by": {}, "writable_by": {}}}},
+    {"name": "layer_list", "description": "List layers (admin).", "inputSchema": {"type": "object", "required": ["token"], "properties": {"token": {"type": "string"}}}},
+    {"name": "record_write", "description": "Write a record (admin).", "inputSchema": {"type": "object", "required": ["token", "role", "layer"], "properties": {
+        "token": {"type": "string"}, "role": {"type": "string"}, "layer": {"type": "string"}, "fields": {"type": "object"}}}},
+    {"name": "record_promote", "description": "Promote a record once (admin).", "inputSchema": {"type": "object", "required": ["token", "id"], "properties": {
+        "token": {"type": "string"}, "id": {"type": "integer"}}}},
+    {"name": "scope_register", "description": "Register a pane identity (admin).", "inputSchema": {"type": "object", "required": ["token", "identity"], "properties": {
+        "token": {"type": "string"}, "identity": {"type": "object"}}}},
+]
+ADMIN_NAMES = {t["name"] for t in ADMIN_TOOLS}
+
+
+def admin_token() -> str:
+    """The token only almux holds. Unset in every Claude session, so the admin tools are neither listed nor callable there."""
+    return os.environ.get("ALMNC_ADMIN_TOKEN", "")
+
+
+def admin_call(memory, name, args) -> str:
+    import hmac
+    token = admin_token()
+    if not token or not hmac.compare_digest(str(args.get("token") or ""), token):
+        raise PermissionError("admin token required")
+    from . import layerdata
+    store = memory.store
+    if name == "layer_define":
+        keys = ("name", "write_rule", "evidence", "promotes_to", "readable_by", "writable_by")
+        return json.dumps({"defined": layerdata.define(store, **{k: args[k] for k in keys if k in args})})
+    if name == "layer_list":
+        return json.dumps(layerdata.listing(store))
+    if name == "record_write":
+        fields = dict(args.get("fields") or {})
+        allowed = {"session", "lead_session", "feature", "attempt", "project", "worktree", "config_home", "request_id", "title", "body", "payload", "status"}
+        return json.dumps({"id": layerdata.write(store, str(args["role"]), str(args["layer"]), **{k: v for k, v in fields.items() if k in allowed})})
+    if name == "record_promote":
+        return json.dumps({"id": layerdata.promote(store, int(args["id"]))})
+    if name == "scope_register":
+        from .worker import identity
+        ident = identity(args.get("identity"))
+        if not ident:
+            raise ValueError("identity needs a session")
+        layers.remember(store, ident)
+        return json.dumps({"session": ident["session"]})
+    raise KeyError(name)
+
+
 for _tool in TOOLS:
     if _tool["name"] != "memory_review":
         _tool["annotations"] = {"readOnlyHint": True}
@@ -228,6 +276,8 @@ def search_kind(memory, kind, query, limit, cwd) -> str:
 
 
 def call(memory, name, args, cwd) -> str:
+    if name in ADMIN_NAMES:
+        return admin_call(memory, name, args)
     if name == "memory_search":
         convo_id, query = args.get("conversation"), str(args.get("query") or "")
         if convo_id is not None:
@@ -327,7 +377,8 @@ def call(memory, name, args, cwd) -> str:
 
 def listed(cfg) -> list:
     """The tools to offer: memory_* and library_find, while memory.tools is on."""
-    return TOOLS if cfg["memory"].get("tools", True) else []
+    tools = TOOLS if cfg["memory"].get("tools", True) else []
+    return tools + ADMIN_TOOLS if admin_token() else tools
 
 
 def handle(memory, message, cwd):
