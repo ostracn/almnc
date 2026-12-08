@@ -25,15 +25,15 @@ class Resolve(unittest.TestCase):
             self.assertEqual(agents.resolve(self.state, "s", "L" + header, header, "do the work"), header)
 
     def test_generic_header_takes_the_name_from_the_parents_call_once(self):
-        agents.note_calls(self.state, "s", {"content": [use(1, "Q-7", "audit  the\nvault"), use(2, "plug:rev", "review it")]})
+        agents.note_calls(self.state, "s", {"content": [use(1, "Q-7", "audit  the\nvault"), use(2, "plug:rev", "review it for bugs")]})
         agents.note_calls(self.state, "s", {"content": [use(1, "Q-7", "audit the vault")]})
         self.assertEqual(len(self.state.get("agentcalls:s")), 2)
         self.assertEqual(agents.resolve(self.state, "s", "L-custom", "custom", "audit the vault"), "q-7")
         self.assertEqual(agents.resolve(self.state, "s", "L-custom", "custom", "other text"), "q-7", "a lane keeps the name it was given")
         for i, header in enumerate(("", "CUSTOM")):
-            agents.note_calls(self.state, "s", {"content": [use(10 + i, "zed", f"job {i}")]})
-            self.assertEqual(agents.resolve(self.state, "s", f"M{i}", header, f"job {i}"), "zed")
-        self.assertEqual(agents.resolve(self.state, "s", "L2", "", "review it"), "plug:rev")
+            agents.note_calls(self.state, "s", {"content": [use(10 + i, "zed", f"do the job number {i}")]})
+            self.assertEqual(agents.resolve(self.state, "s", f"M{i}", header, f"do the job number {i}"), "zed")
+        self.assertEqual(agents.resolve(self.state, "s", "L2", "", "review it for bugs"), "plug:rev")
 
     def test_unresolved_stays_empty_so_the_layer_is_agent(self):
         for header, text in (("custom", "nothing matches"), ("", ""), ("custom", "x")):
@@ -41,14 +41,14 @@ class Resolve(unittest.TestCase):
             self.assertEqual(agents.layer_name(name), "agent")
 
     def test_same_prompt_for_two_different_types_is_not_guessed(self):
-        agents.note_calls(self.state, "s", {"content": [use(1, "zed", "same"), use(2, "q-7", "same")]})
-        self.assertEqual(agents.layer_name(agents.resolve(self.state, "s", "L1", "custom", "same")), "agent")
+        agents.note_calls(self.state, "s", {"content": [use(1, "zed", "same prompt here"), use(2, "q-7", "same prompt here")]})
+        self.assertEqual(agents.layer_name(agents.resolve(self.state, "s", "L1", "custom", "same prompt here")), "agent")
 
     def test_same_prompt_twice_for_one_type_claims_one_call_per_lane(self):
-        agents.note_calls(self.state, "s", {"content": [use(1, "zed", "same"), use(2, "zed", "same")]})
-        self.assertEqual(agents.resolve(self.state, "s", "L1", "custom", "same"), "zed")
-        self.assertEqual(agents.resolve(self.state, "s", "L2", "custom", "same"), "zed")
-        self.assertEqual(agents.layer_name(agents.resolve(self.state, "s", "L3", "custom", "same")), "agent")
+        agents.note_calls(self.state, "s", {"content": [use(1, "zed", "same prompt here"), use(2, "zed", "same prompt here")]})
+        self.assertEqual(agents.resolve(self.state, "s", "L1", "custom", "same prompt here"), "zed")
+        self.assertEqual(agents.resolve(self.state, "s", "L2", "custom", "same prompt here"), "zed")
+        self.assertEqual(agents.layer_name(agents.resolve(self.state, "s", "L3", "custom", "same prompt here")), "agent")
 
     def test_other_sessions_and_non_agent_tools_do_not_match(self):
         agents.note_calls(self.state, "s", {"content": [{"type": "tool_use", "id": "x", "name": "Bash", "input": {"subagent_type": "zed", "prompt": "p"}}, use(2, "zed", "p")]})
@@ -73,16 +73,16 @@ class RewriteUsesTheResolvedName(unittest.TestCase):
     def test_ctx_agent_type_is_resolved_in_rewrite_for_sub_threads_only(self):
         state = State(Path(tempfile.mkdtemp()) / "state.db")
         pipe = Pipeline(config.load(), state=state)
-        agents.note_calls(state, "s", {"content": [use(1, "zed", "port it")]})
+        agents.note_calls(state, "s", {"content": [use(1, "zed", "port it to rust now")]})
 
         def go(headers, text):
             ctx = Ctx(pipe, {"x-claude-code-session-id": "s", **headers}, "messages")
             pipe.rewrite(json.dumps({"model": "m", "tools": TOOLS, "messages": [{"role": "user", "content": text}]}).encode(), ctx)
             return ctx
-        self.assertEqual(go({"x-claude-code-agent-id": "a1", "x-claude-code-agent-type": "custom"}, "port it").agent_type, "zed")
+        self.assertEqual(go({"x-claude-code-agent-id": "a1", "x-claude-code-agent-type": "custom"}, "port it to rust now").agent_type, "zed")
         self.assertEqual(go({"x-claude-code-agent-id": "a2", "x-claude-code-agent-type": "custom"}, "unrelated").agent_type, "")
-        self.assertEqual(go({"x-claude-code-agent-id": "a3", "x-claude-code-agent-type": "Explore"}, "port it").agent_type, "Explore")
-        self.assertEqual(go({}, "port it").agent_type, "")
+        self.assertEqual(go({"x-claude-code-agent-id": "a3", "x-claude-code-agent-type": "Explore"}, "port it to rust now").agent_type, "Explore")
+        self.assertEqual(go({}, "port it to rust now").agent_type, "")
 
 
 class NoteOnlyPointsAtReadableConversations(unittest.TestCase):

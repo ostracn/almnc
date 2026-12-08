@@ -8,7 +8,8 @@ DEFAULT = "agent"
 NAME_CHARS = 64
 GENERIC = {"", "custom"}
 SPAWNERS = ("Agent", "Task")
-PROMPT = 500
+PROMPT = 2000
+MIN_PROMPT = 12
 CALLS = 64
 
 
@@ -24,7 +25,7 @@ def layer_name(name) -> str:
 
 
 def _text(value) -> str:
-    return " ".join(str(value or "").split())[:PROMPT]
+    return " ".join(str(value or "").split())
 
 
 def note_calls(state, session, reply) -> None:
@@ -34,8 +35,8 @@ def note_calls(state, session, reply) -> None:
     new = []
     for block in reply.get("content") or []:
         spec = block.get("input") if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") in SPAWNERS else None
-        if isinstance(spec, dict) and key(spec.get("subagent_type")) and _text(spec.get("prompt")):
-            new.append({"id": str(block.get("id")), "type": key(spec["subagent_type"]), "prompt": _text(spec["prompt"]), "lane": ""})
+        if isinstance(spec, dict) and key(spec.get("subagent_type")) and _text(spec.get("prompt"))[:PROMPT]:
+            new.append({"id": str(block.get("id")), "type": key(spec["subagent_type"]), "prompt": _text(spec["prompt"])[:PROMPT], "lane": ""})
     if new:
         state.update(f"agentcalls:{session}", lambda old: ((old or []) + [c for c in new if c["id"] not in {o["id"] for o in old or []}])[-CALLS:])
 
@@ -43,7 +44,7 @@ def note_calls(state, session, reply) -> None:
 def resolve(state, session, lane, header, first_text) -> str:
     """The agent type of a sub-agent request. A specific header is authoritative. A generic one ('custom' or empty, which
     Claude Code sends for every agent defined by the user, a project or a plugin) takes the subagent_type of the main
-    thread's own Agent call whose prompt is this agent's first message, once per call; "" when no single call matches."""
+    thread's own Agent call whose prompt the first message contains (it may carry text before or after), once per call; "" when no single call matches."""
     if key(header) not in GENERIC:
         return header
     if state is None or not lane:
@@ -54,7 +55,9 @@ def resolve(state, session, lane, header, first_text) -> str:
     probe, found = _text(first_text), []
 
     def claim(old):
-        free = [c for c in old or [] if not c["lane"] and c["prompt"] == probe]
+        free = [c for c in old or [] if not c["lane"] and len(c["prompt"]) >= MIN_PROMPT and c["prompt"] in probe]
+        longest = max((len(c["prompt"]) for c in free), default=0)
+        free = [c for c in free if len(c["prompt"]) == longest]
         if free and len({c["type"] for c in free}) == 1:
             free[0]["lane"] = lane
             found.append(free[0]["type"])
