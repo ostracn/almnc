@@ -24,16 +24,17 @@ class VariadicFlagOrder(unittest.TestCase):
         self.cfg["memory"].update(enabled=True, tools=True)
 
     def launch_args(self, args):
-        return launcher.with_profile(launcher.with_memory_tools(list(args), self.cfg), self.cfg)
+        return launcher.one_prompt(launcher.with_profile(launcher.with_memory_tools(list(args), self.cfg), self.cfg))
 
     def test_no_variadic_flag_is_followed_by_a_separate_value(self):
         for flag in ("--mcp-config", "--add-dir"):
             self.assertNotIn(flag, self.launch_args(["skill", "scan", "x"]))
 
     def test_leading_words_stay_after_every_flag(self):
-        for words in (["skill", "scan", "x"], ["cheatsheet"], ["fix the bug"], ["-p", "hi"], ["--", "hi"]):
+        for words, tail in ((["skill", "scan", "x"], ["skill scan x"]), (["cheatsheet"], ["cheatsheet"]), (["fix the bug"], ["fix the bug"]), (["-p", "hi"], ["-p", "hi"]), (["--", "hi"], ["--", "hi"])):
             args = self.launch_args(words)
-            self.assertEqual(args[-len(words):], words)
+            self.assertEqual(args[-len(tail):], tail)
+            words = tail
             for flag in args[:-len(words)]:
                 self.assertTrue(flag.startswith("--") or not flag.startswith("-"))
             self.assertTrue(any(a.startswith("--mcp-config=") for a in args))
@@ -50,10 +51,11 @@ class VariadicFlagOrder(unittest.TestCase):
         stub.write_text(STUB)
         import json
         import subprocess
-        for words in (["skill", "scan", "x"], ["a quoted prompt"], ["-p", "last"]):
+        for words in (["skill scan x"], ["a quoted prompt"], ["-p", "last"]):
             out = subprocess.run([sys.executable, str(stub), *self.launch_args(words)], capture_output=True, text=True, check=True).stdout
             got = json.loads(out)
             self.assertEqual(got[-len(words):], words)
+            self.assertEqual(self.launch_args(["skill", "scan", "x"])[-1], "skill scan x")
             self.assertEqual([a for a in got if not a.startswith("--") and a not in words and "," not in a and os.sep not in a and "/" not in a], [])
 
 
