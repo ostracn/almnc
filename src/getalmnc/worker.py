@@ -6,7 +6,8 @@ Nothing else is ever written to stdout; notices go to stderr.
     {"id": 1, "call": "hello", "host_version": "0.1.0"}
       -> {"id": 1, "ok": true, "name": "almnc", "version": "...", "protocol": 2, "capabilities": ["rewrite", "observe", "startup_only", "hints"]}
     {"id": 2, "call": "rewrite", "request_id": "r1", "headers": {...}, "body": "<request JSON text>",
-     "login": "work", "profile": "default", "recompact": false, "kind": "messages"}
+     "login": "work", "profile": "default", "recompact": false, "kind": "messages",
+     "identity": {"role": "builder", "session": "s2", "lead": "s1", "feature": "f", "attempt": 1, ...}}  optional
       -> {"id": 2, "ok": true, "body": "<text to send>", "beta": "<anthropic-beta value to add>"}
       or {"id": 2, "ok": true, "reply": {"status": 400, "body": "<JSON text>"}}   answer with this instead of sending
     {"id": 3, "call": "observe", "request_id": "r1", "status": 200, "login": "work", "reply_body": "<reply text>"}
@@ -29,6 +30,7 @@ from .pipeline import Pipeline
 
 PROTOCOL = 2
 KEEP = 256  # requests whose `observe` may still arrive
+IDENTITY = ("role", "session", "parent", "lead", "feature", "profile", "project", "config_home")
 
 
 class Worker:
@@ -71,6 +73,16 @@ class Worker:
                 ctx.stats["profile"] = str(msg["profile"])
                 if msg.get("role"):
                     ctx.stats["role"] = str(msg["role"])
+            ident = identity(msg.get("identity"))
+            if ident:
+                ctx.identity = ctx.stats["identity"] = ident
+                if self.pipeline.memory_store is not None:
+                    from . import layers
+                    try:
+                        layers.remember(self.pipeline.memory_store, ident)
+                    except Exception as exc:
+                        from . import report
+                        report.log_error("worker:identity", exc)
             if msg.get("request_id"):
                 ctx.stats["host_request_id"] = str(msg["request_id"])[:64]
         if refusal:
@@ -89,6 +101,25 @@ class Worker:
             self.pipeline.finish(ctx, orig, raw, sent, int(msg.get("status") or 0),
                                  str(msg.get("reply_body") or "").encode("utf-8"), started)
         return {"ok": True, "hints": {}}
+
+
+def _encodable(s):
+    try:
+        s.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def identity(raw):
+    if not isinstance(raw, dict) or not isinstance(raw.get("session"), str) or not raw["session"]:
+        return None
+    out = {k: str(raw[k])[:200] for k in IDENTITY if isinstance(raw.get(k), str) and raw[k] and _encodable(raw[k])}
+    if type(raw.get("attempt")) is int and 0 < raw["attempt"] <= 999_999_999:
+        out["attempt"] = raw["attempt"]
+    if not out.get("session"):
+        return None
+    return out
 
 
 def serve(stdin=None, stdout=None, worker=None) -> int:

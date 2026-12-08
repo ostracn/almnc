@@ -15,7 +15,11 @@ create table if not exists attempt (
     id integer primary key, feature text not null, session text not null default '', lead integer not null default 0,
     project text not null default '', branch text not null default '', status text not null default 'open',
     strikes integer not null default 0, started real not null, updated real not null, agent_type text not null default '',
-    told integer not null default 0
+    told integer not null default 0, try integer not null default 0
+);
+create table if not exists identity (
+    session text primary key, lead text not null default '', feature text not null default '',
+    try integer not null default 0, role text not null default '', ts real not null
 );
 create index if not exists attempt_session on attempt (session, status);
 create table if not exists buildconvo (
@@ -61,8 +65,13 @@ REVIEWERS = {"inspector", "almnc:inspector"}
 
 def setup(store):
     store.db.executescript(SCHEMA)
-    if "told" not in {r["name"] for r in store.run("pragma table_info(attempt)")}:
+    cols = {r["name"] for r in store.run("pragma table_info(attempt)")}
+    if "told" not in cols:
         store.run("alter table attempt add column told integer not null default 0")
+    if "try" not in cols:
+        store.run("alter table attempt add column try integer not null default 0")
+    if "lead" not in {r["name"] for r in store.run("pragma table_info(buildedit)")}:
+        store.run("alter table buildedit add column lead integer not null default 0")
     store.run("insert into sqlite_sequence (name, seq) select 'buildnode', ? "
               "where not exists (select 1 from sqlite_sequence where name = 'buildnode')", (BUILD_BASE,))
 
@@ -84,15 +93,36 @@ def is_build(node_id) -> bool:
 
 # ---- writing -----------------------------------------------------------------
 
-def _attempt(store, feature, session, lead, project, now, agent_type="") -> int:
+def remember(store, ident):
+    """Keep a host pane's identity, so a verdict filed from that session keys on its feature and attempt."""
+    with store.lock:
+        store.db.execute("pragma busy_timeout=0")
+        try:
+            store.run("insert or replace into identity (session, lead, feature, try, role, ts) values (?,?,?,?,?,?)",
+                      (ident["session"], ident.get("lead") or "", ident.get("feature") or "", ident.get("attempt") or 1,
+                      ident.get("role") or "", time.time()))
+        finally:
+            store.db.execute("pragma busy_timeout=5000")
+
+
+def _linked(ident):
+    """(feature, lead session, attempt) a pane's work belongs to, or None when it has no feature."""
+    if not ident or not ident.get("feature"):
+        return None
+    return ident["feature"], ident.get("lead") or ident["session"], ident.get("attempt") or 1
+
+
+def _attempt(store, feature, session, lead, project, now, agent_type="", try_=0) -> int:
     sql, args = "select id from attempt where feature = ? and session = ? and status = 'open'", [feature, session]
+    if try_:
+        sql, args = sql + " and try = ?", args + [try_]
     if feature == "lead edits":  # each lead conversation owns its own edits, so forgetting one never touches another's
         sql, args = sql + " and lead = ?", args + [lead]
     rows = store.run(sql + " order by id desc limit 1", args)
     if rows:
         return rows[0]["id"]
-    return store.db.execute("insert into attempt (feature, session, lead, project, started, updated, agent_type) "
-                            "values (?,?,?,?,?,?,?)", (feature, session, lead, project, now, now, agent_type)).lastrowid
+    return store.db.execute("insert into attempt (feature, session, lead, project, started, updated, agent_type, try) "
+                            "values (?,?,?,?,?,?,?,?)", (feature, session, lead, project, now, now, agent_type, try_)).lastrowid
 
 
 def _edits(group):
@@ -107,7 +137,7 @@ def _edits(group):
                     yield block["name"], path
 
 
-def record(memory, lane, session, project, title, lead, agent_type, exchanges):
+def record(memory, lane, session, project, title, lead, agent_type, exchanges, identity=None):
     """Store a sub-agent's finished exchanges in the build layer. `exchanges` is [(seq, record, texts, group)].
     An exchange already stored with the same text is left alone; a later one that changed replaces it."""
     store, now = memory.store, time.time()
@@ -117,7 +147,9 @@ def record(memory, lane, session, project, title, lead, agent_type, exchanges):
     if rows:
         convo = dict(rows[0])
     else:
-        attempt = _attempt(store, title, lead_session, lead, project, now, agent_type)
+        linked = _linked(identity)
+        attempt = _attempt(store, linked[0], linked[1], lead, project, now, agent_type, linked[2]) if linked else \
+            _attempt(store, title, lead_session, lead, project, now, agent_type)
         store.run("insert into buildconvo (lane, session, project, title, lead, agent_type, attempt, started, updated) "
                   "values (?,?,?,?,?,?,?,?,?)", (lane, lead_session, project, title, lead, agent_type, attempt, now, now))
         convo = dict(store.run("select * from buildconvo where lane = ?", (lane,))[0])
@@ -146,15 +178,19 @@ def record(memory, lane, session, project, title, lead, agent_type, exchanges):
     return written
 
 
-def record_lead_edits(store, session, project, lead, group):
+def record_lead_edits(store, session, project, lead, group, identity=None):
     """Main-thread edits go to the build layer too, under an attempt the lead owns, until a review passes them."""
     edits = list(_edits(group))
     if not edits:
         return
     now = time.time()
-    attempt = _attempt(store, "lead edits", session, lead, project, now)
-    store.many("insert into buildedit (attempt, path, tool, ts) values (?,?,?,?)",
-               [(attempt, path, tool, now) for tool, path in edits])
+    linked = _linked(identity)
+    if linked and linked[1] != session:  # a child pane: its edits belong to the lead's feature and attempt
+        attempt = _attempt(store, linked[0], linked[1], lead, project, now, try_=linked[2])
+    else:
+        attempt = _attempt(store, "lead edits", session, lead, project, now)
+    store.many("insert into buildedit (attempt, path, tool, ts, lead) values (?,?,?,?,?)",
+               [(attempt, path, tool, now, lead) for tool, path in edits])
     store.run("update attempt set updated = ? where id = ?", (now, attempt))
 
 
@@ -182,9 +218,11 @@ def forget(store, lead) -> list:
         _drop_nodes(store, nodes)
         store.many("delete from buildedit where node = ?", [(n,) for n in nodes])
         store.run("delete from buildconvo where id = ?", (c["id"],))
+    store.run("delete from buildedit where lead = ?", (lead,))
     ids = {c["attempt"] for c in convos} | {r["id"] for r in store.run("select id from attempt where lead = ?", (lead,))}
     for aid in ids:
-        other = store.run("select lead from buildconvo where attempt = ? limit 1", (aid,))
+        other = store.run("select lead from buildconvo where attempt = ? union all select lead from buildedit "
+                          "where attempt = ? and lead not in (0, ?) limit 1", (aid, aid, lead))
         if other:  # another lead's work is still in it: hand the attempt over
             store.run("update attempt set lead = ? where id = ? and lead = ?", (other[0]["lead"], aid, lead))
             continue
@@ -204,7 +242,15 @@ def _norm(path) -> str:
 def matching(store, session, project, changed) -> list:
     """The open attempts a verdict on these changed files is about: in the inspector's session (or, when none is open
     there, the project), and among those the ones that edited a changed file. When none of them edited one, all of them."""
-    open_ = [dict(r) for r in store.run("select * from attempt where status = 'open' and session = ?", (session,))] if session else []
+    ident = store.run("select lead, feature, try from identity where session = ? and feature != ''", (session,)) if session else []
+    open_ = []
+    if ident:
+        i = ident[0]
+        open_ = [dict(r) for r in store.run(
+            "select * from attempt where status = 'open' and (session = ? or (feature = ? and try = ? and session = ?"
+            " and (? = '' or project = ?)))", (session, i["feature"], i["try"], i["lead"] or session, project or "", project or ""))]
+    if not open_ and session:
+        open_ = [dict(r) for r in store.run("select * from attempt where status = 'open' and session = ?", (session,))]
     if not open_ and project:
         open_ = [dict(r) for r in store.run("select * from attempt where status = 'open' and project = ?", (project,))]
     changed = [_norm(c) for c in changed or []]

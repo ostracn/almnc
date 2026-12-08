@@ -56,6 +56,7 @@ class Ctx:
         self.parent = headers.get("x-claude-code-parent-agent-id") or ""
         self.lane = self.model = self.cwd = self.project = ""
         self.profile = self.role = ""  # what a host passed for this request (decision 0002)
+        self.identity = None  # the host's pane identity (decision 0004)
         self.startup_only = False  # run only STARTUP_LAYERS (decision 0003)
         self.compaction_only = False  # run only COMPACTION_LAYERS
         self.hint_tokens = None  # the host's measured context size, used instead of compact.estimate
