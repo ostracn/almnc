@@ -60,7 +60,7 @@ def with_memory_tools(args, cfg):
         os.replace(draft, path)
     except OSError:
         return args
-    return ["--mcp-config", str(path), *args]
+    return [f"--mcp-config={path}", *args]
 
 
 def with_profile(args, cfg):
@@ -74,6 +74,53 @@ def with_profile(args, cfg):
     for note in notes:
         print(f"Almnc: {note}", file=sys.stderr)
     return [*flags, *args]
+
+
+ONE_VALUE = frozenset("""--agent --agents --append-system-prompt --autocompact --debug-file --effort --environment
+--fallback-model --input-format --json-schema --max-budget-usd --model -n --name --output-format --permission-mode
+--permission-prompts --plugin-dir --plugin-url --remote-control-session-name-prefix --session-id --setting-sources
+--settings --system-prompt --system-prompt-snapshot""".split())
+MANY_VALUES = frozenset("--add-dir --allowedTools --allowed-tools --betas --disallowedTools --disallowed-tools --file --mcp-config --tools".split())
+MAYBE_VALUE = frozenset("-d --debug --cloud --from-pr -r --resume --prompt-suggestions --remote-control --teleport -w --worktree".split())
+NO_VALUE = frozenset("""-p --print -c --continue --allow-dangerously-skip-permissions --ax-screen-reader --bg --background --bare --brief
+--chrome --no-chrome --dangerously-skip-permissions --desktop --disable-slash-commands --exclude-dynamic-system-prompt-sections
+--fork-session --forward-subagent-text -h --help --ide --include-hook-events --include-partial-messages --no-session-persistence
+--replay-user-messages --restricted --safe-mode --strict-mcp-config --tmux --verbose -v --version""".split())
+SUBCOMMANDS = frozenset("""accept-program agents attach auth auto-mode doctor gateway import install logs mcp plugin plugins purge
+respawn rm setup-token stop kill ultrareview update upgrade""".split())
+
+
+def one_prompt(args):
+    """Claude Code takes only the first bare word as the prompt, so join all the bare words into one argument."""
+    kept, words, i = [], [], 0
+    while i < len(args):
+        a = args[i]
+        bare = not a.startswith("-") or a == "-"
+        if a == "--":
+            words += args[i + 1:]
+            kept.append(a)
+            break
+        if bare:
+            if not words and a in SUBCOMMANDS:
+                return list(args)
+            words.append(a)
+        elif "=" in a or a in NO_VALUE:
+            kept.append(a)
+        else:
+            kept.append(a)
+            nxt = args[i + 1] if i + 1 < len(args) else None
+            if a in ONE_VALUE and nxt is not None:
+                kept.append(nxt)
+                i += 1
+            elif a in MANY_VALUES:
+                while i + 1 < len(args) and not args[i + 1].startswith("-"):
+                    i += 1
+                    kept.append(args[i])
+            elif nxt is not None and not nxt.startswith("-"):
+                kept.append(nxt)
+                i += 1
+        i += 1
+    return [*kept, " ".join(words)] if words else kept
 
 
 def https_session(cfg):
@@ -221,7 +268,7 @@ def run(args, cfg) -> int:
         proxy.tls = session
     env = https_env(session, server.server_address[1], cfg=cfg) if session else child_env(url, cfg=cfg)
     args = with_memory_tools(list(args), cfg)
-    args = with_profile(args, cfg)
+    args = one_prompt(with_profile(args, cfg))
     # Ctrl+C belongs to Claude Code. A handler (not SIG_IGN) so the child does not inherit it.
     previous = signal.signal(signal.SIGINT, lambda *_: None)
     try:

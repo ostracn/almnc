@@ -128,11 +128,15 @@ there for the model to read.
 
 A session started with `almnc` loads your own Claude Code setup minus what
 `profile` switches off, so plugins and hooks you are still building cannot touch it.
-Defaults: plugins `claude-mem@thedotmack`, `logbook@logbook`, `pocketbook@pocketbook`
-(`profile.off_plugins`), user-settings hooks whose command contains `getlogbook`
-(`profile.off_hooks`, which also matches the name of anything in the two lists), and the user skill `logbook` (`profile.off_skills`).
-`off_plugins` and `off_skills` are the one list: to keep a plugin you are building out of every
-`almnc` session, add one line, `almnc config set profile.off_plugins '["claude-mem@thedotmack", "logbook@logbook", "pocketbook@pocketbook", "newone@mine"]'`.
+Nothing is switched off until you say so: plugins in `profile.off_plugins`, user skills in
+`profile.off_skills`, and user-settings hooks whose command contains a string in `profile.off_hooks`
+(which also matches the name of anything in the two lists). `off_plugins` and `off_skills` are the one list: to keep a
+plugin you are building out of every `almnc` session, add one line,
+`almnc config set profile.off_plugins '["example-plugin@market"]'`.
+`profile.disable_claudeai_connectors` (`false`) starts sessions with claude.ai connectors disabled.
+`profile.hooks` holds hooks only `almnc` sessions run, in Claude Code's settings format, added after your own and the built-in ones:
+`almnc config set profile.hooks '{"SessionStart": [{"hooks": [{"type": "command", "command": "echo hi"}]}]}'`.
+A value of the wrong shape is refused by `config set`, and ignored with a warning when found in config.json.
 Its skills, agents, MCP tools, server instructions, hook text and user-settings hooks (by name) all go. Hooks
 you keep (an `rtk` hook, say) still run. `profile.enabled` turns the whole thing off.
 
@@ -154,7 +158,7 @@ sources and are untouched. Nothing in `~/.claude` is edited.
 A side effect of the profile: a folder you pass with `--add-dir` now loads its own `CLAUDE.md` too.
 
 What it does not do: hooks written into a repository's own `.claude/settings.json` or
-`settings.local.json` (`logbook setup` writes some) still run. `almnc` says so at
+`settings.local.json` (a plugin's setup command may write some) still run. `almnc` says so at
 launch when it sees one. A command line with its own `--settings`, `--setting-sources`,
 `--bare` or `--restricted` turns the profile off for that run, and says so.
 
@@ -596,12 +600,15 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `skills.enabled` | `true` | Collapse skill descriptions |
 | `skills.stub_chars` | `60` | Characters of description kept for a collapsed skill, cut at a word (`0` lists names only) |
 | `profile.enabled` | `true` | Start Claude Code with the clean profile |
-| `profile.off_plugins` | `["claude-mem@thedotmack", "logbook@logbook", "pocketbook@pocketbook"]` | Plugins switched off in `almnc` sessions |
-| `profile.off_hooks` | `["getlogbook"]` | A user-settings hook whose command contains one of these, or the name of anything in `off_plugins` or `off_skills`, is left out |
+| `profile.off_plugins` | `[]` | Plugins switched off in `almnc` sessions |
+| `profile.off_hooks` | `[]` | A user-settings hook whose command contains one of these, or the name of anything in `off_plugins` or `off_skills`, is left out |
 | `profile.off_hook_text` | `[]` | Hook text whose first line contains one of these is cut from requests (the mode banner of a plugin that stays installed, by its own name such as `"ZED MODE"`; a generic word would cut your own hooks) |
 | `profile.agent_rules` | `true` | Give every sub-agent the working rules through a `SubagentStart` hook |
 | `profile.agent_rules_text` | `""` | Your own wording instead of the packaged rules |
-| `profile.off_skills` | `["logbook"]` | User skills switched off |
+| `profile.off_skills` | `[]` | User skills switched off |
+| `profile.disable_claudeai_connectors` | `false` | Start `almnc` sessions with claude.ai connectors disabled |
+| `profile.hooks` | `{}` | Hooks only `almnc` sessions run, in Claude Code's settings hook format |
+| `profile.strip_markers` | `[]` | `[open, close]` pairs: hook text that contains an open marker is cut from requests up to and including the close marker |
 | `skills.always_full` | `[]` | Skill names or plugin prefixes ending in `:` never collapsed or dropped; `on_demand` still wins |
 | `skills.skill_window` | `3` | A skill stays in the listing only if one of the last this-many conversations of the same kind used it; `0` lists every skill |
 | `skills.on_demand` | `[]` | Skill names or plugin prefixes (`"interfaces:"`) never listed and never counted as used; they show in full when a message matches |

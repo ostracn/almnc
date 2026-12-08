@@ -22,13 +22,16 @@ class DoctorTree(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.user = Path(tmp.name) / "claude"
         (self.user / "skills" / "keep").mkdir(parents=True)
-        (self.user / "skills" / "logbook").mkdir()
+        (self.user / "skills" / "tidy").mkdir()
         (self.user / "agents").mkdir()
         (self.user / "agents" / "helper.md").write_text("x")
-        (self.user / "settings.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"command": "run getlogbook now"}]}]}}))
+        (self.user / "settings.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [{"command": "run runme now"}]}]}}))
         env = mock.patch.dict(os.environ, {"ALMNC_HOME": str(Path(tmp.name) / "home"), "CLAUDE_CONFIG_DIR": str(self.user)})
         env.start()
         self.addCleanup(env.stop)
+        config.set_value("profile.off_plugins", '["tidy@market"]')
+        config.set_value("profile.off_skills", '["tidy"]')
+        config.set_value("profile.off_hooks", '["runme"]')
 
     def doctor(self):
         out = io.StringIO()
@@ -40,13 +43,13 @@ class DoctorTree(unittest.TestCase):
         _, text = self.doctor()
         self.assertIn(str(profile.folder()), text)
         self.assertIn(str(self.user), text)
-        self.assertIn("logbook@logbook", text)
-        self.assertIn("getlogbook", text)
+        self.assertIn("tidy@market", text)
+        self.assertIn("runme", text)
 
     def test_tree_marks_linked_and_off(self):
         text = self.doctor()[1]
         self.assertRegex(text, r"keep\s+not linked yet")
-        self.assertRegex(text, r"logbook\s+off")
+        self.assertRegex(text, r"tidy\s+off")
         self.assertRegex(text, r"helper.md\s+not linked yet")
         profile.mirror(self.user, profile.folder(), config.load())
         text = self.doctor()[1]
