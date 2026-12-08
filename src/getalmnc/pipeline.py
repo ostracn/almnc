@@ -13,7 +13,7 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-from . import compact, config, limits
+from . import compact, config
 from . import request as rq
 from . import sse
 from . import upstream, usage
@@ -291,13 +291,10 @@ class Pipeline:
         return self.last_seen.get(lane) or (self.state.get(f"seen:{lane}") if self.state is not None else None)
 
     def track_usage(self, ctx, orig, reply, status, tee, record):
-        """Per-run usage, cache breaks and the 5-hour window. Observation only: a failure is logged, never raised."""
+        """Per-run usage and cache breaks. Observation only: a failure is logged, never raised."""
         if self.state is None or ctx.kind != "messages":
             return
         try:
-            tokens = sum(v for k, v in (reply["usage"] if reply else {}).items()
-                         if k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-                         and isinstance(v, int))
             if ctx.lane and ctx.thread in ("main", "sub") and reply and orig:
                 calls = [b.get("name") for b in rq.blocks(next((m for m in reversed(orig["messages"][:-1])
                                                                 if m.get("role") == "assistant"), None))
@@ -307,30 +304,8 @@ class Pipeline:
                 broke = usage.record(self.state, ctx.lane, reply["usage"], calls, task, "compaction" in ctx.stats)
                 if broke and ctx.thread == "main":
                     record["cache_break"] = broke
-            limit = limits.is_limit(status, tee)
-            if tokens or limit:
-                usage.window(self.state, self.account_name(ctx), time.time(), tokens, limit)
         except Exception as exc:
             log_error("usage", exc, ctx, self.log)
-
-    @staticmethod
-    def account_name(ctx):
-        return ctx.stats.get("login") or "main"
-
-    def forecast_note(self, ctx, sent):
-        """`sent` with a usage line on the newest user message when the main thread is on pace to hit the limit."""
-        if self.state is None or ctx.kind != "messages" or ctx.thread != "main":
-            return sent
-        try:
-            line = usage.forecast(self.state, "main", time.time())
-            if not line:
-                return sent
-            work = json.loads(sent)
-            usage.append_note(work["messages"], line)
-            return rq.dumps(work)
-        except Exception as exc:
-            log_error("usage", exc, ctx, self.log)
-            return sent
 
     def finish(self, ctx, orig, raw, sent, status, tee, started):
         reply = sse.parse(tee) if status == 200 and ctx.kind == "messages" and tee else None
