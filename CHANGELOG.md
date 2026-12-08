@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.2
+
+- Version 0.3.2. Adds worker identity (see below) and removes adopt, the plugin bundle, the Inspector, account switching and the `[usage]` note; almux and the alt tool replace them.
 
 - Removed the `[usage]` note: the line Almnc added to the newest user message when the main thread was on pace to hit the 5-hour limit (`usage.forecast`, `usage.append_note`, the `usage.window` records and the proxy hook). The separate alt tool replaces it. Kept: the per-run cost and cache-break tracking, the `Usage:` verdict line, and `limits.py`.
 - Removed account switching: `accounts.py`, the `accounts.fallback` and `accounts.cooldown_minutes` settings (old keys in config.json are ignored), `ALMNC_DISABLE=accounts`, the `accounts` line in `almnc status`, the `account` field in the request log, the background renewal of a second login, and the retry of a usage-limited request on another login. Login routing belongs to almux. Kept: the usage-limit rule and the per-login hold-back until the reset (now `limits.py`, 30 minutes when the reply gives no time), which the summarizer uses.
