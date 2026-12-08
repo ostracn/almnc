@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import lessons, limits, profile, report, usage
+from . import limits, profile, report, usage
 from .memory import SHOWN_STATUS, MemoryLayer, clean
 from .status import STATUSES
 
@@ -469,9 +469,8 @@ class SummaryLayer:
             try:
                 for child in self.memory.store.run("select id from convo where parent = ?", (own["id"],)):
                     usage.score(self.memory, child["id"])
-                lessons.distil(self.memory, ctx, orig, own["id"])
-            except Exception as exc:  # lessons are extra: this turn's summaries still run
-                report.log_error("lessons", exc, ctx)
+            except Exception as exc:  # scoring is extra: this turn's summaries still run
+                report.log_error("usage", exc, ctx)
         store = ctx.state
         # Only this conversation's exchanges: the login on this request must not carry another conversation's text.
         rows = self.memory.store.run("select id from node where kind = 'leaf' and convo = (select id from convo where lane = ?) "

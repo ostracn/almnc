@@ -425,7 +425,7 @@ together with the older entries it replaced, so a forgotten task does not come
 back as its earlier version. `almnc report` counts entries written and
 notes shown in the last 24 hours.
 
-**Playbooks were removed.** Lessons are the one learning loop. On its next start
+**Playbooks were removed.** On its next start
 Almnc deletes `~/.almnc/playbooks`, `auto.json` and `auto.key`, and says so.
 
 ### 3. Compaction
@@ -462,58 +462,13 @@ On top of that, Almnc trims old tool results so a long turn stays small:
 
 Only tool results are changed; tool calls, thinking and your messages are not.
 
-### 4. Working rules for each model
+### 4. Working rules
 
-**Lean changes.** Every thread, on any model, first gets Almnc's own rules for a minimal
-change (`startup.lean_rules`, on by default): scope the job first, take the first option that fully
-works (skip it, reuse, the platform, an installed dependency, the least new code), add no
-abstraction or setting nobody asked for, finish every caller the change touches, exercise new
-logic, and end with a line on what was left out and any risk. They are added as the first part of the
-text of a sub-agent's sheet; the main thread's `lead.md` already carries them.
-`startup.lean_level` picks `lite`, `full` or `ultra`; `startup.lean_rules_text` or your own `lean.md`
-replaces the wording. The text is the same bytes on every request, so it costs one cache write
-per session and nothing after.
-
-Every conversation thread gets a short set of working rules added to the end
-of its system prompt. The text depends on the model the request is sent with,
-after any rewrite. The main thread and its forks get one shared sheet, `lead.md`
-(about 500 words), plus the skills rules, whatever the model (a fork shares
-its parent's cached prefix, so it gets the same text). A sub-agent does one job and never hands
-over, merges or briefs anyone, so it gets only `agent.md` (about 200 words),
-plus the skills rules unless the model is Haiku. Any other model gets nothing. Requests without tools (titles, quota checks) and
-Almnc's own background calls are left alone.
-
-The text is read once per run and added in the same place every time, so the
-system prompt keeps the same bytes and the cache keeps hitting. No cache
-breakpoint is added or moved.
+The profile's `CLAUDE.md` ends with Almnc's working rules for the main thread (how to work in a repository, and how to use skills and agents). Sub-agents get a short rules text (`agent_rules.md`, which ends with how to hand work back) from a `SubagentStart` hook that the profile's settings carry, so it reaches them in their own context.
 
 ```bash
-almnc cheatsheet show opus     # the exact text added, and its size in tokens
-almnc cheatsheet show agent    # what a sub-agent gets instead
-almnc cheatsheet path          # where your own copies go
-almnc config set cheatsheet.mode off
-```
-
-To change the text, put a file with the same name (`lead.md`, `skills.md`,
-`lean.md` or `agent.md`) in the folder `almnc cheatsheet path` prints. It
-replaces the packaged one from the next run.
-
-**Lessons per agent type** (`lessons.enabled`, on by default). Every new `memory_review`
-verdict the main model files on a sub-agent's work is sent to the summary model
-(`memory.summary_model`, through the same upstream and login), which picks out the ones that
-report a problem and turns them into lessons for that agent type: the cause, and the sign that
-it is happening again. Each type keeps at most five; a
-repeat sharpens the lesson it matches instead of adding one. With `memory.summary_model` set to
-`""` nothing is distilled. A sub-agent thread gets its type's lessons after its working rules.
-The text is fixed at the thread's first request and sent the same for the rest of the thread, so
-its cache keeps hitting; a new lesson reaches only threads started after it.
-Lessons are shared across projects and survive `almnc memory forget` of a project or a
-conversation; only `forget --all` or `almnc lessons clear` removes them.
-
-```bash
-almnc lessons                  # every agent type's lessons
-almnc lessons clear Explore    # drop one type's lessons
-almnc config set lessons.enabled off
+almnc config set profile.agent_rules off          # no hook, sub-agents get nothing added
+almnc config set profile.agent_rules_text "..."   # your own wording instead of the packaged rules
 ```
 
 ## Adopting skills and plugins
@@ -623,10 +578,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `almnc semantic status` | Whether the packages and model are there, and how many exchanges have a vector |
 | `almnc semantic index` | Make vectors for every stored exchange that is waiting |
 | `almnc semantic on \| off` | Use the model when it is there, or stay keyword-based |
-| `almnc cheatsheet show [opus\|sonnet\|haiku\|fable\|agent]` | The working rules added for that model (`agent`: what a sub-agent gets), and their size |
 | `almnc errors [--since 24h] [--limit N] [--json]` | Recent errors Almnc carried on past, newest first; `almnc status` and `report` show a count; Claude reads them with the `errors` tool |
-| `almnc lessons [clear AGENT]` | Lessons per sub-agent type, from review verdicts; `clear` drops one type's |
-| `almnc cheatsheet path` | Where your own copies of the rules go |
 | `almnc library list` | The prompt library's current entries: id, date, uses, the request's first 70 characters. `--project NAME` filters. Also `show ID` (the entry, its fixes and its history of replaced entries) and `forget ID` (deletes the entry and the older ones it replaced) |
 | `almnc projects` | Projects seen. `projects merge FROM INTO`, `projects rename NAME NEW` |
 | `almnc config [set KEY VALUE \| path]` | Show or change settings |
@@ -647,9 +599,8 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `profile.off_plugins` | `["claude-mem@thedotmack", "logbook@logbook", "pocketbook@pocketbook"]` | Plugins switched off in `almnc` sessions |
 | `profile.off_hooks` | `["getlogbook"]` | A user-settings hook whose command contains one of these, or the name of anything in `off_plugins` or `off_skills`, is left out |
 | `profile.off_hook_text` | `[]` | Hook text whose first line contains one of these is cut from requests (the mode banner of a plugin that stays installed, by its own name such as `"ZED MODE"`; a generic word would cut your own hooks) |
-| `startup.lean_rules` | `true` | Add Almnc's minimal-change rules to the main thread and every sub-agent |
-| `startup.lean_level` | `"full"` | `lite` (build what was asked, name the smaller option), `full`, or `ultra` (also question the request) |
-| `startup.lean_rules_text` | `""` | Your own wording instead of the packaged rules |
+| `profile.agent_rules` | `true` | Give every sub-agent the working rules through a `SubagentStart` hook |
+| `profile.agent_rules_text` | `""` | Your own wording instead of the packaged rules |
 | `profile.off_skills` | `["logbook"]` | User skills switched off |
 | `skills.always_full` | `[]` | Skill names or plugin prefixes ending in `:` never collapsed or dropped; `on_demand` still wins |
 | `skills.skill_window` | `3` | A skill stays in the listing only if one of the last this-many conversations of the same kind used it; `0` lists every skill |
@@ -682,8 +633,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `compaction.target_tokens` | `40000` | Most the summary may take |
 | `compaction.stub_over_tokens` | `1000` | Tool results over this many tokens are stubbed once `compaction.stub_after_calls` later tool calls exist |
 | `compaction.stub_after_calls` | `3` | Later tool calls a result must have behind it before it can be stubbed |
-| `cheatsheet.mode` | `"on"` | `"off"` stops adding the working rules for each model |
-| `lessons.enabled` | `true` | `false` stops distilling review verdicts into lessons and adding them to sub-agents |
 | `offline.hold_minutes` | `480` | Minutes a model request waits for the network to return (`0` fails at once) |
 | `keepalive.enabled` | `false` | Opt in to cache pings: while a conversation is paused, a tiny request restarts its cache's life (see Cache keepalive) |
 | `keepalive.max_idle_minutes` | `240` | Stop pinging a conversation this long after its last real request |
@@ -695,8 +644,8 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `upstream_ca` | `""` | Extra certificate file to trust for the upstream |
 
 For one run, `ALMNC_DISABLE=skills,agents,tools,memory,compaction` turns those
-layers off. The other names are `library`, `profile`, `guard`,
-`cheatsheet` and `startup`; `all` is every one
+layers off. The other names are `library`, `profile`,
+`keepalive` and `startup` (which includes the sub-agent cache timer and the system prefix); `all` is every one
 of them, so the request goes through unchanged. `ALMNC_HOME` moves the files.
 
 ## What is stored, and where

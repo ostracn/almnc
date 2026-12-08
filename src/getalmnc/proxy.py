@@ -489,7 +489,6 @@ def build(cfg=None) -> Proxy:
 
 def build_layers(cfg):
     """(layers, memory, store): the layer pipeline `almnc serve` and `almnc worker` both run."""
-    from .cheatsheet import CheatsheetLayer
     from .compact import CompactLayer
     from .library_layer import LibraryLayer
     from .memory import Memory, MemoryLayer, ProjectLayer
@@ -516,9 +515,8 @@ def build_layers(cfg):
     threading.Thread(target=semantic.active, daemon=True).start()  # the first recall should not wait a second for the model
     # The strip first: it only removes what an off plugin left, so every other layer sees the clean request.
     # Order matters: the project first, then the history is settled, then the parts inside it.
-    # The cheatsheet comes after them: it is chosen by the model the request goes out on.
     # The system prefix comes last of the rewriters: it moves what they leave, and must see their final text.
     layers = [StripLayer(), ProjectLayer(memory), CompactLayer(memory), MemoryLayer(memory), LibraryLayer(), SkillsLayer(), AgentsLayer(), ForceAgentsLayer(), ToolsLayer(),
-              CheatsheetLayer(), SysPrefixLayer(), SubTtlLayer(), SummaryLayer(memory)]
+              SysPrefixLayer(), SubTtlLayer(), SummaryLayer(memory)]
     layers.append(PrefixLayer())  # last: it reads the body as every other layer left it
     return layers, memory, store

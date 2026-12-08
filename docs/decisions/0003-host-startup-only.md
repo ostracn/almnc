@@ -3,7 +3,7 @@
 ## Decision
 
 A `rewrite` call to `almnc worker` may carry:
-- `"layers": "startup"`: only the startup layers run, in the order almux runs them: skills, agents, forced agents, tools, the sub-agent cache timer and the system prefix. The other layers, such as strip, project, compaction, memory recall, the prompt library, routing, the cheatsheet and summaries, don't run.
+- `"layers": "startup"`: only the startup layers run, in the order almux runs them: skills, agents, forced agents, tools, the sub-agent cache timer and the system prefix. The other layers, such as strip, project, compaction, memory recall, the prompt library, routing and summaries, don't run.
 - `"settings"`: the session's own `startup`, `skills` and `tools` settings, laid over almnc's for this request only. Other keys are ignored.
 
 Without these fields nothing changes.

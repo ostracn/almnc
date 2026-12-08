@@ -28,11 +28,8 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc memory import PATH... store past Claude Code transcripts (a ~/.claude/projects folder name, folder or .jsonl; --days N, --dry-run)
   almnc memory forget        delete stored conversations (--project NAME | --conversation ID | --all; --force for open ones)
   almnc semantic [install|status|index|on|off]   search memory by meaning (optional model)
-  almnc cheatsheet show [opus|sonnet|haiku|fable|agent]   the rules added for that model (agent: for a sub-agent), and their size
-  almnc cheatsheet path      where your own copies go (lead.md, skills.md, agent.md, lean.md)
   almnc attempts [--session S]    sub-agent work in the build layer: status, strikes and last verdict
   almnc library list|show|forget   the prompt library: how past prompts were solved (list --project NAME; show ID; forget ID)
-  almnc lessons [clear AGENT]   lessons per sub-agent type, from review verdicts; clear drops one type's
   almnc projects             projects seen; `projects merge FROM INTO`, `projects rename NAME NEW`
   almnc errors [--since 24h] [--limit N] [--json]   recent errors the proxy carried on past
   almnc status               settings, files and recent activity
@@ -270,6 +267,8 @@ def _memory_handle():
 def _memory(rest):
     if rest[:1] == ["banner"]:  # before the parser and the store: it must stay quiet and fast
         return _banner(rest[1:])
+    if rest[:1] == ["agent-rules"]:
+        return _agent_rules()
     import os
 
     from . import mcp
@@ -443,22 +442,6 @@ def _projects(rest):
     return 0
 
 
-def _cheatsheet(rest):
-    from . import cheatsheet
-    from .compact import CHARS_PER_TOKEN
-
-    if rest[:1] == ["path"] and len(rest) == 1:
-        print(cheatsheet.override_dir())
-    elif rest[:1] == ["show"] and len(rest) <= 2 and all(name in (*cheatsheet.FAMILIES, "agent") for name in rest[1:]):
-        for name in rest[1:] or cheatsheet.FAMILIES:
-            sub = name == "agent"  # a sub-agent's text, shown for Opus (with the skills) and Haiku (without)
-            for label, model in (("agent, Opus", "opus"), ("agent, Haiku", "haiku")) if sub else ((name, name),):
-                text = cheatsheet.text_for(model, sub)
-                _print(f"--- {label}: about {round(len(text) / CHARS_PER_TOKEN)} tokens ---\n{text}\n")
-    else:
-        print("usage: almnc cheatsheet [show [opus|sonnet|haiku|fable|agent] | path]", file=sys.stderr)
-        return 2
-    return 0
 def _attempts(rest):
     from . import layers
 
@@ -509,30 +492,6 @@ def _library(rest):
     return 0
 
 
-def _lessons(rest):
-    from . import lessons
-
-    parser = argparse.ArgumentParser(prog="almnc lessons")
-    sub = parser.add_subparsers(dest="cmd")
-    sub.add_parser("clear").add_argument("agent", help="the agent type whose lessons are removed")
-    args = parser.parse_args(rest)
-    state = _memory_handle().state
-    if args.cmd == "clear":
-        if not lessons.load(state, args.agent):
-            print(f"Almnc: no lessons for {args.agent!r}; see `almnc lessons`", file=sys.stderr)
-            return 2
-        state.run("delete from state where key = ?", ("lesson:" + args.agent,))
-        print(f"cleared the lessons for {args.agent} (threads already running keep theirs)")
-        return 0
-    kept = state.scan("lesson:")
-    for key in sorted(kept):
-        if kept[key]:
-            _print(lessons.text(state, key.partition(":")[2]) + "\n")
-    if not any(kept.values()):
-        print("No lessons yet: they come from the inspector's verdicts.")
-    return 0
-
-
 def _mcp(_rest):
     from . import mcp
 
@@ -551,6 +510,17 @@ def _sandbox(rest):
     from . import sandbox
 
     return sandbox.run(rest)
+
+
+def _agent_rules():
+    """The SubagentStart hook: the agent rules as additional context. Never fails, prints nothing when off."""
+    try:
+        text = profile.agent_rules_text(config.load())
+        if text:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "SubagentStart", "additionalContext": text}}))
+    except Exception as exc:  # a broken hook must never block a sub-agent
+        report.log_error("agent-rules", exc)
+    return 0
 
 
 def _banner(_rest):
@@ -581,9 +551,9 @@ def _code_mode(rest):
 
 
 COMMANDS = {"code-mode": _code_mode, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
-            "version": _version, "memory": _memory, "projects": _projects, "cheatsheet": _cheatsheet, "mcp": _mcp,
+            "version": _version, "memory": _memory, "projects": _projects, "mcp": _mcp,
             "semantic": _semantic,
-            "library": _library, "attempts": _attempts, "lessons": _lessons,
+            "library": _library, "attempts": _attempts,
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 
 

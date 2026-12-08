@@ -37,15 +37,14 @@ DEFAULTS = {
         # from requests when its first line contains one of these (the banner's own name, such as "ZED MODE": never a
         # generic word, which would cut your own hooks too). The plugin stays installed. Empty: nothing is cut this way.
         "off_hook_text": [],
+        "agent_rules": True,  # a SubagentStart hook gives every sub-agent the working rules (agent_rules.md)
+        "agent_rules_text": "",  # your own wording instead of the packaged rules ("" keeps them)
     },
     "startup": {
         "agent_chars": 160,  # characters of description kept for a listed agent type (enough to tell when to use it); 0 leaves the agent listing alone
         "force_agents": True,  # the sub-agent tool accepts only the listed specialist agent types (startup.ForceAgentsLayer)
         "strip_spawn_rule": True,
         "force_agents_skip": ["general-purpose", "claude"],  # agent types it may not pick: the generic ones
-        "lean_rules": True,  # Almnc's own minimal-change rules, added to the main thread and every sub-agent (cheatsheet.py)
-        "lean_level": "full",  # lite: build what was asked and name the smaller option; full; ultra: also question the request
-        "lean_rules_text": "",  # your own wording instead of the packaged rules ("" keeps them)
         "sub_skill_chars": 0,  # description characters kept per listed skill in a sub-agent thread (0: names only; the full text shows on a match)
         "sub_cold": ["Agent", "Task"],  # tools also deferred in sub-agent threads (none of 5,000 logged sub-agent requests spawned one)
         "sub_ttl": "1h",  # cache life of a sub-agent's tools and system prompt: "1h" costs 2x to write instead of 1.25x but survives a pause; "" keeps the client's 5 minutes
@@ -88,10 +87,6 @@ DEFAULTS = {
         "stub_over_tokens": 1000,
         "stub_after_calls": 3,
     },
-    # "on" appends the working rules for the answering model (Opus, Sonnet or Haiku) to each thread's system prompt
-    "cheatsheet": {"mode": "on"},
-    # lessons per sub-agent type, distilled from memory_review verdicts by memory.summary_model, added to that type's threads
-    "lessons": {"enabled": True},
     # Opt-in prompt-cache keepalive (keepalive.py): while a conversation is paused, a tiny request that reads its
     # cached prefix restarts the cache's life. Costs about a tenth of the prefix per ping, against a full rewrite on return.
     "keepalive": {
@@ -111,10 +106,8 @@ _OFF = {
     "compaction": [("compaction", "enabled", False)],
     "library": [("library", "enabled", False)],
     "profile": [("profile", "enabled", False)],
-    "cheatsheet": [("cheatsheet", "mode", "off")],
-    "lessons": [("lessons", "enabled", False)],
     "keepalive": [("keepalive", "enabled", False)],
-    "startup": [("startup", "agent_chars", 0), ("startup", "force_agents", False), ("startup", "strip_spawn_rule", False), ("startup", "lean_rules", False), ("startup", "system_prefix", False)],
+    "startup": [("startup", "agent_chars", 0), ("startup", "force_agents", False), ("startup", "strip_spawn_rule", False), ("startup", "system_prefix", False), ("startup", "sub_ttl", "")],
 }
 
 POSIX = os.name != "nt"

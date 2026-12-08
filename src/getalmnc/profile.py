@@ -26,6 +26,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from importlib import resources
+
 from . import config
 
 MD_FROM_ADDED_DIR = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"  # makes Claude Code read CLAUDE.md of an --add-dir folder
@@ -92,6 +94,14 @@ def banner_on(cfg) -> bool:
     return bool(mem.get("enabled") and mem.get("banner", True))
 
 
+def agent_rules_text(cfg) -> str:
+    """What a sub-agent is given at start, or "" when switched off."""
+    p = cfg["profile"]
+    if not (p["enabled"] and p["agent_rules"]):
+        return ""
+    return p["agent_rules_text"].strip() or resources.files("getalmnc").joinpath("agent_rules.md").read_text(encoding="utf-8").strip()
+
+
 def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
     """The user's settings with the off plugins, hooks and skills removed. Pure."""
     out = json.loads(json.dumps(user))
@@ -109,6 +119,9 @@ def curated_settings(user: dict, cfg, md_path: str = "") -> dict:
     if cfg["memory"]["enabled"]:  # a systemMessage is shown to the person only, so the prompt bytes are untouched
         show = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmnc memory banner', "timeout": 10}
         out["hooks"] = {**out.get("hooks", {}), "SessionStart": [*out.get("hooks", {}).get("SessionStart", []), {"matcher": "startup|resume|clear|compact", "hooks": [show]}]}
+    if cfg["profile"]["agent_rules"]:
+        rules = {"type": "command", "command": f'"{Path(sys.executable).as_posix()}" -m getalmnc memory agent-rules', "timeout": 10}
+        out["hooks"] = {**out.get("hooks", {}), "SubagentStart": [*out.get("hooks", {}).get("SubagentStart", []), {"hooks": [rules]}]}
     if md_path:  # the filtered CLAUDE.md is read from the profile folder instead: do not read the original too
         home_md = Path.home() / ".claude" / "CLAUDE.md"
         extra = [] if home_md == user_dir() / "CLAUDE.md" else [home_md.as_posix()]
@@ -138,12 +151,15 @@ def drop_sections(text: str, names) -> str:
     return "\n".join(out).rstrip() + "\n"
 
 
+WORKING_RULES = ("# Working in this repository\n\nUse the project instructions and the owner's acceptance criteria. For a design change, gather the relevant code and memory, resolve open decisions, and record the agreed plan. Implement the change in a dedicated worktree. Trace the affected callers and exercise the normal entry point before reporting the outcome.\n\nRecover a removed tool result with memory_read. Sub-agent work stays out of memory, as unproven, until the inspector runs it and passes its commit: commit builder work on a branch and send it to the inspector before you call it done.", "## Skills and agents\n\nThe skills and agents in your list are part of how you work here, not extras. Use\nthem on your own judgment, the moment the work calls for one. The owner never\nhas to type a slash command or name a skill: read the request, decide which\napply, and load them before you start. Say in one line which you used.\n\n- Your own adopted skills and agents are listed with the others: use one when\n  its description fits the request.\n- Hand a self-contained piece of work to an agent when one fits it; the\n  agent's file sets its model. At once: any number of Haiku agents, at most\n  two Sonnet and one Opus.\n- A skill that changes a lot without supervision (a clean-up of a whole\n  codebase, unattended improvements on a branch): start it only when the owner\n  has asked for that outcome in words, and on a clean branch.")
+
+
 def claude_md(folder: Path, cfg) -> str:
     """The user's CLAUDE.md with each `@file` line replaced by that file's text, minus the off plugins' sections."""
     try:
         text = (folder / "CLAUDE.md").read_text(encoding="utf-8")
     except OSError:
-        return ""
+        text = ""
 
     def include(match):
         try:
@@ -152,7 +168,7 @@ def claude_md(folder: Path, cfg) -> str:
             return match.group(0)
 
     text = re.sub(r"(?m)^@(\S+)\s*$", include, text)
-    return drop_sections(text, off_names(cfg))
+    return "\n\n".join(p for p in (drop_sections(text, off_names(cfg)).strip(), *WORKING_RULES) if p) + "\n"
 
 
 def _remove(path: Path):
@@ -312,13 +328,9 @@ def prepare(cfg, args, cwd=None):
         return [], [f"the clean profile is off for this run: {source / 'settings.json'} was not read ({exc})"]
     mine = folder()
     mine.mkdir(parents=True, exist_ok=True)
-    text = claude_md(source, cfg)
     md = source / "CLAUDE.md"
-    if text:
-        _put(mine / "CLAUDE.md", text)
-    else:
-        (mine / "CLAUDE.md").unlink(missing_ok=True)  # an old copy must not outlive the user's file
-    _put(mine / "settings.json", json.dumps(curated_settings(user, cfg, md.as_posix() if text else ""), indent=2))
+    _put(mine / "CLAUDE.md", claude_md(source, cfg))
+    _put(mine / "settings.json", json.dumps(curated_settings(user, cfg, md.as_posix()), indent=2))
     mirror(source, mine, cfg)
     notes = []
     try:

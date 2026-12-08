@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Removed the per-request cheatsheet (`almnc cheatsheet`, `cheatsheet.mode`), the lean rules (`startup.lean_*`) and lessons (`almnc lessons`, `lessons.*`; old `lesson:*` state is left unread). The lead and skills rules now sit in the profile CLAUDE.md. Sub-agents get the agent rules and a handover note from a `SubagentStart` hook (`profile.agent_rules`, `profile.agent_rules_text`). Model families are also read from the `model:` lines of your agent files.
+
 ## 0.3.3
 
 - Removed the skill check at launch (`skills.scan_on_launch`): it belongs to almux. Removed the skill scanner too: `almnc skill` and SkillSpector are gone from almnc (scanning belongs to almux). `almnc doctor` now prints an ASCII tree of the profile against ~/.claude: the off plugins, skills and hooks, and which skills, agents and commands are linked or off.
