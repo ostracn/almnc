@@ -45,17 +45,18 @@ def note_calls(state, session, reply) -> None:
 
 
 def _free(old, probe, kind=None) -> list:
-    free = [c for c in old or [] if not c["lane"] and len(c["prompt"]) >= MIN_PROMPT and c["prompt"] in probe and c.get("tail", "") in probe and (kind is None or c["type"] == kind)]
+    free = [c for c in old or [] if not c["lane"] and len(c["prompt"]) >= MIN_PROMPT and c["prompt"] in probe and c.get("tail", "") in probe and (kind is None or c["type"] == key(kind))]
     longest = max((len(c["prompt"]) + len(c.get("tail", "")) for c in free), default=0)
     return [c for c in free if len(c["prompt"]) + len(c.get("tail", "")) == longest]
 
 
 def _by_system(system, cwd) -> str:
-    """The scanned agent whose definition body is the longest one inside the request's system prompt; "" when none or two tie."""
-    text = _text("\n".join(b.get("text") or "" for b in system if isinstance(b, dict)) if isinstance(system, list) else system)
-    if not text:
+    """The scanned agent whose definition body is the longest one that starts the request's last system block; "" when none or two tie. Text elsewhere in a block is shared (notes, environment, hooks), never a definition."""
+    blocks = [_text(b.get("text")) for b in system if isinstance(b, dict)] if isinstance(system, list) else [_text(system)]
+    blocks = [b for b in blocks if b]
+    if not blocks:
         return ""
-    hits = sorted(((len(body), name) for name, body in bodies(cwd).items() if body in text), reverse=True)
+    hits = sorted(((len(body), name) for name, body in bodies(cwd).items() if blocks[-1].startswith(body)), reverse=True)
     return hits[0][1] if hits and (len(hits) == 1 or hits[0][0] > hits[1][0]) else ""
 
 
@@ -81,7 +82,7 @@ def resolve(state, session, ident, header, first_text, system=None, cwd=None) ->
     slot = f"agentname:{session}:{ident}"
     kept = state.get(slot)
     if kept:
-        return kept
+        return "" if kept == DEFAULT else kept
     named = _by_system(system, cwd)
     found = [named]
 
@@ -94,8 +95,7 @@ def resolve(state, session, ident, header, first_text, system=None, cwd=None) ->
     if probe and state.get(f"agentcalls:{session}"):
         state.update(f"agentcalls:{session}", claim)
     name = next((f for f in found if f), "")
-    if name:
-        state.put(slot, name)
+    state.put(slot, name or DEFAULT)
     return name
 
 

@@ -48,7 +48,7 @@ class Names(unittest.TestCase):
         m = mem()
         p = lead(m)
         sub(m, p, "Q" * 90, "longname walrus")
-        self.assertEqual([r["name"] for r in m.layers()], ["q" * 64])
+        self.assertEqual([r["name"] for r in m.layers()], ["lead", "q" * 64])
 
 
 class Gate(unittest.TestCase):
@@ -63,9 +63,9 @@ class Gate(unittest.TestCase):
             self.assertEqual(self.m.readable(name), want, name)
 
     def test_named_lead_is_not_the_owner(self):
-        self.assertEqual(self.m.add_layer("lead", "user", "q-7"), "agent")
-        self.assertEqual(self.m.readable("lead"), {"agent", "q-7"})
-        self.assertEqual(self.m.readable("Lead"), {"agent", "q-7"})
+        self.assertEqual(self.m.add_layer("lead", "user", "q-7"), "lead")
+        self.assertEqual(self.m.readable("lead"), {"agent"})
+        self.assertEqual(self.m.readable("Lead"), {"agent"})
         self.assertIsNone(self.m.readable(None))
 
     def test_grants_and_star(self):
@@ -85,13 +85,13 @@ class Writes(unittest.TestCase):
         m = mem()
         p = lead(m)
         sub(m, p, "Zed", "wombat task")
-        self.assertEqual(m.layers(), [{"name": "zed", "reads": "", "source": "auto"}])
+        self.assertEqual(m.layers(), [{"name": "lead", "reads": "", "source": "auto"}, {"name": "zed", "reads": "", "source": "auto"}])
 
-    def test_owner_rows_are_lead_and_make_no_layer(self):
+    def test_owner_rows_are_lead_and_make_the_lead_layer(self):
         m = mem()
         p = lead(m)
         self.assertEqual(m.store.run("select agent_type from convo where id = ?", (p["id"],))[0][0], "lead")
-        self.assertEqual(m.layers(), [])
+        self.assertEqual(m.layers(), [{"name": "lead", "reads": "", "source": "auto"}])
 
     def test_sub_named_lead_or_empty_is_stored_under_agent(self):
         m = mem()
@@ -99,14 +99,14 @@ class Writes(unittest.TestCase):
         for name in ("lead", "LEAD", "", "  "):
             lane = sub(m, p, name, "task " + name.strip() + "x", lane="l-" + repr(name))
             self.assertEqual(m.store.run("select agent_type from convo where lane = ?", (lane,))[0][0], "agent")
-        self.assertEqual([r["name"] for r in m.layers()], ["agent"])
+        self.assertEqual([r["name"] for r in m.layers()], ["agent", "lead"])
 
     def test_later_writes_keep_user_edits(self):
         m = mem()
         p = lead(m)
         m.add_layer("zed", "user", "q-7")
         sub(m, p, "zed", "again wombat")
-        self.assertEqual(m.layers(), [{"name": "zed", "reads": "q-7", "source": "user"}])
+        self.assertEqual([l for l in m.layers() if l["name"] != "lead"], [{"name": "zed", "reads": "q-7", "source": "user"}])
 
     def test_roles_and_config_names_do_not_skip_a_sub_agent(self):
         m = mem()

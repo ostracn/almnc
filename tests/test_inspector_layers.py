@@ -62,7 +62,7 @@ class InspectorLayers(unittest.TestCase):
         row = m.store.run("select parent, agent_type from convo where lane = 'sublane1'")
         self.assertTrue(row, "sub-agent work in the build layer was not migrated into convo")
         self.assertEqual(row[0]["agent_type"], "builder")
-        self.assertEqual([r["name"] for r in m.layers()], ["builder"])
+        self.assertEqual([r["name"] for r in m.layers()], ["builder", "lead"])
         self.assertEqual(m.store.run("select agent_type from convo where lane = 'lead1'")[0][0], "lead")
 
     def test_scrub_still_checkpoints_wal(self):

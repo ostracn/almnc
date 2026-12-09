@@ -122,7 +122,7 @@ class BuildLayerWorkMovesWhateverTheVersion(unittest.TestCase):
                     hits = m.search(f"test_kiwi_{lane.lower()}_1 expected", project="pp", layers=m.readable(layer))
                     self.assertIn(leaves[1], [h["id"] for h in hits])
                     self.assertEqual(m.raw(f"toolu_{lane}", m.readable(layer)), f"kiwi raw output {lane}")
-            self.assertEqual({r["name"] for r in m.layers()}, {layer for _, _, layer in AGENTS})
+            self.assertEqual({r["name"] for r in m.layers()} - {"lead"}, {layer for _, _, layer in AGENTS})
         finally:
             m.close()
 

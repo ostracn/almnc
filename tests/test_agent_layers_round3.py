@@ -83,10 +83,10 @@ class RenamedAgentPrefixKeepsLayersInStep(unittest.TestCase):
         m.add_layer("almnc:x", reads="almanac:y")
         migrate.rename_agent_prefix(m)
         self.assertEqual(m.store.run("select agent_type from convo where lane = 'SUB'")[0][0], "almnc:x")
-        self.assertEqual({r["name"] for r in m.layers()}, {"almnc:x"})
-        self.assertEqual(m.layers()[0]["reads"], "almnc:y")
+        self.assertEqual({r["name"] for r in m.layers()}, {"lead", "almnc:x"})
+        self.assertEqual([l for l in m.layers() if l["name"] == "almnc:x"][0]["reads"], "almnc:y")
         migrate.rename_agent_prefix(m)
-        self.assertEqual({r["name"] for r in m.layers()}, {"almnc:x"})
+        self.assertEqual({r["name"] for r in m.layers()}, {"lead", "almnc:x"})
         m.close()
 
 

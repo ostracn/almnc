@@ -25,7 +25,7 @@ from .text import redact  # noqa: F401  (the one redaction list; other modules i
 
 from . import embed, report, semantic
 from . import agents
-from .agents import OWNER, key as layer_key, layer_name
+from .agents import DEFAULT, OWNER, key as layer_key, layer_name
 from . import request as rq
 from .match import STOP, tokens
 from .project import Projects, describe, normalize, tool_paths
@@ -367,8 +367,7 @@ class Memory:
         layer = layer_name(agent_type) if parent else OWNER
         self.store.run("insert or ignore into convo (lane, session, project, title, started, updated, parent, agent_type) "
                        "values (?, ?, ?, ?, ?, ?, ?, ?)", (lane, session, project, title, now, now, parent, layer))
-        if parent:
-            self.add_layer(layer)
+        self.add_layer(layer)
         return dict(self.store.run("select * from convo where lane = ?", (lane,))[0])
 
     def _drop_nodes(self, ids):
@@ -678,7 +677,7 @@ class Memory:
     def add_layer(self, name, source="auto", reads=None):
         """Create the layer `name` with the default reads (its own layer only). `reads` and `source` change a layer only when
         given; scan and the first write never touch a layer that exists."""
-        name = layer_name(name)
+        name = layer_key(name) or DEFAULT
         with self.store.lock:
             self.store.run("insert or ignore into layer (name, reads, source) values (?, '', ?)", (name, source))
             if reads is not None:
