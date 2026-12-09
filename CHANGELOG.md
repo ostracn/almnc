@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1
 
 - Cache hygiene. A conversation now counts as warm for one cache life after its last real request or its last keepalive ping that read the cache (state key `warm:{lane}`; a missing key falls back to the last request); every cold check uses it, while the logged `idle` still counts from the last real request. New `compaction.stub_when_cold` (default `true`): a new stub is added only on a cold request, earlier stubs are always repeated, and `false` brings back stubbing as soon as a result qualifies. With keepalive off, stubs are added on the first request after a pause over 5 minutes; with it on, once the ping window has ended and the cache has lapsed.
 - **Changed default:** `keepalive.max_idle_minutes` is now 25 (was 240), so pings stop 25 minutes after the last reply. A value set in your own config still wins. Keepalive stays off unless `keepalive.enabled` is `true`.
