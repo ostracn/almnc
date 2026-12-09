@@ -193,10 +193,14 @@ def _setup(rest):
     return 0
 
 
+def _reads_text(name, reads):
+    return "all (owner)" if name == "lead" else reads or "itself only"
+
+
 def _layers(_rest):
     found = _memory_handle().layers()
     for row in found:
-        print(f"  {row['name']}: reads {row['reads'] or 'itself only'} ({row['source']})")
+        print(f"  {row['name']}: reads {_reads_text(row['name'], row['reads'])} ({row['source']})")
     if not found:
         print("No layers yet: `almnc setup` creates one per sub-agent, and each gets one when it first runs.")
     return 0
@@ -275,7 +279,7 @@ def _config(rest):
         from . import agents
         memory = _memory_handle()
         reads = ",".join(dict.fromkeys("*" if n.strip() == "*" else agents.key(n) for n in rest[3].split(",") if n.strip()))
-        print(f"{memory.add_layer(rest[1], 'user', reads)}: reads {reads or 'itself only'}")
+        print(f"{memory.add_layer(rest[1], 'user', reads)}: reads {_reads_text(rest[1], reads)}")
     elif not rest:
         cfg = config.load()
         cfg["upstream_proxy"] = upstream.hide(cfg["upstream_proxy"])  # its login is never printed

@@ -465,6 +465,15 @@ class SetupAndConfig(unittest.TestCase):
         self.cli(cli.COMMANDS["config"], "layer", "cfg-zed", "reads", "")
         self.assertIn("cfg-zed: reads itself only (user)", self.cli(cli.COMMANDS["layers"])[1])
 
+    def test_layers_lists_lead_as_owner_reading_all(self):
+        self.cli(cli.COMMANDS["config"], "layer", "cfg-y", "reads", "")
+        out = self.cli(cli.COMMANDS["layers"])[1]
+        self.assertIn("cfg-y: reads itself only (user)", out)
+        out = self.cli(cli.COMMANDS["config"], "layer", "lead", "reads", "")[1]
+        self.assertIn("lead: reads all (owner)", out)
+        self.assertIn("lead: reads all (owner)", self.cli(cli.COMMANDS["layers"])[1])
+        self.assertNotIn("lead: reads itself only", self.cli(cli.COMMANDS["layers"])[1])
+
     def test_config_layer_usage_error(self):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
