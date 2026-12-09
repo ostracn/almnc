@@ -93,12 +93,13 @@ DEFAULTS = {
         "target_tokens": 40000,  # most tokens the summary that replaces it may take
         "stub_over_tokens": 1000,
         "stub_after_calls": 3,
+        "stub_when_cold": True,  # add a new stub only on a request whose prompt cache is already gone; false: stub as soon as a result qualifies
     },
     # Opt-in prompt-cache keepalive (keepalive.py): while a conversation is paused, a tiny request that reads its
     # cached prefix restarts the cache's life. Costs about a tenth of the prefix per ping, against a full rewrite on return.
     "keepalive": {
         "enabled": False,
-        "max_idle_minutes": 240,  # stop pinging a conversation this long after its last real request
+        "max_idle_minutes": 25,  # stop pinging a conversation this long after its last real reply
         "max_lanes": 4,  # conversation threads kept alive at once (the least recently active is dropped first)
     },
 }

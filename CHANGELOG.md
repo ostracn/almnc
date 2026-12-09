@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Cache hygiene. A conversation now counts as warm for one cache life after its last real request or its last keepalive ping that read the cache (state key `warm:{lane}`; a missing key falls back to the last request); every cold check uses it, while the logged `idle` still counts from the last real request. New `compaction.stub_when_cold` (default `true`): a new stub is added only on a cold request, earlier stubs are always repeated, and `false` brings back stubbing as soon as a result qualifies. With keepalive off, stubs are added on the first request after a pause over 5 minutes; with it on, once the ping window has ended and the cache has lapsed.
+- **Changed default:** `keepalive.max_idle_minutes` is now 25 (was 240), so pings stop 25 minutes after the last reply. A value set in your own config still wins. Keepalive stays off unless `keepalive.enabled` is `true`.
+
 ## 0.4.0
 
 - `startup.strip_spawn_rule` now matches the "Do not spawn agents unless the user asks" paragraph by its bold lead, with or without the `web-fetch` sentence. Claude Code sends that paragraph only on some plans (a non-pro capture had none), so the option now defaults to off; set it to `true` to cut it. The per-start stderr warning is gone; `almnc doctor` notes, with the option on, when the last 20 requests with an Agent tool all missed.

@@ -123,6 +123,7 @@ class Pipeline:
         self.hop = self.hop_for(self.host)
         self.ctx = upstream.context(cfg, self.env) if self.secure else None
         self.last_seen = {}  # lane -> start time of its previous request; state.db keeps it across a restart
+        self.last_warm = {}  # lane -> start of its last cache read (a request or a keepalive ping that read it); state.db `warm:{lane}` keeps it
         self.fused = {}  # lane -> why its rewrites were switched off
         self.baseline = Baselines(state)  # a compaction starts a new lane
         self.started, self.count = time.time(), 0
@@ -186,9 +187,9 @@ class Pipeline:
                 turns = rq.human_turns(orig["messages"])
                 ctx.agent_type = agents.resolve(ctx.state, ctx.session, ctx.agent or ctx.lane, ctx.agent_type, rq.human_text(orig["messages"][turns[0]]) if turns else "", orig.get("system"), ctx.cwd)
             ctx.after, ctx.orig = None, orig
-            before = self.seen(ctx.lane) if ctx.lane else None  # the same gap `finish` logs as `idle`
+            alive = self.warm(ctx.lane) if ctx.lane else None  # not `idle`: pings count here but not in the logged gap
             ctx.cold = ctx.hint_cold if ctx.hint_cold is not None else (
-                before is not None and is_cold(time.time() - before, cache_marks(orig)["ttl"]))
+                alive is not None and is_cold(time.time() - alive, cache_marks(orig)["ttl"]))
             size = len(orig["messages"])
             layers = self.layers
             only = STARTUP_LAYERS if ctx.startup_only else COMPACTION_LAYERS if ctx.compaction_only else None
@@ -284,6 +285,17 @@ class Pipeline:
         """When the lane's previous request started, from memory or else from before the last restart."""
         return self.last_seen.get(lane) or (self.state.get(f"seen:{lane}") if self.state is not None else None)
 
+    def warm(self, lane):
+        """When the lane's cache was last known alive: its last request or successful keepalive ping, the later one."""
+        stored = self.last_warm.get(lane) or (self.state.get(f"warm:{lane}") if self.state is not None else None)
+        return max((t for t in (stored, self.seen(lane)) if t is not None), default=None)
+
+    def mark_warm(self, lane, ts):
+        if lane and ts > (self.last_warm.get(lane) or 0):
+            self.last_warm[lane] = ts
+            if self.state is not None:
+                self.state.put(f"warm:{lane}", ts)
+
     def track_usage(self, ctx, orig, reply, status, tee, record):
         """Per-run usage and cache breaks. Observation only: a failure is logged, never raised."""
         if self.state is None or ctx.kind != "messages":
@@ -318,6 +330,7 @@ class Pipeline:
                 before = self.seen(ctx.lane) if ctx.lane else None
                 if ctx.lane:
                     self.last_seen[ctx.lane] = started
+                    self.mark_warm(ctx.lane, started)
                     if self.state is not None:
                         self.state.put(f"seen:{ctx.lane}", started)
                 if before is not None:
