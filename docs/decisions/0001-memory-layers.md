@@ -1,6 +1,6 @@
 # 0001: Memory layers, and promotion only on a passing review
 
-Date: 2026-12-04. Status: accepted.
+Date: 2026-12-04. Status: superseded by 0005-layers-as-data.md (2026-12-08). The build, review and promotion layers, `memory_review` and roles described below no longer exist; the store drops their tables at start. Kept as history.
 
 ## Problem
 

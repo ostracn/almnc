@@ -28,13 +28,14 @@ USAGE = """Almnc: a local proxy for Claude Code
   almnc memory import PATH... store past Claude Code transcripts (a ~/.claude/projects folder name, folder or .jsonl; --days N, --dry-run)
   almnc memory forget        delete stored conversations (--project NAME | --conversation ID | --all; --force for open ones)
   almnc semantic [install|status|index|on|off]   search memory by meaning (optional model)
-  almnc attempts [--session S]    sub-agent work in the build layer: status, strikes and last verdict
+  almnc setup                find your sub-agents and give each its own layer in memory
+  almnc layers               the layers, what each reads and where it came from
   almnc library list|show|forget   the prompt library: how past prompts were solved (list --project NAME; show ID; forget ID)
   almnc projects             projects seen; `projects merge FROM INTO`, `projects rename NAME NEW`
   almnc errors [--since 24h] [--limit N] [--json]   recent errors the proxy carried on past
   almnc status               settings, files and recent activity
   almnc doctor               check that everything needed is in place
-  almnc config [set KEY VALUE | path]
+  almnc config [set KEY VALUE | layer NAME reads A,B|* | path]
   almnc version
 
 Everything stays on this machine. Requests go to the same upstream Claude Code
@@ -181,6 +182,30 @@ def print_tree(cfg):
             print("| + none")
 
 
+def _setup(rest):
+    """Find the sub-agents the user has and give each its own layer in the memory db. A layer that exists keeps its read list."""
+    from . import agents
+    memory = _memory_handle()
+    names = agents.scan(os.getcwd())
+    for n in names:
+        print(f"  {memory.add_layer(n, 'scan')}")
+    print(f"{len(names)} sub-agent(s) found. Any other sub-agent gets a layer when it first runs.")
+    return 0
+
+
+def _reads_text(name, reads):
+    return "all (owner)" if name == "lead" else reads or "itself only"
+
+
+def _layers(_rest):
+    found = _memory_handle().layers()
+    for row in found:
+        print(f"  {row['name']}: reads {_reads_text(row['name'], row['reads'])} ({row['source']})")
+    if not found:
+        print("No layers yet: `almnc setup` creates one per sub-agent, and each gets one when it first runs.")
+    return 0
+
+
 def _doctor(_rest):
     cfg, ok = config.load(), True
 
@@ -250,12 +275,17 @@ def _config(rest):
             print(f"Almnc: {exc}", file=sys.stderr)
             return 2
         print(f"{rest[1]} = {json.dumps(upstream.hide(value) if rest[1] == 'upstream_proxy' else value)}")
+    elif rest[:1] == ["layer"] and len(rest) == 4 and rest[2] == "reads":
+        from . import agents
+        memory = _memory_handle()
+        reads = ",".join(dict.fromkeys("*" if n.strip() == "*" else agents.key(n) for n in rest[3].split(",") if n.strip()))
+        print(f"{memory.add_layer(rest[1], 'user', reads)}: reads {_reads_text(rest[1], reads)}")
     elif not rest:
         cfg = config.load()
         cfg["upstream_proxy"] = upstream.hide(cfg["upstream_proxy"])  # its login is never printed
         print(json.dumps(cfg, indent=2))
     else:
-        print("usage: almnc config [set KEY VALUE | path]", file=sys.stderr)
+        print("usage: almnc config [set KEY VALUE | layer NAME reads A,B|* | path]", file=sys.stderr)
         return 2
     return 0
 
@@ -284,13 +314,13 @@ def _memory(rest):
     search.add_argument("--all", action="store_true")
     search.add_argument("--limit", type=int, default=8)
     kinds = search.add_mutually_exclusive_group()
-    for flag in ("inspection", "error", "review"):
+    for flag in ("inspection", "error"):
         kinds.add_argument(f"--{flag}", dest="kind", action="store_const", const=flag)
     sub.add_parser("show").add_argument("id", type=int)
     sub.add_parser("recent")
     load = sub.add_parser("import")
     load.add_argument("paths", nargs="*", metavar="FOLDER_OR_FILE")
-    load.add_argument("--logs", action="store_true", help="import the inspector, review and proxy error logs into memory")
+    load.add_argument("--logs", action="store_true", help="import the stored reports and proxy error logs into memory")
     load.add_argument("--days", type=int, help="only sessions with a message in the last N days")
     load.add_argument("--dry-run", action="store_true", help="store nothing; print what would be stored")
     refine = sub.add_parser("summarize")
@@ -445,20 +475,6 @@ def _projects(rest):
     return 0
 
 
-def _attempts(rest):
-    from . import layers
-
-    parser = argparse.ArgumentParser(prog="almnc attempts")
-    parser.add_argument("--session", default="", help="only one Claude Code session")
-    args = parser.parse_args(rest)
-    rows = layers.status(_memory_handle().store, args.session or None)
-    if not rows:
-        _print("No sub-agent attempts recorded.")
-    for r in rows:
-        _print(f"{r['id']:>5} {r['status']:<8} strikes {r['strikes']}  last {r['last'] or '-':<5} {r['feature'][:70]}")
-    return 0
-
-
 def _library(rest):
     from . import library
 
@@ -553,10 +569,11 @@ def _code_mode(rest):
     return launcher.run(rest, cfg)
 
 
-COMMANDS = {"code-mode": _code_mode, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor, "config": _config,
+COMMANDS = {"code-mode": _code_mode, "sandbox": _sandbox, "serve": _serve, "worker": _worker, "report": _report, "errors": _errors, "status": _status, "doctor": _doctor,
+            "setup": _setup, "layers": _layers, "config": _config,
             "version": _version, "memory": _memory, "projects": _projects, "mcp": _mcp,
             "semantic": _semantic,
-            "library": _library, "attempts": _attempts,
+            "library": _library,
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 
 

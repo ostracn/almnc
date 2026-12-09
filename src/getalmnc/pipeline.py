@@ -8,12 +8,11 @@ import http.client
 import json
 import os
 import queue
-import re
 import threading
 import time
 from urllib.parse import urlsplit
 
-from . import compact, config
+from . import agents, compact, config
 from . import request as rq
 from . import sse
 from . import upstream, usage
@@ -56,7 +55,6 @@ class Ctx:
         self.parent = headers.get("x-claude-code-parent-agent-id") or ""
         self.lane = self.model = self.cwd = self.project = ""
         self.profile = self.role = ""  # what a host passed for this request (decision 0002)
-        self.identity = None  # the host's pane identity (decision 0004)
         self.startup_only = False  # run only STARTUP_LAYERS (decision 0003)
         self.compaction_only = False  # run only COMPACTION_LAYERS
         self.hint_tokens = None  # the host's measured context size, used instead of compact.estimate
@@ -182,15 +180,11 @@ class Pipeline:
             ctx.model = str(orig.get("model") or "")
             ctx.lane = rq.lane_key(ctx.session, ctx.agent, orig["messages"])
             ctx.thread = rq.thread(ctx, orig)
-            if ctx.thread == "sub" and ctx.agent_type in ("", "custom"):
-                system = orig.get("system", "")
-                text = system if isinstance(system, str) else "\n".join(
-                    b.get("text", "") for b in (system or []) if isinstance(b, dict) and isinstance(b.get("text"), str))
-                roles = set(re.findall(r"^Almnc role: (almnc:[a-z-]{1,48})\r?$", text, re.M))
-                if len(roles) == 1:
-                    ctx.agent_type = roles.pop()
             ctx.frozen_lane = rq.lane_key(ctx.session, ctx.parent, orig["messages"]) if ctx.thread == "fork" else ctx.lane
             ctx.cwd = rq.working_dir(orig)
+            if ctx.thread == "sub":
+                turns = rq.human_turns(orig["messages"])
+                ctx.agent_type = agents.resolve(ctx.state, ctx.session, ctx.agent or ctx.lane, ctx.agent_type, rq.human_text(orig["messages"][turns[0]]) if turns else "", orig.get("system"), ctx.cwd)
             ctx.after, ctx.orig = None, orig
             before = self.seen(ctx.lane) if ctx.lane else None  # the same gap `finish` logs as `idle`
             ctx.cold = ctx.hint_cold if ctx.hint_cold is not None else (
@@ -345,6 +339,11 @@ class Pipeline:
         self.count += 1
         _tell(self, "outcome", ctx, orig, status)  # a few counters under a lock: no I/O
         if reply and orig:
+            if ctx.thread == "main":
+                try:
+                    agents.note_calls(ctx.state, ctx.session, reply)
+                except Exception as exc:
+                    log_error("agents", exc, ctx, self.log)
             for layer in self.layers:
                 if hasattr(layer, "observe"):
                     self._jobs.put((layer, ctx, orig, reply))

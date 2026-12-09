@@ -243,9 +243,7 @@ the parent (`convo.parent`): `memory_search` with that `conversation` includes i
 but it is not listed among the project's conversations and its status is never
 `open`, so it does not add to the parent's open work. Its prompt is not offered
 as something you asked: recall and `memory_user_messages` leave it out, and a
-search hit from it is marked "(sub-agent of conversation N)". The sub-agent's note also carries the project's recall (the same note the main thread gets, on the sub-agent's own prompt, with earlier sub-agents' work searched too and that of the same agent type listed first), frozen with the line above. Each sub-agent conversation stores its agent type and is `pending` (marked "(unreviewed)" in recall and search) until an Opus model calls the `memory_review` tool for it: the tool itself only acknowledges, and the proxy files the verdict when it sees that call in a reply to a request made with an Opus model. A call from any other model changes nothing. A sub-agent's thread is
-stored only when it ends, with no partial record and no model summary. A sub-agent
-that ends by calling `SubagentHandback` (a plugin's hand-back tool, after which no
+search hit from it is marked "(sub-agent of conversation N)". The sub-agent's note also carries the project's recall (the same note the main thread gets, on the sub-agent's own prompt), limited to the layers it may read. Each sub-agent writes to a layer of its own in this database, named for the agent (lower case, at most 64 characters; an unnamed sub-agent, or one called `lead`, uses the layer `agent`). Its exchanges, tool requests and results and its observations are stored by the same code as the main thread's, under its name, session and parent conversation, each exchange as it is made (the exchange still running is kept as a partial record). Two differences: a sub-agent's exchange is never `open`, and its model summaries come only from `almnc memory summarize`, not from the live request. The main thread is the owner and reads every layer; a sub-agent reads only its own by default. `almnc setup` scans `~/.claude/agents`, the project's `.claude/agents` and plugin agent folders and gives each agent a layer; any other agent gets one when it first writes. `almnc config layer NAME reads A,B` (or `*`) changes what a layer may read, and `almnc layers` lists them. The memory tools cannot tell which sub-agent is calling: one server serves the whole session, so the caller is known only through the `ALMNC_AGENT` environment variable. Unset, the caller is the owner. A sub-agent that ends by calling `SubagentHandback` (a plugin's hand-back tool, after which no
 request follows) counts as ended: its report is stored as the answer.
 
 Each conversation also gets a summary and a note of how it ended (the last thing
@@ -618,7 +616,7 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `startup.sub_cold` | `["Agent", "Task"]` | Tools also deferred in sub-agent threads |
 | `startup.sub_ttl` | `"1h"` | Cache life of a sub-agent's tools and system prompt (`""` keeps the client's 5 minutes) |
 | `memory.sub_recall_chars` | `800` | Most characters of memory added to a sub-agent's first message |
-| `memory.finding_recall_lines` | `5` | Most past review and inspection findings listed in recall when the request names a file |
+| `memory.finding_recall_lines` | `5` | Most past findings listed in recall when the request names a file |
 | `startup.system_prefix` | `false` | Move the stable session sections to the end of the system prompt so new conversations read them from cache |
 | `tools.enabled` | `true` | Defer cold tool schemas |
 | `tools.cold` | six tools | Tools deferred unless called for |

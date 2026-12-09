@@ -7,7 +7,7 @@ Nothing else is ever written to stdout; notices go to stderr.
       -> {"id": 1, "ok": true, "name": "almnc", "version": "...", "protocol": 2, "capabilities": ["rewrite", "observe", "startup_only", "hints"]}
     {"id": 2, "call": "rewrite", "request_id": "r1", "headers": {...}, "body": "<request JSON text>",
      "login": "work", "profile": "default", "recompact": false, "kind": "messages",
-     "identity": {"role": "builder", "session": "s2", "lead": "s1", "feature": "f", "attempt": 1, ...}}  optional
+     "identity": {"role": "worker", "session": "s2", "lead": "s1", "feature": "f", "attempt": 1, ...}}  optional
       -> {"id": 2, "ok": true, "body": "<text to send>", "beta": "<anthropic-beta value to add>"}
       or {"id": 2, "ok": true, "reply": {"status": 400, "body": "<JSON text>"}}   answer with this instead of sending
     {"id": 3, "call": "observe", "request_id": "r1", "status": 200, "login": "work", "reply_body": "<reply text>"}
@@ -75,14 +75,7 @@ class Worker:
                     ctx.stats["role"] = str(msg["role"])
             ident = identity(msg.get("identity"))
             if ident:
-                ctx.identity = ctx.stats["identity"] = ident
-                if self.pipeline.memory_store is not None:
-                    from . import layers
-                    try:
-                        layers.remember(self.pipeline.memory_store, ident)
-                    except Exception as exc:
-                        from . import report
-                        report.log_error("worker:identity", exc)
+                ctx.stats["identity"] = ident
             if msg.get("request_id"):
                 ctx.stats["host_request_id"] = str(msg["request_id"])[:64]
         if refusal:

@@ -1,14 +1,18 @@
 """`almnc mcp`: the memory as tools, over stdio (Model Context Protocol, JSON-RPC 2.0).
 
 Claude Code starts this next to a session. It only reads the local SQLite file.
+
+The server cannot tell which sub-agent calls it: one server serves the whole session. The caller is known only through
+ALMNC_AGENT, which the user sets in the environment that starts it. Unset, the caller is the owner and reads every layer;
+set, the caller reads that agent's layer and the layers its read list names (an empty value is the layer `agent`).
 """
 import json
 import os
 import sys
 import time
 
-from . import __version__, config, layers, library, logimport, report
-from .memory import _BREAK, QUOTED, READ_CHARS, READ_LINES, Memory, _quote, ended, unreviewed
+from . import __version__, config, library, logimport, report
+from .memory import _BREAK, QUOTED, READ_CHARS, READ_LINES, Memory, _quote, ended
 from .store import Store
 
 TOOLS = [
@@ -16,12 +20,12 @@ TOOLS = [
      "description": "Search earlier conversations stored by Almnc on this machine, including the text of tool output "
                     "(ids, errors, paths). Returns matching exchanges "
                     "(what was asked and how it ended) with an id for memory_read. Searches the current project "
-                    "unless `project` names another one, or is \"all\". With `kind` (inspection, error or review) it searches that stored kind instead.",
+                    "unless `project` names another one, or is \"all\". With `kind` (inspection or error) it searches that stored kind instead.",
      "inputSchema": {"type": "object", "properties": {
          "query": {"type": "string", "description": "Words to look for. Optional with `conversation`: without it, that conversation's exchanges are listed"},
          "conversation": {"type": "integer", "minimum": 1, "description": "Search only this conversation (its number from memory_list), sub-agent work included"},
          "project": {"type": "string", "description": "A project name or key, or \"all\". Default: this folder's project"},
-         "kind": {"type": "string", "enum": ["conversation", "inspection", "error", "review"], "description": "What to search: conversation (default), inspection, error or review"},
+         "kind": {"type": "string", "enum": ["conversation", "inspection", "error"], "description": "What to search: conversation (default), inspection or error"},
          "limit": {"type": "integer", "minimum": 1, "maximum": 20}}}},
     {"name": "memory_read",
      "description": "Read one stored item in full by id: an exchange (the question, the final answer, tools and "
@@ -67,11 +71,6 @@ TOOLS = [
                     "done already, and read the exchange named in an entry with memory_read.",
      "inputSchema": {"type": "object", "required": ["query"], "properties": {
          "query": {"type": "string", "description": "The request, or the words that describe it"}}}},
-    {"name": "memory_review",
-     "description": "Record a note on this conversation's unproven sub-agent work. It never puts that work into memory: only "
-                    "the inspector's PASS on the commit, after it ran the tests, does that.",
-     "inputSchema": {"type": "object", "required": ["verdict"], "properties": {
-         "verdict": {"type": "string", "description": "Short: what was checked and whether the work holds"}}}},
     {"name": "errors",
      "description": "Recent errors Almnc carried on past (a failed summary, a layer that raised and was skipped), newest first: "
                     "time, where, the sub-agent if any, and the error. Read-only.",
@@ -80,8 +79,7 @@ TOOLS = [
          "limit": {"type": "integer", "minimum": 1, "maximum": 100}}}},
 ]
 for _tool in TOOLS:
-    if _tool["name"] != "memory_review":
-        _tool["annotations"] = {"readOnlyHint": True}
+    _tool["annotations"] = {"readOnlyHint": True}
 
 
 # Claude Code adds this to its system prompt when the server connects, so it is constant and stays cached.
@@ -102,7 +100,7 @@ def _day(ts) -> str:
 def render_hits(hits) -> str:
     if not hits:
         return "Nothing stored matches."
-    tag = lambda h: f" (sub-agent of conversation {h['cparent']})" + unreviewed(h) if h.get("cparent") else ""  # noqa: E731
+    tag = lambda h: f" (sub-agent of conversation {h['cparent']})" if h.get("cparent") else ""  # noqa: E731
     return "\n".join(f"[{h['id']}] {_day(h['ts'])} {h['title']}{tag(h)}\n    {h['snippet']}" for h in hits) + "\n" + QUOTED
 
 
@@ -187,10 +185,10 @@ def render_messages(found) -> str:
         f"\"{_quote(' '.join(m['text'].split())[:500])}\"" for m in found)
 
 
-def render_projects(memory) -> str:
+def render_projects(memory, layers=None) -> str:
     lines = []
     for row in memory.projects.listing():
-        convos = memory.recent(project=row["key"], limit=3)
+        convos = memory.recent(project=row["key"], limit=3, layers=layers)
         if not convos:
             continue
         lines.append(f"{row['name']}  ({row['key']})")
@@ -199,9 +197,9 @@ def render_projects(memory) -> str:
     return "\n".join(lines) or "No conversations are stored yet."
 
 
-def render_result(memory, call_id, start=1, end=None) -> str:
+def render_result(memory, call_id, start=1, end=None, layers=None) -> str:
     """A saved tool result, a page of lines at a time, as a quoted record."""
-    text = memory.raw(call_id)
+    text = memory.raw(call_id, layers)
     if text is None:
         return "No stored tool result has that id. Only results Almnc stored are kept, and old ones are dropped."
     lines = [line[i:i + READ_CHARS] for line in _BREAK.split(text) for i in range(0, max(len(line), 1), READ_CHARS)]  # a one-line result is paged in chunks
@@ -222,23 +220,28 @@ def render_result(memory, call_id, start=1, end=None) -> str:
 
 
 def search_kind(memory, kind, query, limit, cwd) -> str:
-    if kind in ("inspection", "error", "review"):
+    if kind in ("inspection", "error"):
         return logimport.find(memory.store, kind, query, limit)
-    return f"Unknown kind {kind!r}. The kinds are: conversation, inspection, error, review."
+    return f"Unknown kind {kind!r}. The kinds are: conversation, inspection, error."
 
 
-def call(memory, name, args, cwd) -> str:
+def call(memory, name, args, cwd, agent=None) -> str:
+    """Run one tool. `agent` is the caller's layer name (ALMNC_AGENT); None is the owner, who reads every layer."""
+    layers = memory.readable(agent)
     if name == "memory_search":
         convo_id, query = args.get("conversation"), str(args.get("query") or "")
         if convo_id is not None:
             if isinstance(convo_id, bool) or not isinstance(convo_id, int) or not 1 <= convo_id < 2 ** 63:
                 raise ValueError("conversation must be a conversation number (a positive integer) from memory_list")
-            if not memory.store.run("select 1 from convo where id = ?", (convo_id,)):
+            more, extra = memory._within(layers)
+            if not memory.store.run(f"select 1 from convo c where c.id = ?{more}", [convo_id, *extra]):
                 return "No stored conversation has that number. memory_list shows them."
         elif not query.strip():
             return "memory_search needs a query (or a conversation number)."
         kind = str(args.get("kind") or "")
         if kind and kind != "conversation":
+            if layers is not None:
+                return "Nothing stored matches."
             return search_kind(memory, kind, query, max(1, min(20, int(args.get("limit") or 8))), cwd)
         wanted = str(args.get("project") or "")
         if wanted.lower() == "all" or (convo_id is not None and not wanted):  # a conversation belongs to one project already
@@ -250,60 +253,32 @@ def call(memory, name, args, cwd) -> str:
         else:
             project = memory.projects.see(cwd, touch=False)
         limit = max(1, min(20, int(args.get("limit") or 8)))
-        who = layers.role()
-        if who == "reviewer" and convo_id is not None and memory.store.run("select 1 from convo where id = ? and parent != 0", (convo_id,)):
-            return "A reviewer reads the owner's conversations only, not sub-agent work."
         if convo_id is not None and not query.strip():
-            return render_hits(memory.within(convo_id, limit))
-        text = render_hits(memory.search(query, project=project, limit=limit, convo=convo_id, roots=who == "reviewer"))
-        if who == "lead" and convo_id is None:  # unproven work, kept apart and said to be so
-            build = layers.search(memory.store, query, project=project, limit=4)
-            if build:
-                text += "\n\nUnproven (build layer, not yet passed by the inspector):\n" + "\n".join(
-                    f"[{h['id']}] {_day(h['ts'])} {h['title']} (attempt {h['attempt']}, {h['strikes']} strikes)" for h in build)
-        return text
+            return render_hits(memory.within(convo_id, limit, layers))
+        return render_hits(memory.search(query, project=project, limit=limit, convo=convo_id, layers=layers))
     if name == "memory_read":
         if args.get("result"):
-            return render_result(memory, str(args["result"]), int(args.get("start") or 1), int(args["end"]) if args.get("end") else None)
+            return render_result(memory, str(args["result"]), int(args.get("start") or 1), int(args["end"]) if args.get("end") else None, layers)
         node_id = int(args.get("id") or 0)
-        who = layers.role()
-        for _hop in range(2):  # an id printed before the work changed layers (work -> build on upgrade, build -> work on PASS)
-            if layers.is_build(node_id) and layers.read(memory.store, node_id):
-                break
-            if not layers.is_build(node_id) and memory.read(node_id):
-                break
-            new = layers.moved_to(memory.store, node_id)
-            if new is None:
-                break
-            node_id = new
-        if layers.is_build(node_id):
-            found = layers.read(memory.store, node_id)
-            if not found:
-                return "No stored item has that id."
-            if who != "lead":
-                return "Unproven work is read by the lead only."
-            return (f"[{node_id}] unproven build work (attempt {found['attempt']}), not passed by the inspector. {QUOTED}\n\n"
-                    + found["text"])
-        if who == "reviewer" and memory.store.run("select 1 from node n join convo c on c.id = n.convo "
-                                                  "where n.id = ? and c.parent != 0", (node_id,)):
-            return "A reviewer reads the owner's conversations only, not sub-agent work."
-        text = render_node(memory, memory.read(node_id))
-        if args.get("full") and memory.detail(node_id):
+        node = memory.read(node_id, layers)
+        text = render_node(memory, node)
+        if node and args.get("full") and memory.detail(node_id):
             text += "\n\nTranscript:\n" + memory.detail(node_id)
         return text
     if name == "memory_projects":
-        return render_projects(memory)
+        return render_projects(memory, layers)
     if name == "memory_list":
         project, error = _scope(memory, args, cwd)
         if error:
             return error
         return render_list(memory, memory.recent(project=project, limit=max(1, min(50, int(args.get("limit") or 20))),
-                                                 since=_when(args.get("since")), until=_when(args.get("until"), end=True)))
+                                                 since=_when(args.get("since")), until=_when(args.get("until"), end=True), layers=layers))
     if name == "memory_handover":
         if args.get("conversation") is not None:
-            rows = memory.store.run("select * from convo where id = ?", (int(args["conversation"]),))
+            more, extra = memory._within(layers)
+            rows = memory.store.run(f"select * from convo c where c.id = ?{more}", [int(args["conversation"]), *extra])
         else:
-            rows = memory.recent(project=memory.projects.see(cwd, touch=False), limit=1)
+            rows = memory.recent(project=memory.projects.see(cwd, touch=False), limit=1, layers=layers)
         if not rows:
             return "No stored conversation matches. memory_list shows them."
         return render_handover(memory, dict(rows[0]), max(1, min(365, int(args.get("days") or 3))))
@@ -314,23 +289,22 @@ def call(memory, name, args, cwd) -> str:
             return error
         return render_messages(memory.user_messages(
             project=project, convo_id=convo_id, since=_when(args.get("since")), until=_when(args.get("until"), end=True),
-            query=str(args.get("query") or ""), limit=max(1, min(100, int(args.get("limit") or 30)))))
+            query=str(args.get("query") or ""), limit=max(1, min(100, int(args.get("limit") or 30))), layers=layers))
     if name == "library_find":
-        return library.render_found(library.search(memory.store, str(args.get("query") or ""), memory.projects.see(cwd, touch=False) or "", limit=3, min_tools=library.min_tools()))
+        return library.render_found(library.search(memory.store, str(args.get("query") or ""), memory.projects.see(cwd, touch=False) or "", limit=3, min_tools=library.min_tools(), layers=layers))
     if name == "errors":
         return report.render_errors(report.recent_errors(report.Log(config.home() / "logs" / "requests.jsonl"), str(args.get("since") or "24h"),
                                                          max(1, min(100, int(args.get("limit") or 20)))))
-    if name == "memory_review":  # the proxy files the review: it sees the model, this process does not
-        return "Review noted."
     raise KeyError(name)
 
 
 def listed(cfg) -> list:
     """The tools to offer: memory_* and library_find, while memory.tools is on."""
-    return TOOLS if cfg["memory"].get("tools", True) else []
+    tools = TOOLS if cfg["memory"].get("tools", True) else []
+    return tools
 
 
-def handle(memory, message, cwd):
+def handle(memory, message, cwd, agent=None):
     """Answer one JSON-RPC message. Returns the reply, or None for a notification."""
     method, ident = message.get("method"), message.get("id")
     if ident is None:
@@ -345,7 +319,7 @@ def handle(memory, message, cwd):
     elif method == "tools/call":
         params = message.get("params") or {}
         try:
-            text, failed = call(memory, params.get("name"), params.get("arguments") or {}, cwd), False
+            text, failed = call(memory, params.get("name"), params.get("arguments") or {}, cwd, agent), False
         except KeyError:
             return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32602, "message": f"unknown tool {params.get('name')}"}}
         except Exception as exc:  # a bad argument or a locked file: say so, keep serving
@@ -362,6 +336,7 @@ def serve(stdin=None, stdout=None) -> int:
     stdin, stdout = stdin or sys.stdin.buffer, stdout or sys.stdout.buffer
     memory = Memory(Store(config.home() / "almnc.db"))
     cwd = os.getcwd()
+    agent = os.environ.get("ALMNC_AGENT")
     for line in stdin:
         line = line.strip()
         if not line:
@@ -371,7 +346,7 @@ def serve(stdin=None, stdout=None) -> int:
         except ValueError:
             reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
         else:
-            reply = handle(memory, message, cwd) if isinstance(message, dict) else None
+            reply = handle(memory, message, cwd, agent) if isinstance(message, dict) else None
         if reply is not None:
             stdout.write(json.dumps(reply, ensure_ascii=False).encode("utf-8") + b"\n")
             stdout.flush()
