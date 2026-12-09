@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - `startup.strip_spawn_rule` now matches the "Do not spawn agents unless the user asks" paragraph by its bold lead, with or without the `web-fetch` sentence. Claude Code sends that paragraph only on some plans (a non-pro capture had none), so the option now defaults to off; set it to `true` to cut it. The per-start stderr warning is gone; `almnc doctor` notes, with the option on, when the last 20 requests with an Agent tool all missed.
 
