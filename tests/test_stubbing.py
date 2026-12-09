@@ -152,8 +152,22 @@ class PipelineWarmTest(Case):
         if warm is not None:
             proxy.last_warm[lane] = now - warm
 
-    def test_no_history_is_not_cold(self):
-        self.assertFalse(self.verdict())
+    def test_a_first_request_with_no_history_is_cold_and_stubs(self):
+        self.assertTrue(self.verdict())
+
+    def test_a_first_request_after_a_compaction_lane_stubs(self):
+        compacted = [human("new summary start")] + loop(8)
+        self.assertEqual(stubbed(self.decide(compacted)), q(8))
+
+    def test_a_sub_agent_first_request_stubs(self):
+        self.assertEqual(stubbed(self.decide(self.msgs(8), agent="a9")), q(8))
+
+    def test_a_fork_first_request_stays_warm(self):
+        headers = {"x-claude-code-session-id": SESSION, "x-claude-code-agent-id": "f1", "x-claude-code-agent-type": "fork"}
+        ctx, sent, orig, _ = self.rig.proxy.decide(json.dumps(body(self.msgs(8))).encode(), headers, "messages")
+        self.assertEqual(ctx.thread, "fork")
+        self.assertFalse(ctx.cold)
+        self.assertEqual(stubbed(json.loads(sent)["messages"]), [])
 
     def test_seen_alone_decides_when_no_warm_key_exists(self):
         self.age(seen=480)
@@ -243,7 +257,7 @@ class EndToEndTest(unittest.TestCase):
 
     def test_a_20_minute_pause_with_pings_is_warm_and_adds_no_stub(self):
         rig = self.make(True)
-        self.assertEqual(self.send(rig, 8), [])
+        self.send(rig, 1)
         lane, proxy, now = self.lane(), rig.proxy, time.time()
         proxy.last_seen[lane] = proxy.last_warm[lane] = now - 1200  # the person left 20 minutes ago
         self.clock.now = now - 180
@@ -254,7 +268,7 @@ class EndToEndTest(unittest.TestCase):
 
     def test_without_pings_an_8_minute_pause_is_cold_and_stubs(self):
         rig = self.make(False)
-        self.assertEqual(self.send(rig, 8), [])
+        self.send(rig, 1)
         lane, proxy, now = self.lane(), rig.proxy, time.time()
         proxy.last_seen[lane] = proxy.last_warm[lane] = now - 480
         self.assertEqual(self.send(rig, 9), q(9))
@@ -262,7 +276,7 @@ class EndToEndTest(unittest.TestCase):
 
     def test_a_pause_under_five_minutes_adds_no_stub(self):
         rig = self.make(False)
-        self.send(rig, 8)
+        self.send(rig, 1)
         proxy, lane = rig.proxy, self.lane()
         proxy.last_seen[lane] = proxy.last_warm[lane] = time.time() - 120
         self.assertEqual(self.send(rig, 9), [])

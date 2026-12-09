@@ -189,7 +189,7 @@ class Pipeline:
             ctx.after, ctx.orig = None, orig
             alive = self.warm(ctx.lane) if ctx.lane else None  # not `idle`: pings count here but not in the logged gap
             ctx.cold = ctx.hint_cold if ctx.hint_cold is not None else (
-                alive is not None and is_cold(time.time() - alive, cache_marks(orig)["ttl"]))
+                is_cold(time.time() - alive, cache_marks(orig)["ttl"]) if alive is not None else ctx.thread != "fork")  # no record: the cache does not exist yet, unless a fork reuses its parent's
             size = len(orig["messages"])
             layers = self.layers
             only = STARTUP_LAYERS if ctx.startup_only else COMPACTION_LAYERS if ctx.compaction_only else None

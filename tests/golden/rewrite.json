@@ -38,21 +38,59 @@
   "thread": "main"
  },
  "main_long": {
-  "bytes": 38475,
-  "changed": false,
+  "bytes": 20655,
+  "changed": true,
   "lane": "522470392a4daa0a1a55",
-  "sha256": "2a13f48701bd68d380977d4eb94de5e615990b379a155711cc1dc6d68a9159f7",
+  "sha256": "e15f57f75229a70c283e4173d1ee6bd730b33d275930425418e841735e911232",
   "stats": {
+   "compaction": {
+    "hashes": [
+     "01937dfd",
+     "fd1d497f",
+     "e15cefc3",
+     "050407ad",
+     "4dd00431",
+     "843b692f",
+     "b2b26c8d",
+     "cf4561c2",
+     "31483494",
+     "f0086833",
+     "bb132a14",
+     "9186b75b",
+     "97734a09",
+     "de34c3b9",
+     "f04b53ab",
+     "aa99679a",
+     "b9726e51",
+     "8ed8d31f",
+     "008d7a8a",
+     "154c9f1d",
+     "201f0c48",
+     "8cf3114c"
+    ],
+    "stubbed": 3
+   },
    "strip_spawn_rule": 0
   },
   "thread": "main"
  },
  "string_system": {
-  "bytes": 6906,
-  "changed": false,
+  "bytes": 962,
+  "changed": true,
   "lane": "522470392a4daa0a1a55",
-  "sha256": "a206e197daa8cc28e32716d21451c8b47c2960301e52cf811bd63553278d3028",
+  "sha256": "cdb902ca5d0ced375442cb29a875b9e2ba9125cd26dd9e582685b9a2a5a497ba",
   "stats": {
+   "compaction": {
+    "hashes": [
+     "4dddee57",
+     "e15cefc3",
+     "050407ad",
+     "4dd00431",
+     "843b692f",
+     "b2b26c8d"
+    ],
+    "stubbed": 1
+   },
    "strip_spawn_rule": 0
   },
   "thread": "main"
