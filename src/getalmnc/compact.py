@@ -131,7 +131,7 @@ class CompactLayer:
                     block["content"] = tpl.format(n=ids[uid], id=uid)
                     count += 1
                     continue
-                if i < first_new:
+                if i < first_new or (cfg.get("stub_when_cold", True) and not ctx.cold):
                     continue
                 text = result_text(block)
                 if not _cleared(block.get("content")) and (later[i] < after or len(text) <= over):

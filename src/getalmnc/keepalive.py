@@ -67,7 +67,7 @@ class Keepalive:
 
     def settings(self):
         cfg = (self.proxy.cfg.get("keepalive") or {})
-        return cfg.get("enabled") is True, cfg.get("max_idle_minutes", 240) * 60, max(1, cfg.get("max_lanes", 4))
+        return cfg.get("enabled") is True, cfg.get("max_idle_minutes", 25) * 60, max(1, cfg.get("max_lanes", 4))
 
     def begin(self, lane):
         if lane:
@@ -134,6 +134,7 @@ class Keepalive:
                     return self.drop(entry.lane)
                 if self.busy.get(entry.lane):  # the real request refreshes the cache itself
                     return self._schedule(entry, BUSY_RETRY)
+            started = self.clock()
             status, usage = self._send(entry)
             with self.lock:
                 if self.lanes.get(entry.lane) is not entry:
@@ -146,6 +147,7 @@ class Keepalive:
                     entry.fails = 0
                     if not (usage or {}).get("cache_read_input_tokens"):  # nothing was read: the entry is already gone
                         return self.drop(entry.lane)
+                    self.proxy.mark_warm(entry.lane, started)  # the cache was alive when the ping started
                 else:
                     entry.fails += 1
                     if entry.fails >= MAX_FAILS:

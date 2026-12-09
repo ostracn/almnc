@@ -454,7 +454,11 @@ On top of that, Almnc trims old tool results so a long turn stays small:
   `memory_read` pointer, so Claude can read the whole thing back by its id. The
   tool call and its result block stay, so every call still has its answer.
   Stubs are remembered per conversation and sent the same way on every later
-  request, so the prompt cache keeps hitting.
+  request, so the prompt cache keeps hitting. A new stub is added only on a
+  request whose prompt cache is already gone (more than the shortest cache life
+  since the conversation's last request or successful keepalive ping), so it
+  never rewrites a cache that is still alive; set `compaction.stub_when_cold`
+  to `false` to stub as soon as a result qualifies.
 - **Cleared markers.** Where Claude Code has replaced an old result with
   `[Old tool result content cleared]` and Almnc saved that result, the marker is
   rewritten to the same `memory_read` pointer.
@@ -639,9 +643,10 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `compaction.target_tokens` | `40000` | Most the summary may take |
 | `compaction.stub_over_tokens` | `1000` | Tool results over this many tokens are stubbed once `compaction.stub_after_calls` later tool calls exist |
 | `compaction.stub_after_calls` | `3` | Later tool calls a result must have behind it before it can be stubbed |
+| `compaction.stub_when_cold` | `true` | Add a new stub only on a request whose prompt cache is already gone; earlier stubs are always repeated. `false`: stub as soon as a result qualifies |
 | `offline.hold_minutes` | `480` | Minutes a model request waits for the network to return (`0` fails at once) |
 | `keepalive.enabled` | `false` | Opt in to cache pings: while a conversation is paused, a tiny request restarts its cache's life (see Cache keepalive) |
-| `keepalive.max_idle_minutes` | `240` | Stop pinging a conversation this long after its last real request |
+| `keepalive.max_idle_minutes` | `25` | Stop pinging a conversation this long after its last real reply |
 | `keepalive.max_lanes` | `4` | Conversation threads kept alive at once; the least recently active is dropped first |
 | `remote_control` | `false` | Run sessions in HTTPS-proxy mode |
 | `port` | `8787` | Where `almnc serve` listens |
@@ -787,9 +792,18 @@ prefix at 1.25 to 2 times the input price. With keepalive on, Almnc repeats a
 conversation's last request at 0.9 times the shortest cache life its request
 asked for (270 seconds for 5 minutes, 54 minutes for 1 hour). The repeat has
 `stream` off and `max_tokens` 1, so it reads the cached prefix for about a tenth
-of its price and starts the clock again. A pause of a few hours then costs a
-few reads instead of one rewrite. A very long pause can cost more than the
-rewrite, which is why `keepalive.max_idle_minutes` (default 240) stops it.
+of its price and starts the clock again. Under a 5-minute cache that is a ping
+every 4.5 minutes, and `keepalive.max_idle_minutes` (default 25) stops it 25
+minutes after the last reply: five pings, then the cache lapses about 5 minutes
+later. A longer pause costs more in pings than the rewrite would, so a person
+who comes back within the window pays reads, and one who stays away pays the
+rewrite once. Any new real request restarts the window.
+
+A ping that read the cache counts as cache activity from the moment it started.
+A conversation is warm for one cache life after its last real request or last
+such ping, whichever is later, and stubbing (see Stubs) waits for it to be cold,
+so pinged conversations get no new stubs. The logged `idle` still counts from
+the last real request.
 
 - Only the main thread is kept alive, never sub-agents, forks, titles or
   classifiers, and only requests that carry cache marks. A new real request on
