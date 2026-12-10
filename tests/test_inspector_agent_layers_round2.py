@@ -7,7 +7,6 @@ from getalmnc import config, mcp, proxy
 from getalmnc.memory import SHOWN_STATUS, Memory, MemoryLayer
 from getalmnc.pipeline import Pipeline
 from getalmnc.store import Store
-from getalmnc.worker import Worker, identity
 
 ROOT = Path(__file__).parent.parent
 SRC = ROOT / "src" / "getalmnc"
@@ -183,56 +182,6 @@ class SubAgentWorkIsNeverOpen(unittest.TestCase):
 
 BODY = json.dumps({"model": "claude-sonnet-4-5", "max_tokens": 8, "messages": [{"role": "user", "content": "hi"}]})
 SURROGATE = json.loads('"\\ud800"')
-
-
-class WorkerIdentityStaysSanitised(unittest.TestCase):
-    def test_identity_keeps_only_well_formed_fields(self):
-        for raw in (None, "s", 5, [], {}, {"role": "x"}, {"session": 5}, {"session": ""}, {"session": SURROGATE}, {"session": None}):
-            with self.subTest(raw=repr(raw)):
-                self.assertIsNone(identity(raw))
-        self.assertEqual(identity({"session": "s", "attempt": "2", "feature": 5}), {"session": "s"})
-        self.assertEqual(identity({"session": "s", "feature": SURROGATE, "lead": "", "worktree": "C:/w"}), {"session": "s"})
-        self.assertEqual(identity({"session": "s", "role": "r" * 500})["role"], "r" * 200)
-        for attempt, kept in ((1, True), (999_999_999, True), (0, False), (-1, False), (True, False), (10 ** 20, False), (2.0, False)):
-            with self.subTest(attempt=attempt):
-                self.assertEqual("attempt" in identity({"session": "s", "attempt": attempt}), kept)
-
-    def test_a_rewrite_with_any_identity_sends_the_same_bytes_and_logs(self):
-        home = tempfile.mkdtemp()
-        old = os.environ.get("ALMNC_HOME")
-        os.environ["ALMNC_HOME"] = home
-        try:
-            cfg = config.load()
-            layers, memory, store = proxy.build_layers(cfg)
-            pipe = Pipeline(cfg, state=memory.state, memory_store=store, layers=layers)
-            worker = Worker(pipe)
-            head = {"x-claude-code-session-id": "s"}
-            plain = worker.handle({"call": "rewrite", "request_id": "plain", "headers": head, "body": BODY})
-            self.assertNotIn("identity", worker.open["plain"][0].stats)
-            shapes = ({"session": "s", "role": "worker", "feature": "f", "attempt": 1, "config_home": "C:/h"},
-                      {"session": "s", "role": "worker", "feature": SURROGATE}, {"session": 5, "role": "worker"},
-                      {"session": "s", "attempt": 10 ** 20}, {"session": SURROGATE}, "not a dict")
-            for i, raw in enumerate(shapes):
-                with self.subTest(identity=repr(raw)):
-                    rid = f"r{i}"
-                    out = worker.handle({"call": "rewrite", "request_id": rid, "headers": head, "body": BODY, "identity": raw})
-                    self.assertEqual((out.get("ok"), out.get("body")), (True, plain["body"]), out)
-                    stats = worker.open[rid][0].stats
-                    self.assertEqual(stats.get("identity"), identity(raw))
-                    done = worker.handle({"call": "observe", "request_id": rid, "status": 200,
-                                          "reply_body": json.dumps({"type": "message", "role": "assistant", "content": [{"type": "text", "text": "ok"}],
-                                                                    "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 1}})})
-                    self.assertTrue(done.get("ok"))
-            pipe.drain()
-            log = Path(home) / "logs" / "requests.jsonl"
-            records = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines() if line.strip()]
-            self.assertEqual([r for r in records if r.get("kind") == "error"], [])
-            store.close()
-        finally:
-            if old is None:
-                os.environ.pop("ALMNC_HOME", None)
-            else:
-                os.environ["ALMNC_HOME"] = old
 
 
 def unreleased():

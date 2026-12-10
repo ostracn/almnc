@@ -1,11 +1,10 @@
-import json, os, sys, tempfile, unittest, uuid
+import json, os, sys, tempfile, time, unittest, uuid
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import golden_rewrite  # noqa: F401
 from getalmnc import config
 from getalmnc.pipeline import Pipeline
 from getalmnc.store import State
-from getalmnc.worker import Worker
 
 TOOLS = [{"name": n, "input_schema": {"type": "object"}} for n in ("Read", "Agent", "REPL")]
 BODIES = {
@@ -50,7 +49,8 @@ class Base(unittest.TestCase):
                 agent_file(home / "agents", name, body)
         self.old = os.environ.get("CLAUDE_CONFIG_DIR")
         os.environ["CLAUDE_CONFIG_DIR"] = str(home)
-        self.worker = Worker(Pipeline(config.load(), state=State(Path(tempfile.mkdtemp()) / "state.db")))
+        self.pipeline = Pipeline(config.load(), state=State(Path(tempfile.mkdtemp()) / "state.db"))
+        self.open = {}
         self.session = "s-" + uuid.uuid4().hex
 
     def tearDown(self):
@@ -63,23 +63,33 @@ class Base(unittest.TestCase):
         return [{"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."},
                 {"type": "text", "text": BODIES.get(kind, "") + "\n\nNotes:\n- Agent threads always have their cwd reset between bash calls."}]
 
+    def rewrite(self, rid, body, headers):
+        """What proxy.py does for one request: decide, then keep what finish needs."""
+        raw = json.dumps(body).encode("utf-8")
+        started = time.time()
+        ctx, sent, orig, refusal = self.pipeline.decide(raw, headers, "messages", started)
+        self.assertIsNone(refusal)
+        self.open[rid] = (ctx, orig, raw, sent, started)
+        return ctx
+
+    def observe(self, rid, reply):
+        ctx, orig, raw, sent, started = self.open.pop(rid)
+        self.pipeline.finish(ctx, orig, raw, sent, 200, json.dumps(reply).encode("utf-8"), started)
+
     def main_reply(self, *blocks):
         rid = uuid.uuid4().hex
         body = {"model": "m", "system": self.system(""), "tools": TOOLS, "messages": [{"role": "user", "content": "go ahead and do the work"}]}
-        self.assertTrue(self.worker.handle({"call": "rewrite", "request_id": rid, "body": json.dumps(body),
-                                            "headers": {"x-claude-code-session-id": self.session}})["ok"])
+        self.assertTrue(self.rewrite(rid, body, {"x-claude-code-session-id": self.session}))
         reply = {"type": "message", "model": "m", "content": list(blocks), "stop_reason": "tool_use", "usage": {"input_tokens": 1}}
-        self.worker.handle({"call": "observe", "request_id": rid, "status": 200, "reply_body": json.dumps(reply)})
+        self.observe(rid, reply)
 
     def sub(self, agent_id, kind, messages, header="custom"):
         rid = uuid.uuid4().hex
         body = {"model": "m", "system": self.system(kind), "tools": TOOLS, "messages": messages}
         headers = {"x-claude-code-session-id": self.session, "x-claude-code-agent-id": agent_id, "x-claude-code-agent-type": header}
-        self.assertTrue(self.worker.handle({"call": "rewrite", "request_id": rid, "body": json.dumps(body), "headers": headers})["ok"])
-        ctx = self.worker.open[rid][0]
+        ctx = self.rewrite(rid, body, headers)
         self.assertEqual(ctx.thread, "sub")
-        self.worker.handle({"call": "observe", "request_id": rid, "status": 200, "reply_body": json.dumps(
-            {"type": "message", "model": "m", "content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn", "usage": {}})})
+        self.observe(rid, {"type": "message", "model": "m", "content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn", "usage": {}})
         return ctx.agent_type
 
     def first(self, agent_id, kind, text, header="custom"):
