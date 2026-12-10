@@ -2,7 +2,7 @@
 
 `Pipeline` holds the layers, the per-conversation memory of what was rewritten, the baselines used for the
 compaction trigger, and the background workers for `observe`. `proxy.Proxy` adds the loopback server, login
-switching and keepalive on top of it; `worker.py` serves it to almux. Neither adds a rule to the other.
+switching and keepalive on top of it. Neither adds a rule to the other.
 """
 import http.client
 import json
@@ -33,12 +33,6 @@ def _tell(proxy, method, *args):
                 log_error("tell:" + method, exc, args[0] if args else None, proxy.log)
 
 
-# What a host such as almux may ask for (decision 0003): the startup listings only, in the host's order, and its own
-# settings for them. Every other layer reads almnc's own config.
-STARTUP_LAYERS = ("SkillsLayer", "AgentsLayer", "ForceAgentsLayer", "ToolsLayer", "SubTtlLayer", "SysPrefixLayer")
-COMPACTION_LAYERS = ("ProjectLayer", "CompactLayer")  # what a host that measures context itself asks for ("layers": "compaction")
-HOST_SETTINGS = ("startup", "skills", "tools")
-
 class Ctx:
     """What the layers know about one request.
 
@@ -54,11 +48,6 @@ class Ctx:
         self.agent_type = headers.get("x-claude-code-agent-type") or ""
         self.parent = headers.get("x-claude-code-parent-agent-id") or ""
         self.lane = self.model = self.cwd = self.project = ""
-        self.profile = self.role = ""  # what a host passed for this request (decision 0002)
-        self.startup_only = False  # run only STARTUP_LAYERS (decision 0003)
-        self.compaction_only = False  # run only COMPACTION_LAYERS
-        self.hint_tokens = None  # the host's measured context size, used instead of compact.estimate
-        self.hint_cold = None  # the host's cold verdict, used instead of is_cold
         self.thread = None  # "main", "sub", "fork" or None, see rq.thread
         self.frozen_lane = ""  # where startup decisions are kept: a fork reads its parent's, so both send the same bytes
         self.stats = {}
@@ -188,14 +177,9 @@ class Pipeline:
                 ctx.agent_type = agents.resolve(ctx.state, ctx.session, ctx.agent or ctx.lane, ctx.agent_type, rq.human_text(orig["messages"][turns[0]]) if turns else "", orig.get("system"), ctx.cwd)
             ctx.after, ctx.orig = None, orig
             alive = self.warm(ctx.lane) if ctx.lane else None  # not `idle`: pings count here but not in the logged gap
-            ctx.cold = ctx.hint_cold if ctx.hint_cold is not None else (
-                is_cold(time.time() - alive, cache_marks(orig)["ttl"]) if alive is not None else ctx.thread != "fork")  # no record: the cache does not exist yet, unless a fork reuses its parent's
+            ctx.cold = is_cold(time.time() - alive, cache_marks(orig)["ttl"]) if alive is not None else ctx.thread != "fork"  # no record: the cache does not exist yet, unless a fork reuses its parent's
             size = len(orig["messages"])
             layers = self.layers
-            only = STARTUP_LAYERS if ctx.startup_only else COMPACTION_LAYERS if ctx.compaction_only else None
-            if only:  # a host that runs its own pipeline wants only these layers (decision 0003)
-                by_name = {type(layer).__name__: layer for layer in self.layers}
-                layers = [by_name[name] for name in only if name in by_name]
             if not layers or self.is_fused(ctx.lane, size) or self.is_fused(ctx.frozen_lane, size):
                 return raw, orig
             work = json.loads(raw)
@@ -214,44 +198,25 @@ class Pipeline:
         ctx.after = work
         return sent, orig
 
-    def decide(self, raw: bytes, headers, kind, started=None, recompact=False, scope=None, startup_only=False, settings=None,
-               compaction_only=False, context_tokens=None, cold=None):
+    def decide(self, raw: bytes, headers, kind, started=None, recompact=False):
         """What to do with one request: (ctx, bytes to send, parsed original, refusal).
 
         `headers` is a mapping or (name, value) pairs; `kind` is "messages", "count_tokens" or None. Only Claude Code's
         own model requests (they carry a session id) get a ctx and are rewritten; anything else comes back untouched.
         `refusal` is None, or (status, payload) to answer with instead of sending anything upstream (the compaction
-        trigger). Every failure fails open. Both `Proxy` and `worker.py` call this, so they cannot differ."""
+        trigger). Every failure fails open."""
         pairs = list(headers.items() if hasattr(headers, "items") else headers)
         marks = {k.lower(): v for k, v in pairs if k.lower().startswith("x-claude-code-")}
         ctx = Ctx(self, marks, kind, pairs) if kind and marks.get("x-claude-code-session-id") else None
         started = time.time() if started is None else started
         if ctx and recompact:
             ctx.recompact = "on"
-        if ctx and scope and scope[0]:
-            ctx.profile, ctx.role = str(scope[0]), str(scope[1] or "")
-        if ctx and startup_only:
-            ctx.startup_only = True
-        if ctx and compaction_only:
-            ctx.compaction_only = True
-        if ctx:
-            ctx.hint_tokens, ctx.hint_cold = context_tokens, cold
-        if ctx and isinstance(settings, dict):  # a host's own settings for this request, over almnc's (decision 0003)
-            ctx.cfg = {**ctx.cfg, **{key: {**ctx.cfg.get(key, {}), **value} for key, value in settings.items()
-                                     if key in HOST_SETTINGS and isinstance(value, dict)}}
         try:
             sent, orig = self.rewrite(raw, ctx) if ctx else (raw, None)
         except Exception:  # fail open, whatever went wrong
             sent, orig = raw, None
-        if ctx and ctx.profile and ctx.thread and orig and self.memory_store is not None and ctx.kind == "messages":
-            try:  # never allowed to fail the request
-                from . import library
-                library.record_host_usage(self.memory_store, (ctx.profile, ctx.role), ctx.cwd,  # keyed as almux keys it
-                                          ctx.agent_type if ctx.thread == "sub" else "", ctx.lane, orig["messages"])
-            except Exception as error:
-                ctx.stats["host_usage_error"] = repr(error)
         try:
-            tokens = 0 if ctx.startup_only else self.too_long(ctx, orig)  # compaction does not run for a startup-only host
+            tokens = self.too_long(ctx, orig)
         except Exception:  # fail open
             tokens = 0
         if not tokens:
@@ -273,8 +238,7 @@ class Pipeline:
         if compact.SUMMARY_TASK in "\n".join(b.get("text", "") for b in rq.blocks(messages[-1] if messages else None)):
             self.baseline.pop(ctx.lane, None)
             return 0
-        tokens = ctx.hint_tokens if ctx.hint_tokens is not None else compact.estimate(
-            orig, ctx, messages, seen=False if self.state is not None else None)
+        tokens = compact.estimate(orig, ctx, messages, seen=False if self.state is not None else None)
         base = self.baseline.get(ctx.lane)
         if base is None or tokens < base:
             self.baseline[ctx.lane] = tokens

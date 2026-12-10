@@ -68,7 +68,7 @@ create table if not exists layer (name text primary key, reads text not null def
 TOPIC_BAR = 0.22  # cosine above which an exchange joins an existing topic
 # Apply the context window at read time so rewinding a lane can reveal still-open work.
 OLD_TABLES = {"buildnode_fts", "buildnode", "builddetail", "buildconvo", "reviewrun", "review", "moved", "attempt", "identity",
-              "layers", "roles", "records", "records_fts", "buildedit", "workedit"}  # the build layer and review tables, gone since memory version 5
+              "layers", "roles", "records", "records_fts", "buildedit", "workedit", "host_usage"}  # the build layer and review tables, gone since memory version 5
 SHOWN_STATUS = f"""case when n.status = 'open' and (select count(*) from convo c2 join convo c1 on c1.id = n.convo
     where c2.project = c1.project and c2.parent = 0 and c2.started > c1.started) > {STALE_CONVOS} then 'stale'
     when n.status = 'open' and exists (
