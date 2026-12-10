@@ -320,19 +320,24 @@ class Memory:
             if old or int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 6:
                 with store.db:  # one transaction: a failure part way loses nothing and the next start repeats the whole step
                     store.run("begin immediate")
-                    if "buildconvo" in old and "buildnode" in old:  # sub-agent work in the old build tables goes back into the main tree
+                    first = int(store.run("select value from meta where key = 'memory_version'")[0][0]) < 6  # data steps run once, never for a v6 store
+                    moved = "buildconvo" in old and "buildnode" in old
+                    if moved:  # sub-agent work in the old build tables goes back into the main tree
                         self._move_build(old)
                     for table in sorted(old):
                         store.run(f"drop table if exists {table}")
                     for view in ("attempts", "reviews"):
                         store.run(f"drop view if exists {view}")
-                    for row in store.run("select id, agent_type from convo where parent != 0"):
-                        store.run("update convo set agent_type = ? where id = ?", (layer_name(row["agent_type"]), row["id"]))
-                    store.run("update convo set agent_type = ? where parent = 0", (OWNER,))
-                    store.run("update node set status = 'done' where status in ('open', 'decision') "
-                              "and convo in (select id from convo where parent != 0)")
-                    store.run("insert or ignore into layer (name, reads, source) select distinct agent_type, '', 'auto' from convo where parent != 0")
-                    store.run("insert or replace into meta values ('memory_version', '6')")
+                    if first:
+                        for row in store.run("select id, agent_type from convo where parent != 0"):
+                            store.run("update convo set agent_type = ? where id = ?", (layer_name(row["agent_type"]), row["id"]))
+                        store.run("update convo set agent_type = ? where parent = 0", (OWNER,))
+                        store.run("update node set status = 'done' where status in ('open', 'decision') "
+                                  "and convo in (select id from convo where parent != 0)")
+                    if first or moved:  # moved convos bring layers of their own
+                        store.run("insert or ignore into layer (name, reads, source) select distinct agent_type, '', 'auto' from convo where parent != 0")
+                    if first:
+                        store.run("insert or replace into meta values ('memory_version', '6')")
         self._retitle()
 
     def _move_build(self, have):
