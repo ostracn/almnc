@@ -479,7 +479,7 @@ almnc config set profile.agent_rules_text "..."   # your own wording instead of 
 
 ## Adopting skills and plugins
 
-Adopting skills and plugins is done by `almux adopt`, not Almnc. Almnc loads no plugins of its own.
+Almnc loads no plugins of its own.
 
 ### Native Code Mode
 
@@ -590,7 +590,6 @@ almnc config set upstream_proxy http://proxy.example.com:3128
 | `almnc config [set KEY VALUE \| path]` | Show or change settings |
 | `almnc sandbox [--plugin PATH|NAME ...] [--env N=V ...] [--list] [-- ARGS]` | Plain Claude Code in `~/.claude-sandbox`, loading only those plugins |
 | `almnc serve [--port N]` | Run only the proxy, for clients you start yourself |
-| `almnc worker` | Run the layers as a worker for a host such as almux: JSON lines on stdin and stdout (`hello`, `rewrite`, `observe`), no proxy, keepalive or login switching. See `worker.py` for the message shapes |
 | `almnc mcp` | The memory tools over stdio (Claude Code starts this itself) |
 
 ## Settings

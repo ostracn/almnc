@@ -50,12 +50,6 @@ almnc.db holds four layers. Each layer is its own tables.
   `kind: "code"` search) is removed. In past conversations it was never used as intended, and `code_related` returned
   no links. Its one real use, knowing which files an agent edited, now lives in `buildedit` and `workedit`.
 
-## Boundary with almux
-
-almnc stores attempts, strikes, failing runs and verdicts, and exposes them. Starting a fresh builder on a new branch
-after the third strike, and handing the work to the owner after the sixth, are almux's job, because only almux hosts
-workers.
-
 ## Consequences
 
 - Existing `pending` sub-agent conversations are moved to build on upgrade (`memory_version` 4). Ones already
