@@ -1,13 +1,13 @@
-import contextlib, inspect, io, json, os, sys, tempfile, unittest
+import contextlib, importlib, inspect, io, json, os, sys, tempfile, unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent))
 import golden_rewrite  # noqa: F401
 from getalmnc import agents, cli, config, library, mcp, startup
 from getalmnc.memory import Memory, MemoryLayer
 from getalmnc.pipeline import Ctx, Pipeline
 from getalmnc.store import Store
-from getalmnc.worker import Worker, identity
 
 SECRET = "quagga"
 
@@ -220,10 +220,16 @@ class LayerComesFromTheHeaderOnly(unittest.TestCase):
 
 
 class NoHostOrReviewLeftovers(unittest.TestCase):
-    def test_worker_offers_only_what_it_implements(self):
-        w = Worker(Pipeline(config.load()))
-        self.assertEqual(w.handle({"call": "hello"})["capabilities"], ["rewrite", "observe", "startup_only", "hints"])
-        self.assertNotIn("worktree", identity({"session": "s", "worktree": "C:/w", "role": "x"}) or {})
+    def test_worker_is_gone(self):
+        with self.assertRaises(ImportError):
+            importlib.import_module("getalmnc.worker")
+        err = io.StringIO()
+        with mock.patch.object(cli.launcher, "run", return_value=0) as run, contextlib.redirect_stderr(err):
+            for word in ("worker", "route", "cloud"):  # retired words exit 1 and never start Claude Code
+                self.assertEqual(cli.main([word]), 1)
+                self.assertIn(f"almnc {word}: this command was removed", err.getvalue())
+            run.assert_not_called()
+        self.assertNotIn("worker", cli.USAGE.split("almnc report")[0])
 
     def test_memory_layer_has_no_strike_notes(self):
         src = inspect.getsource(MemoryLayer)

@@ -488,7 +488,7 @@ def build(cfg=None) -> Proxy:
 
 
 def build_layers(cfg):
-    """(layers, memory, store): the layer pipeline `almnc serve` and `almnc worker` both run."""
+    """(layers, memory, store): the layer pipeline `almnc serve` runs."""
     from .compact import CompactLayer
     from .library_layer import LibraryLayer
     from .memory import Memory, MemoryLayer, ProjectLayer

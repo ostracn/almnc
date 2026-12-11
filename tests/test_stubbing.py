@@ -66,7 +66,11 @@ class Case(unittest.TestCase):
         headers = {"x-claude-code-session-id": session}
         if agent:
             headers["x-claude-code-agent-id"] = agent
-        ctx, sent, orig, refusal = self.rig.proxy.decide(json.dumps(body(messages)).encode(), headers, "messages", cold=cold)
+        if cold is not None:  # put the lane's cache clock where the serve path would find it
+            lane = rq.lane_key(session, agent, messages)
+            at = time.time() - (100_000 if cold else 0)
+            self.rig.proxy.last_seen[lane] = self.rig.proxy.last_warm[lane] = at
+        ctx, sent, orig, refusal = self.rig.proxy.decide(json.dumps(body(messages)).encode(), headers, "messages")
         self.assertIsNone(refusal)
         return json.loads(sent)["messages"]
 
@@ -200,14 +204,6 @@ class PipelineWarmTest(Case):
     def test_a_missing_warm_key_falls_back_to_the_seen_state(self):
         self.state.put(f"seen:{self.lane()}", time.time() - 900)
         self.assertTrue(self.verdict())
-
-    def test_the_hosts_cold_verdict_wins_over_a_warm_lane(self):
-        self.age(seen=30, warm=30)
-        self.assertTrue(self.verdict(cold=True))
-
-    def test_the_hosts_warm_verdict_wins_over_a_cold_lane(self):
-        self.age(seen=3000, warm=3000)
-        self.assertFalse(self.verdict(cold=False))
 
     def test_one_hour_marks_stay_warm_longer(self):
         self.age(seen=1200)

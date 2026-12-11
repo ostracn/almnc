@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Removed `almnc worker`, the host protocol that let almux run the layers without the proxy, and with it the host-only pipeline paths (startup-only and compaction-only runs, host settings, host context hints). `almnc serve` behaves as before. The `host_usage` table in `almnc.db` is dropped on the next start, and `almnc worker`, `almnc route` and `almnc cloud` now exit 1 with a "removed" message and never start Claude Code (an installed almux respawns `almnc worker`). `almnc claude worker` still passes the word to Claude Code.
+
 ## 0.4.1
 
 - Cache hygiene. A conversation now counts as warm for one cache life after its last real request or its last keepalive ping that read the cache (state key `warm:{lane}`; a missing key falls back to the last request); every cold check uses it, while the logged `idle` still counts from the last real request. New `compaction.stub_when_cold` (default `true`): a new stub is added only on a cold request, earlier stubs are always repeated, and `false` brings back stubbing as soon as a result qualifies. With keepalive off, stubs are added on the first request after a pause over 5 minutes; with it on, once the ping window has ended and the cache has lapsed.

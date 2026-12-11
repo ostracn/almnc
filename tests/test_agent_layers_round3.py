@@ -5,7 +5,6 @@ import golden_rewrite  # noqa: F401
 from getalmnc import migrate, proxy
 from getalmnc.memory import SHOWN_STATUS, Memory
 from getalmnc.store import Store
-from getalmnc.worker import identity
 from test_inspector_agent_layers_round2 import AGENTS, LEGACY, legacy_db, reply
 
 SRC = Path(__file__).parent.parent / "src" / "getalmnc"
@@ -94,11 +93,6 @@ class NoUnusedParameters(unittest.TestCase):
     def test_memory_takes_no_cfg_and_proxy_passes_none(self):
         self.assertEqual(list(inspect.signature(Memory.__init__).parameters), ["self", "store", "state"])
         self.assertNotRegex((SRC / "proxy.py").read_text(encoding="utf-8"), r"Memory\([^)]*cfg")
-
-    def test_identity_is_only_sanitised_and_kept_on_the_request(self):
-        self.assertEqual(identity({"session": "s", "role": "r", "feature": "f", "attempt": 3}),
-                         {"session": "s", "role": "r", "feature": "f", "attempt": 3})
-        self.assertIsNone(identity({"session": "", "role": "r"}))
 
 
 if __name__ == "__main__":

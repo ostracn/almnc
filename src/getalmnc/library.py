@@ -37,11 +37,6 @@ create table if not exists library (
 create unique index if not exists library_exchange on library (convo, seq);
 create index if not exists library_project on library (project, superseded_by, updated);
 create virtual table if not exists library_fts using fts5(prompt, route, tokenize='porter unicode61');
-create table if not exists host_usage (
-    profile text not null, role text not null, project text not null, agent text not null, kind text not null,
-    lane text not null, name text not null, updated real not null,
-    primary key (profile, role, project, agent, kind, lane, name)
-);
 """
 MIN_TOOLS = 5  # fewer tool calls than this keeps an exchange out of searches and lists (config library.min_tools)
 PROMPT_CHARS = 600
@@ -363,42 +358,15 @@ def _kind_scope(agent_type) -> tuple:
     return "not exists (select 1 from convo c where c.id = l.convo and c.parent != 0)", ()
 
 
-def recently_used(store, kind, project, convos=30, agent_type=None, scope=None) -> dict:
+def recently_used(store, kind, project, convos=30, agent_type=None) -> dict:
     """name -> how many of the project's last `convos` conversations used it. `kind` is "tool", "skill" or "agent".
-    Main conversations count for the main thread; with `agent_type`, only that type's sub-agent conversations count.
-    With `scope` (profile, role) from a host, the host's own per-request usage is counted instead (decision 0002)."""
-    if scope:
-        params = (*scope, project, agent_type or "", kind)
-        rows = store.run("with recent as (select lane from host_usage where profile = ? and role = ? and project = ? and agent = ? "
-                         "and kind = ? group by lane order by max(updated) desc, lane limit ?) "
-                         "select name, count(*) n from host_usage where profile = ? and role = ? and project = ? and agent = ? "
-                         "and kind = ? and lane in (select lane from recent) group by name", (*params, convos, *params))
-        return {r["name"]: r["n"] for r in rows}
+    Main conversations count for the main thread; with `agent_type`, only that type's sub-agent conversations count."""
     column = {"tool": "tools", "skill": "skills", "agent": "agents"}[kind]
     scope, extra = _kind_scope(agent_type)
     rows = store.run(f"select j.value name, count(distinct l.convo) n from library l, json_each(l.{column}) j where l.project = ? and l.convo in "
                      f"(select l.convo from library l where l.project = ? and {scope} group by l.convo order by max(l.updated) desc limit ?) "
                      "group by j.value", (project, project, *extra, convos))
     return {r["name"]: r["n"] for r in rows}
-
-
-def record_host_usage(store, scope, project, agent, lane, messages) -> None:
-    """Every tool a host's request used, and the skill or agent type it named, under the host's profile and role."""
-    uses = set()
-    for msg in messages:
-        for block in rq.blocks(msg):
-            name = block.get("name")
-            if block.get("type") != "tool_use" or not isinstance(name, str):
-                continue
-            uses.add(("tool", name))
-            args = block.get("input") if isinstance(block.get("input"), dict) else {}
-            kind, value = ("skill", args.get("skill")) if name == "Skill" else ("agent", args.get("subagent_type")) if name in ("Agent", "Task") else (None, None)
-            if isinstance(value, str):
-                uses.add((kind, value))
-    now = time.time()
-    for kind, name in uses:
-        store.run("insert or ignore into host_usage values (?, ?, ?, ?, ?, ?, ?, ?)",
-                  (*scope, project, agent, kind, lane, name, now))
 
 
 def bump(store, entry) -> int:
