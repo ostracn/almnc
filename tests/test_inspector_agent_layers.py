@@ -225,9 +225,10 @@ class NoHostOrReviewLeftovers(unittest.TestCase):
             importlib.import_module("getalmnc.worker")
         err = io.StringIO()
         with mock.patch.object(cli.launcher, "run", return_value=0) as run, contextlib.redirect_stderr(err):
-            for word in ("worker", "route", "cloud"):  # an unknown word goes to Claude Code like any other
-                self.assertEqual(cli.main([word]), 0)
-                run.assert_called_with([word], mock.ANY)
+            for word in ("worker", "route", "cloud"):  # retired words exit 1 and never start Claude Code
+                self.assertEqual(cli.main([word]), 1)
+                self.assertIn(f"almnc {word}: this command was removed", err.getvalue())
+            run.assert_not_called()
         self.assertNotIn("worker", cli.USAGE.split("almnc report")[0])
 
     def test_memory_layer_has_no_strike_notes(self):

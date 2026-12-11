@@ -571,11 +571,18 @@ COMMANDS = {"code-mode": _code_mode, "sandbox": _sandbox, "serve": _serve, "repo
             "search": lambda rest: _memory(["search", *rest]), "import": lambda rest: _memory(["import", *rest])}
 
 
+# Retired words never reach Claude Code: an installed almux still spawns `almnc worker` and respawns it when lost.
+RETIRED = {"worker": " (it served almux, and almux no longer uses it)", "route": "", "cloud": ""}
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     if argv[:1] in (["-h"], ["--help"], ["help"]):
         print(USAGE)
         return 0
+    if argv[:1] and argv[0] in RETIRED:
+        print(f"almnc {argv[0]}: this command was removed{RETIRED[argv[0]]}", file=sys.stderr)
+        return 1
     if argv[:1] == ["claude"]:
         return launcher.run(argv[1:], config.load())
     if argv and argv[0] in COMMANDS:

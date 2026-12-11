@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Removed `almnc worker`, the host protocol that let almux run the layers without the proxy, and with it the host-only pipeline paths (startup-only and compaction-only runs, host settings, host context hints). `almnc serve` behaves as before. The `host_usage` table in `almnc.db` is dropped on the next start, and the dead `almnc route` and `almnc cloud` stubs are gone, so both words now go to Claude Code like any other word.
+- Removed `almnc worker`, the host protocol that let almux run the layers without the proxy, and with it the host-only pipeline paths (startup-only and compaction-only runs, host settings, host context hints). `almnc serve` behaves as before. The `host_usage` table in `almnc.db` is dropped on the next start, and `almnc worker`, `almnc route` and `almnc cloud` now exit 1 with a "removed" message and never start Claude Code (an installed almux respawns `almnc worker`). `almnc claude worker` still passes the word to Claude Code.
 
 ## 0.4.1
 
